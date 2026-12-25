@@ -19,7 +19,7 @@ pub fn Tab.eval(mut t: Tab, expr: str, timeout_ms: u64) -> str needs { Env } fai
         // The first line is the message; the rest is a stack inside our own injected script.
         let end = why.find("\n") ?? why.len()
         let line = why[0..end].clone().replace("Error: ", "").clone()
-        fail die(if why.is_empty() { jpath(res, "exceptionDetails.text") } else { line.clone() })
+        fail die(if why.is_empty() { jpath(res, "exceptionDetails.text") } else { line })
     }
     jraw(res, "result.value")
 }
