@@ -8,20 +8,27 @@ pub linear struct Session {
 }
 
 pub fn Session.open(url: str) -> Session needs { Env } fails { Fail } {
-    let page = Page { kind: .Cdp, tabs: Vec.new_linear(), safari: SafariPage {} }
+    let page = Page { kind: .Cdp, tabs: Vec.new_linear(), safari: SafariPage {}, web: [] }
     errdefer Page.close(move page)
     page.tabs.push_linear(dial(url)?)
     page.tabs[0].open_page()?
     Session { page, log: [] }
 }
 
+/// A session on the built-in engine.
+pub fn Session.headless() -> Session needs { Env } fails { Fail } {
+    Session { page: Page { kind: .Headless, tabs: Vec.new_linear(), safari: SafariPage {}, web: [Web.new()?] }, log: [] }
+}
+
 pub fn Session.close(move s: Session) needs { Env } {
     let Session { page, .. } = move s
-    try {
-        page.tabs[0].shot_stop()?
-        page.tabs[0].close_page()?
-    } catch {
-        Fail { msg } => std.sys.Stdio.eprintln("$CLI: closing the session: $msg"),
+    if page.kind == .Cdp {
+        try {
+            page.tabs[0].shot_stop()?
+            page.tabs[0].close_page()?
+        } catch {
+            Fail { msg } => std.sys.Stdio.eprintln("$CLI: closing the session: $msg"),
+        }
     }
     page.close()
 }
@@ -32,11 +39,15 @@ priv fn observes(verb: str) -> bool {
 }
 
 pub fn Session.act(mut s: Session, c: Cmd, o: Opts) -> str needs { Env } fails { Fail } {
-    s.page.tabs[0].mark(line_of(c))
+    if s.page.kind == .Cdp { s.page.tabs[0].mark(line_of(c)) }
     let logged = c.clone()
     if !observes(c.verb) && c.args.len() > 0 && c.args[0].starts_with("ref=") {
-        let found = s.page.tabs[0].on_ref(c.args[0], SELECTOR_JS)?
-        logged.args[0] = jpath("{\"v\":$found}", "v")
+        if s.page.kind == .Headless {
+            logged.args[0] = s.page.web[0].stable_selector(c.args[0])?
+        } else {
+            let found = s.page.tabs[0].on_ref(c.args[0], SELECTOR_JS)?
+            logged.args[0] = jpath("{\"v\":$found}", "v")
+        }
     }
     let out = s.page.perform(c, o)?
     if !observes(c.verb) { s.log.push(logged) }

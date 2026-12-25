@@ -1,0 +1,32 @@
+# Server-rendered pages: these run headless and in a browser alike.
+test "log in, redirect, cookie"
+  goto /login
+  fill #user ada
+  fill #pass hunter2
+  click #remember
+  click "text=Log in"
+  expect url /account
+  expect text h1 "Hello ada"
+
+test "wrong password stays out"
+  goto /login
+  fill #user ada
+  fill #pass nope
+  press Enter
+  expect text #note "Wrong password"
+  goto /account
+  expect url /login
+
+test "search with a GET form"
+  goto /search
+  type #q red
+  select #max "Under 20"
+  press Enter
+  expect url q=red
+  expect text #count "2 results"
+  expect visible "text=Red ledger"
+  expect hidden "text=Iron spade"
+
+test "each test has its own cookies"
+  goto /account
+  expect url /login

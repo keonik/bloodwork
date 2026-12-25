@@ -21,7 +21,8 @@ pub struct Mark {
     pub label: str,
 }
 
-pub const FFMPEG: str = "/opt/homebrew/bin/ffmpeg"
+/// Found on `PATH`.
+pub const FFMPEG: str = "ffmpeg"
 
 /// The injected pointer: a red ring that glides to each target and ripples on arrival.
 const CURSOR_JS: str = r##"(()=>{if(window.__shot)return;const boot=()=>{if(!document.documentElement)return;

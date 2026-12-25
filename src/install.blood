@@ -1,0 +1,106 @@
+namespace bloodwork
+
+priv const INDEX: str = "https://googlechromelabs.github.io/chrome-for-testing/last-known-good-versions-with-downloads.json"
+
+/// Where `install` puts browsers, one directory each: `BWORK_BROWSERS`, else `~/.cache/bwork`.
+pub fn browsers_dir() -> str needs { std.sys.Env } {
+    std.sys.Env.var("BWORK_BROWSERS") ?? "${std.sys.Env.var("HOME") ?? "/tmp"}/.cache/$CLI/browsers"
+}
+
+/// The file in an installed browser's directory that holds its executable's path.
+pub fn installed_path(dir: str, name: str) -> str { "$dir/$name.path" }
+
+priv fn binary_in(name: str, platform: str) -> str {
+    if name == "headless-shell" { return "chrome-headless-shell-$platform/chrome-headless-shell" }
+    if platform.starts_with("mac") { return "chrome-$platform/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing" }
+    "chrome-$platform/chrome"
+}
+
+/// Runs a system tool to success and returns its standard output.
+priv fn system_tool(bin: str, args: Vec<str>) -> str needs { std.sys.Process } fails { Fail } {
+    let cmd = std.sys.command(bin)
+    for a in args { std.sys.arg(mut cmd, a) }
+    try {
+        std.sys.Process.run(cmd)?.stdout
+    } catch {
+        std.sys.IoError { kind, .. } => fail die("$bin: ${kind.message()}"),
+        std.sys.Nonzero { output } => fail die("$bin failed: ${output.stderr.trim()}"),
+    }
+}
+
+priv fn platform() -> str needs { std.sys.Process } fails { Fail } {
+    // Chrome for Testing has no other builds.
+    match system_tool("/usr/bin/uname", ["-sm"])?.trim() {
+        "Darwin arm64" => "mac-arm64",
+        "Darwin x86_64" => "mac-x64",
+        "Linux x86_64" => "linux64",
+        other => fail die("no Chrome for Testing build for $other"),
+    }
+}
+
+/// Downloads Google's "Chrome for Testing" build (`chromium`) or its smaller headless-only
+/// shell (`headless-shell`) with the system's `curl`, which verifies the TLS certificate.
+pub fn install(name: str) needs { Env, std.sys.Env } fails { Fail } {
+    let key = match name {
+        "chromium" => "chrome",
+        "headless-shell" => "chrome-headless-shell",
+        _ => fail die("usage: $CLI install chromium|headless-shell"),
+    }
+    let start = std.sys.Clock.now()
+    let dir = browsers_dir()
+    mkdirs(dir)?
+    let plat = platform()?
+    let index = "$dir/index.json"
+    let _ = system_tool("/usr/bin/curl", ["-fsSL", "--proto", "=https", "-o", index.clone(), INDEX])?
+    let (url, version) = pick_download(read_file(index)?, key, plat)?
+    let target = "$dir/$name-$version"
+    let bin = "$target/${binary_in(name, plat)}"
+    if !exists(bin) {
+        let zip = "$dir/$name-$version.zip"
+        say("downloading $url")
+        let _ = system_tool("/usr/bin/curl", ["-fsSL", "--proto", "=https", "-o", zip.clone(), url])?
+        let bytes = file_size(zip)
+        let fetched = ms_since(start)
+        mkdirs(target)?
+        if plat.starts_with("mac") {
+            let _ = system_tool("/usr/bin/ditto", ["-x", "-k", zip.clone(), target.clone()])?
+        } else {
+            let _ = system_tool("/usr/bin/unzip", ["-q", "-o", zip.clone(), "-d", target.clone()])?
+        }
+        try {
+            std.sys.Fs.remove(zip)?
+        } catch {
+            std.sys.IoError { kind, .. } => std.sys.Stdio.eprintln("$CLI: leaving $zip behind: ${kind.message()}"),
+        }
+        say("downloaded ${bytes / 1000000} MB in ${fmt_ms(fetched)}, unpacked in ${fmt_ms(ms_since(start) - fetched)}")
+    }
+    if !exists(bin) { fail die("$bin is not in the download") }
+    write_text(installed_path(dir, name), bin)?
+    say("$name $version ready: $CLI test --browser $name FILE")
+}
+
+priv fn file_size(path: str) -> u64 needs { std.sys.Fs } {
+    try {
+        std.sys.Fs.lstat(path)?.len
+    } catch {
+        std.sys.IoError { .. } => 0,
+    }
+}
+
+/// The stable channel's `(url, version)` of `key` for `plat`.
+priv fn pick_download(json: str, key: str, plat: str) -> (str, str) fails { Fail } {
+    let version = jpath(json, "channels.Stable.version")
+    let b: [u8] = jraw(json, "channels.Stable.downloads.$key")
+    let url = ""
+    try {
+        let list = std.json.Cursor.new(b)
+        loop {
+            let .Some(entry) = list.next_elem()? else { break }
+            if entry.field("platform")?.as_str()? == plat { url = entry.field("url")?.as_str()? }
+        }
+    } catch {
+        std.json.Bad { .. } => fail die("unreadable Chrome for Testing index"),
+    }
+    if url.is_empty() || version.is_empty() { fail die("the Chrome for Testing index has no $key for $plat") }
+    (url, version)
+}

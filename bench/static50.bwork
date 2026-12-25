@@ -1,0 +1,301 @@
+# 50 server-rendered cases: fresh context, load, GET form, assert. No page scripts.
+test "search 0"
+  goto /search
+  fill #q red
+  select #max "Under 20"
+  click text=Search
+  expect text #count "2 results"
+test "search 1"
+  goto /search
+  fill #q red
+  select #max "Under 20"
+  click text=Search
+  expect text #count "2 results"
+test "search 2"
+  goto /search
+  fill #q red
+  select #max "Under 20"
+  click text=Search
+  expect text #count "2 results"
+test "search 3"
+  goto /search
+  fill #q red
+  select #max "Under 20"
+  click text=Search
+  expect text #count "2 results"
+test "search 4"
+  goto /search
+  fill #q red
+  select #max "Under 20"
+  click text=Search
+  expect text #count "2 results"
+test "search 5"
+  goto /search
+  fill #q red
+  select #max "Under 20"
+  click text=Search
+  expect text #count "2 results"
+test "search 6"
+  goto /search
+  fill #q red
+  select #max "Under 20"
+  click text=Search
+  expect text #count "2 results"
+test "search 7"
+  goto /search
+  fill #q red
+  select #max "Under 20"
+  click text=Search
+  expect text #count "2 results"
+test "search 8"
+  goto /search
+  fill #q red
+  select #max "Under 20"
+  click text=Search
+  expect text #count "2 results"
+test "search 9"
+  goto /search
+  fill #q red
+  select #max "Under 20"
+  click text=Search
+  expect text #count "2 results"
+test "search 10"
+  goto /search
+  fill #q red
+  select #max "Under 20"
+  click text=Search
+  expect text #count "2 results"
+test "search 11"
+  goto /search
+  fill #q red
+  select #max "Under 20"
+  click text=Search
+  expect text #count "2 results"
+test "search 12"
+  goto /search
+  fill #q red
+  select #max "Under 20"
+  click text=Search
+  expect text #count "2 results"
+test "search 13"
+  goto /search
+  fill #q red
+  select #max "Under 20"
+  click text=Search
+  expect text #count "2 results"
+test "search 14"
+  goto /search
+  fill #q red
+  select #max "Under 20"
+  click text=Search
+  expect text #count "2 results"
+test "search 15"
+  goto /search
+  fill #q red
+  select #max "Under 20"
+  click text=Search
+  expect text #count "2 results"
+test "search 16"
+  goto /search
+  fill #q red
+  select #max "Under 20"
+  click text=Search
+  expect text #count "2 results"
+test "search 17"
+  goto /search
+  fill #q red
+  select #max "Under 20"
+  click text=Search
+  expect text #count "2 results"
+test "search 18"
+  goto /search
+  fill #q red
+  select #max "Under 20"
+  click text=Search
+  expect text #count "2 results"
+test "search 19"
+  goto /search
+  fill #q red
+  select #max "Under 20"
+  click text=Search
+  expect text #count "2 results"
+test "search 20"
+  goto /search
+  fill #q red
+  select #max "Under 20"
+  click text=Search
+  expect text #count "2 results"
+test "search 21"
+  goto /search
+  fill #q red
+  select #max "Under 20"
+  click text=Search
+  expect text #count "2 results"
+test "search 22"
+  goto /search
+  fill #q red
+  select #max "Under 20"
+  click text=Search
+  expect text #count "2 results"
+test "search 23"
+  goto /search
+  fill #q red
+  select #max "Under 20"
+  click text=Search
+  expect text #count "2 results"
+test "search 24"
+  goto /search
+  fill #q red
+  select #max "Under 20"
+  click text=Search
+  expect text #count "2 results"
+test "search 25"
+  goto /search
+  fill #q red
+  select #max "Under 20"
+  click text=Search
+  expect text #count "2 results"
+test "search 26"
+  goto /search
+  fill #q red
+  select #max "Under 20"
+  click text=Search
+  expect text #count "2 results"
+test "search 27"
+  goto /search
+  fill #q red
+  select #max "Under 20"
+  click text=Search
+  expect text #count "2 results"
+test "search 28"
+  goto /search
+  fill #q red
+  select #max "Under 20"
+  click text=Search
+  expect text #count "2 results"
+test "search 29"
+  goto /search
+  fill #q red
+  select #max "Under 20"
+  click text=Search
+  expect text #count "2 results"
+test "search 30"
+  goto /search
+  fill #q red
+  select #max "Under 20"
+  click text=Search
+  expect text #count "2 results"
+test "search 31"
+  goto /search
+  fill #q red
+  select #max "Under 20"
+  click text=Search
+  expect text #count "2 results"
+test "search 32"
+  goto /search
+  fill #q red
+  select #max "Under 20"
+  click text=Search
+  expect text #count "2 results"
+test "search 33"
+  goto /search
+  fill #q red
+  select #max "Under 20"
+  click text=Search
+  expect text #count "2 results"
+test "search 34"
+  goto /search
+  fill #q red
+  select #max "Under 20"
+  click text=Search
+  expect text #count "2 results"
+test "search 35"
+  goto /search
+  fill #q red
+  select #max "Under 20"
+  click text=Search
+  expect text #count "2 results"
+test "search 36"
+  goto /search
+  fill #q red
+  select #max "Under 20"
+  click text=Search
+  expect text #count "2 results"
+test "search 37"
+  goto /search
+  fill #q red
+  select #max "Under 20"
+  click text=Search
+  expect text #count "2 results"
+test "search 38"
+  goto /search
+  fill #q red
+  select #max "Under 20"
+  click text=Search
+  expect text #count "2 results"
+test "search 39"
+  goto /search
+  fill #q red
+  select #max "Under 20"
+  click text=Search
+  expect text #count "2 results"
+test "search 40"
+  goto /search
+  fill #q red
+  select #max "Under 20"
+  click text=Search
+  expect text #count "2 results"
+test "search 41"
+  goto /search
+  fill #q red
+  select #max "Under 20"
+  click text=Search
+  expect text #count "2 results"
+test "search 42"
+  goto /search
+  fill #q red
+  select #max "Under 20"
+  click text=Search
+  expect text #count "2 results"
+test "search 43"
+  goto /search
+  fill #q red
+  select #max "Under 20"
+  click text=Search
+  expect text #count "2 results"
+test "search 44"
+  goto /search
+  fill #q red
+  select #max "Under 20"
+  click text=Search
+  expect text #count "2 results"
+test "search 45"
+  goto /search
+  fill #q red
+  select #max "Under 20"
+  click text=Search
+  expect text #count "2 results"
+test "search 46"
+  goto /search
+  fill #q red
+  select #max "Under 20"
+  click text=Search
+  expect text #count "2 results"
+test "search 47"
+  goto /search
+  fill #q red
+  select #max "Under 20"
+  click text=Search
+  expect text #count "2 results"
+test "search 48"
+  goto /search
+  fill #q red
+  select #max "Under 20"
+  click text=Search
+  expect text #count "2 results"
+test "search 49"
+  goto /search
+  fill #q red
+  select #max "Under 20"
+  click text=Search
+  expect text #count "2 results"

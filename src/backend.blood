@@ -21,13 +21,15 @@ pub linear struct Page {
     /// Exactly one for `Kind.Cdp`, else empty.
     pub tabs: Vec<Tab>,
     pub safari: SafariPage,
+    /// Exactly one for `Kind.Headless`, else empty.
+    pub web: Vec<Web>,
 }
 
 pub fn Page.perform(mut p: Page, c: Cmd, o: Opts) -> str needs { Env } fails { Fail } {
     match p.kind {
         .Cdp => p.tabs[0].perform(c, o)?,
         .Safari => p.safari.perform(c, o)?,
-        .Headless => headless_perform(c)?,
+        .Headless => p.web[0].perform(c, o)?,
     }
 }
 

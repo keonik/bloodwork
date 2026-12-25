@@ -6,6 +6,7 @@ Package {
     deps: [
         Dep { name: "jsonrpc", source: .Blood }
         Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
+        Dep { name: "marrow", source: .Git { url: "https://github.com/keonik/marrow.git", rev: "0cd62cf819747094a65bfa3a9f1fa939038395d8" } }
     ]
     grants: [
         Grant { via: ["http", "schedule"], caps: [.Clock] }

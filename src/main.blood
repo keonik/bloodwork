@@ -56,7 +56,7 @@ priv fn parse_args(argv: Vec<str>) -> Args fails { Fail } {
 priv fn usage() -> str {
     let red = "\x1b[38;5;160m"
     let off = "\x1b[0m"
-    "$red$PRODUCT$off $VERSION: $TAGLINE\n\n  ${red}$CLI browsers$off                 what is installed to drive\n  ${red}$CLI test$off FILE...             run test files\n      -j N  --base URL  --timeout MS  --artifacts DIR  --no-daemon\n      --shot DIR  --pace MS          record each test with $SHOT\n  ${red}$CLI serve$off                    keep -j browsers warm (unix socket, JSON-RPC)\n  ${red}$CLI stop$off                     stop the daemon and its browser\n  ${red}$CLI bench$off URL               time launch, contexts and actions\n  ${red}$CLI mcp$off                      MCP server on stdio, for agents (--base URL)\n  ${red}$CLI record$off URL -o FILE       turn your clicks into a test (--seconds N)\n\n  --browser chrome|edge|brave|chromium|safari|headless|/path   (default: first installed)\n  --headed                        show the window\n"
+    "$red$PRODUCT$off $VERSION: $TAGLINE\n\n  ${red}$CLI browsers$off                 what is installed to drive\n  ${red}$CLI install$off [chromium|headless-shell]  fetch a browser (Chrome for Testing)\n  ${red}$CLI test$off FILE...             run test files\n      -j N  --base URL  --timeout MS  --artifacts DIR  --no-daemon\n      --shot DIR  --pace MS          record each test with $SHOT\n  ${red}$CLI serve$off                    keep -j browsers warm (unix socket, JSON-RPC)\n  ${red}$CLI stop$off                     stop the daemon and its browser\n  ${red}$CLI bench$off URL               time launch, contexts and actions\n  ${red}$CLI mcp$off                      MCP server on stdio, for agents (--base URL)\n  ${red}$CLI record$off URL -o FILE       turn your clicks into a test (--seconds N)\n\n  --browser chrome|edge|brave|chromium|safari|headless|/path   (default: first installed)\n  --headed                        show the window\n"
 }
 
 priv fn load_cases(files: Vec<str>) -> Vec<Case> needs { Env } fails { Fail } {
@@ -108,7 +108,10 @@ priv fn cmd_test(a: Args) -> u8 needs { std.sys.Env, Env, std.sys.Unix, std.task
             results = run_safari(port, cases, cfg)
             std.sys.IoChild.abort(move driver)
         },
-        .Headless => fail die("the headless Blood engine is not built yet"),
+        .Headless => {
+            if !cfg.shot.is_empty() { fail die("$SHOT needs pixels, and headless renders none. Use --browser chrome, or drop --shot.") }
+            results = run_headless(cases, cfg)
+        },
     }
     report(cases, results, ms_since(start))
 }
@@ -162,10 +165,16 @@ priv fn run(a: Args) -> u8 needs { std.sys.Env, Env, std.sys.Unix, std.sys.Signa
             0
         },
         "test" => cmd_test(a)?,
+        "install" => {
+            install(a.rest.slice(1, a.rest.len()).get_cloned(0) ?? "chromium")?
+            0
+        },
         "bench" => {
             if a.rest.len() < 2 { fail die("usage: $CLI bench BASE_URL") }
             let found = pick(a.browser)?
-            if found.kind == .Safari {
+            if found.kind == .Headless {
+                bench_headless(a.rest[1], 50)?
+            } else if found.kind == .Safari {
                 bench_safari(a.rest[1], 50)?
             } else {
                 bench(found, a.rest[1], 50)?
@@ -193,8 +202,10 @@ priv fn run(a: Args) -> u8 needs { std.sys.Env, Env, std.sys.Unix, std.sys.Signa
         },
         "mcp" => {
             let found = pick(a.browser)?
-            if found.kind != .Cdp { fail die("mcp needs a Chromium browser") }
-            if !a.headed && a.browser == "auto" && daemon_call("browser.info", "{}")? is .Some(info) {
+            if found.kind == .Safari { fail die("mcp drives Chromium or headless, not Safari") }
+            if found.kind == .Headless {
+                mcp("", a.base)?
+            } else if !a.headed && a.browser == "auto" && daemon_call("browser.info", "{}")? is .Some(info) {
                 mcp(jpath(info, "url"), a.base)?
             } else {
                 let browser = launch(found.path, a.headed)?

@@ -1,7 +1,7 @@
 namespace bloodwork
 
 priv const ELEMENT_KEY: str = "element-6066-11e4-a52e-4f735466cecf"
-pub const SAFARI_ENABLE_HINT: str = "Safari automation is off. The owner has to run once, in a terminal: `sudo safaridriver --enable` (or tick Safari > Settings > Developer > Allow Remote Automation)."
+pub const SAFARI_ENABLE_HINT: str = "Safari automation is off. Run once, in a terminal: `sudo safaridriver --enable` (or tick Safari > Settings > Developer > Allow Remote Automation)."
 
 /// A WebDriver session. safaridriver allows one at a time, so Safari tests run serially.
 pub struct SafariPage {

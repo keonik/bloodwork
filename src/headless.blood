@@ -1,9 +1,836 @@
 namespace bloodwork
 
-/// The Blood headless engine's slot. It needs, from `blood-html`: parse bytes into a document,
-/// `querySelector`, text and attribute reads, form-control state, and a walk that yields
-/// role/name pairs for `snapshot`. Scripts need a JS engine Blood does not have, so this
-/// backend will start with server-rendered pages.
-pub fn headless_perform(c: Cmd) -> str fails { Fail } {
-    fail die("headless backend: `${c.verb}` is not built yet (waiting on the blood-html engine)")
+priv const MAX_HOPS: u64 = 20
+
+/// The Blood headless engine: HTTP, cookies, redirects and forms over Marrow's DOM. No scripts,
+/// no layout and no pixels. One `Web` is one isolated context.
+pub struct Web {
+    pub doc: marrow.Document,
+    /// `""` until the first `goto`.
+    pub url: str,
+    pub jar: http.CookieJar,
+    /// The element last clicked or typed into, or `0`.
+    pub focus: u32,
+    pub net: Vec<str>,
+}
+
+pub fn Web.new() -> Web needs { std.sys.Random } fails { Fail } {
+    let jar = try {
+        http.CookieJar.new()?
+    } catch {
+        std.sys.IoError { kind, .. } => fail die("no randomness for the cookie jar: ${kind.message()}"),
+    }
+    Web { doc: marrow.Document.new(), url: "", jar, focus: 0, net: [] }
+}
+
+priv struct Fetched {
+    url: str,
+    status: u16,
+    disposition: str,
+    body: Vec<u8>,
+}
+
+priv fn parse_url(url: str) -> http.Url fails { Fail } {
+    try {
+        http.parse_url(url)?
+    } catch {
+        http.BadUrl { .. } => fail die("headless only loads http and https URLs, not $url"),
+    }
+}
+
+priv fn path_of(target: str) -> str {
+    let cut = target.find("?") ?? target.len()
+    target[0..cut].clone()
+}
+
+priv fn now_secs() -> i64 needs { std.sys.Clock } { std.sys.Clock.wall().ns / 1_000_000_000i64 }
+
+/// One request without following anything.
+priv fn exchange(req: http.ClientRequest) -> http.ClientResponse needs { Env } fails { Fail } {
+    let config = http.ClientFetchConfig { allow_http: true, allow_private_ips: true }
+    try {
+        provide { http.ClientFetch(config) } {
+            http.Client.execute(req)?
+        }
+    } catch {
+        e => fail die(e.describe()),
+    }
+}
+
+priv fn Web.request(mut w: Web, method: str, url: str, form: str) -> Fetched needs { Env } fails { Fail } {
+    let at = url.clone()
+    let verb = method.clone()
+    let body = form.clone()
+    for _ in 0..MAX_HOPS {
+        let u = parse_url(at)?
+        let https = u.scheme is .Https
+        let path = path_of(u.target)
+        let req = if verb == "POST" { http.ClientRequest.post(at) } else { http.ClientRequest.get(at) }
+        try {
+            req = req.with_header("User-Agent", "$PRODUCT/$VERSION (headless)")?
+            req = req.with_header("Accept", "text/html,application/xhtml+xml,*/*;q=0.8")?
+            req = req.with_header("Accept-Encoding", "identity")?
+            if w.jar.cookie_header(u.host, path, https, now_secs()) is .Some(cookies) {
+                req = req.with_header("Cookie", cookies)?
+            }
+            if verb == "POST" {
+                req = req.with_header("Content-Type", "application/x-www-form-urlencoded")?
+                req = req.with_bytes_body(std.bytes.of_str(body))
+            }
+        } catch {
+            _ => fail die("$at: a cookie or header cannot be sent"),
+        }
+        let res = exchange(req)?
+        w.net.push("$verb $at -> ${res.status}")
+        let now = now_secs()
+        for cookie in res.headers.get_all("Set-Cookie") {
+            let _ = w.jar.store_set_cookie(u.host, path, https, cookie, now)
+        }
+        let status = res.status
+        if status == 301 || status == 302 || status == 303 || status == 307 || status == 308 {
+            if res.headers.get("Location") is .Some(location) {
+                at = resolve(at, location)?
+                if status == 303 || ((status == 301 || status == 302) && verb == "POST") {
+                    verb = "GET"
+                    body = ""
+                }
+                continue
+            }
+        }
+        let disposition = res.headers.get("Content-Disposition") ?? ""
+        let out: Vec<u8> = []
+        for byte in res.bytes() { out.push(byte) }
+        return Fetched { url: at, status, disposition, body: out }
+    }
+    fail die("more than $MAX_HOPS redirects, last to $at")
+}
+
+/// `href` against `base`, as a full URL. A fragment is kept for `expect url`.
+priv fn resolve(base: str, href: str) -> str fails { Fail } {
+    let link = href.trim()
+    let hash = link.find("#") ?? link.len()
+    let rest = link[0..hash]
+    let fragment = link[hash..]
+    let at = base.find("#") ?? base.len()
+    let root = base[0..at].clone()
+    if rest.is_empty() { return "$root$fragment" }
+    let from = parse_url(root)?
+    try {
+        "${http.url_text(http.resolve_location(from, rest)?)}$fragment"
+    } catch {
+        _ => fail die("cannot follow the link $link from $base"),
+    }
+}
+
+priv fn Web.load(mut w: Web, method: str, url: str, form: str) needs { Env } fails { Fail } {
+    let got = w.request(method, url, form)?
+    w.doc = marrow.parse(got.body)
+    w.url = got.url.clone()
+    w.focus = 0
+}
+
+// ---- DOM reads -----------------------------------------------------------
+
+/// The node after `n` in tree order within `scope`, or `0`.
+priv fn Web.following(w: Web, n: u32, scope: u32) -> u32 {
+    let first = w.doc.first_child(n)
+    if first != 0 { return first }
+    let at = n
+    while at != 0 && at != scope {
+        let next = w.doc.next_sibling(at)
+        if next != 0 { return next }
+        at = w.doc.parent(at)
+    }
+    0
+}
+
+priv fn Web.elements(w: Web, scope: u32) -> Vec<u32> {
+    let out: Vec<u32> = []
+    let n = w.following(scope, scope)
+    while n != 0 {
+        if w.doc.kind(n) == .Element { out.push(n) }
+        n = w.following(n, scope)
+    }
+    out
+}
+
+priv fn Web.attr(w: Web, n: u32, name: str) -> str { w.doc.attribute(n, name) ?? "" }
+
+priv fn Web.tag(w: Web, n: u32) -> str { w.doc.name(n).clone() }
+
+priv fn Web.has(w: Web, n: u32, name: str) -> bool { w.doc.has_attribute(n, name) }
+
+priv fn Web.closest(w: Web, n: u32, tag: str) -> u32 {
+    let at = n
+    while at != 0 {
+        if w.doc.kind(at) == .Element && w.tag(at) == tag { return at }
+        at = w.doc.parent(at)
+    }
+    0
+}
+
+priv fn Web.input_type(w: Web, n: u32) -> str {
+    let t = lower(w.attr(n, "type"))
+    if t.is_empty() { "text" } else { t }
+}
+
+priv fn lower(s: str) -> str {
+    let out: Vec<u8> = []
+    let b: [u8] = s
+    for c in b { out.push(if c >= 'A' && c <= 'Z' { c + 32 } else { c }) }
+    std.text.from_utf8_lossy(out)
+}
+
+/// Only what HTML alone says: stylesheets are not applied.
+priv fn Web.visible(w: Web, n: u32) -> bool {
+    let at = n
+    let child: u32 = 0
+    while at != 0 {
+        if w.doc.kind(at) == .Element {
+            let tag = w.tag(at)
+            if tag == "head" || tag == "script" || tag == "style" || tag == "template" { return false }
+            if w.has(at, "hidden") { return false }
+            if tag == "input" && w.input_type(at) == "hidden" { return false }
+            if tag == "dialog" && !w.has(at, "open") { return false }
+            if tag == "details" && !w.has(at, "open") && child != 0 && w.tag(child) != "summary" { return false }
+            let style = lower(w.attr(at, "style")).replace(" ", "")
+            if style.contains("display:none") || style.contains("visibility:hidden") { return false }
+        }
+        child = at
+        at = w.doc.parent(at)
+    }
+    true
+}
+
+priv fn Web.disabled(w: Web, n: u32) -> bool {
+    if w.has(n, "disabled") { return true }
+    let at = w.doc.parent(n)
+    while at != 0 {
+        if w.doc.kind(at) == .Element && w.tag(at) == "fieldset" && w.has(at, "disabled") { return true }
+        at = w.doc.parent(at)
+    }
+    false
+}
+
+priv fn Web.options(w: Web, select: u32) -> Vec<u32> {
+    let out: Vec<u32> = []
+    for n in w.elements(select) {
+        if w.tag(n) == "option" { out.push(n) }
+    }
+    out
+}
+
+priv fn Web.option_value(w: Web, option: u32) -> str {
+    w.doc.attribute(option, "value") ?? w.doc.text_content(option).trim().clone()
+}
+
+/// What a script would read as `.value`.
+priv fn Web.value(w: Web, n: u32) -> str {
+    match w.tag(n) {
+        "input" => w.attr(n, "value"),
+        "textarea" => w.doc.text_content(n),
+        "select" => {
+            let options = w.options(n)
+            for o in options {
+                if w.has(o, "selected") { return w.option_value(o) }
+            }
+            if options.is_empty() || w.has(n, "multiple") { "" } else { w.option_value(options[0]) }
+        },
+        _ => "",
+    }
+}
+
+priv fn Web.interactive(w: Web, n: u32) -> bool {
+    let at = n
+    while at != 0 {
+        if w.doc.kind(at) == .Element {
+            let tag = w.tag(at)
+            if tag == "a" || tag == "button" || tag == "input" || tag == "select" || tag == "summary" || tag == "label" { return true }
+            let role = w.attr(at, "role")
+            if role == "button" || role == "link" || role == "tab" || role == "menuitem" { return true }
+        }
+        at = w.doc.parent(at)
+    }
+    false
+}
+
+priv fn Web.contains(w: Web, outer: u32, inner: u32) -> bool { w.doc.is_inclusive_ancestor(outer, inner) }
+
+/// The same choice the in-page `find` makes for a CSS or `text=` selector.
+priv fn Web.find(w: Web, sel: str) -> Option<u32> fails { Fail } {
+    if w.url.is_empty() { fail die("nothing is loaded yet: goto first") }
+    if sel.starts_with("ref=") {
+        let n = parse_u64_or(sel[4..], 0).to_u32()
+        if n.to_u64() >= w.doc.node_count() || n == 0 { return .None }
+        return .Some(n)
+    }
+    if !sel.starts_with("text=") {
+        let compiled = try {
+            marrow.compile(sel)?
+        } catch {
+            marrow.SelectorError { at } => fail die("bad selector $sel at byte $at"),
+        }
+        for n in compiled.select_all(w.doc, w.doc.root()) {
+            if w.visible(n) { return .Some(n) }
+        }
+        return .None
+    }
+    let text = sel[5..]
+    let exact: u32 = 0
+    let part: u32 = 0
+    for n in w.elements(w.doc.root()) {
+        let tag = w.tag(n)
+        if tag == "script" || tag == "style" || tag == "head" || tag == "title" { continue }
+        let kind = if tag == "input" { w.input_type(n) } else { "" }
+        let own = if kind == "button" || kind == "submit" || kind == "reset" { w.attr(n, "value") } else { w.doc.text_content(n) }
+        let s = own.trim()
+        if !s.contains(text) { continue }
+        let best = if s == text { exact } else { part }
+        let better = best == 0 || w.contains(best, n) || (w.interactive(n) && !w.interactive(best))
+        if better && w.visible(n) {
+            if s == text { exact = n } else { part = n }
+        }
+    }
+    if exact != 0 { return .Some(exact) }
+    if part != 0 { return .Some(part) }
+    .None
+}
+
+/// Appended to failures on pages that carry scripts, the usual reason something is missing.
+priv fn Web.js_hint(w: Web) -> str {
+    let scripts: u64 = 0
+    for n in w.elements(w.doc.root()) {
+        if w.tag(n) == "script" {
+            let t = lower(w.attr(n, "type"))
+            if t.is_empty() || t == "module" || t.contains("javascript") { scripts += 1 }
+        }
+    }
+    if scripts == 0 { return "" }
+    " (this page runs $scripts script(s), which headless does not execute; if a script produces this, use --browser chrome)"
+}
+
+priv fn Web.need(w: Web, sel: str) -> u32 fails { Fail } {
+    if w.find(sel)? is .Some(n) { return n }
+    fail die("no element matches $sel${w.js_hint()}")
+}
+
+// ---- actions -------------------------------------------------------------
+
+priv fn form_escape(s: str, mut out: str) {
+    let b: [u8] = s.replace("\r\n", "\n").replace("\n", "\r\n")
+    let hex: [u8] = "0123456789ABCDEF"
+    let bytes: Vec<u8> = []
+    for c in b {
+        if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '*' || c == '-' || c == '.' || c == '_' {
+            bytes.push(c)
+        } else if c == ' ' {
+            bytes.push('+')
+        } else {
+            bytes.push('%')
+            bytes.push(hex[(c >> 4).to_u64()])
+            bytes.push(hex[(c & 15).to_u64()])
+        }
+    }
+    out.push(std.text.from_utf8_lossy(bytes))
+}
+
+priv fn pair(name: str, value: str, mut out: str) {
+    if !out.is_empty() { out.push("&") }
+    form_escape(name, mut out)
+    out.push("=")
+    form_escape(value, mut out)
+}
+
+priv fn Web.form_of(w: Web, n: u32) -> u32 {
+    let id = w.attr(n, "form")
+    if !id.is_empty() {
+        for e in w.elements(w.doc.root()) {
+            if w.tag(e) == "form" && w.attr(e, "id") == id { return e }
+        }
+    }
+    w.closest(n, "form")
+}
+
+priv fn Web.controls(w: Web, form: u32) -> Vec<u32> {
+    let out: Vec<u32> = []
+    for n in w.elements(w.doc.root()) {
+        let tag = w.tag(n)
+        if (tag == "input" || tag == "select" || tag == "textarea" || tag == "button") && w.form_of(n) == form { out.push(n) }
+    }
+    out
+}
+
+priv fn Web.is_submit(w: Web, n: u32) -> bool {
+    let tag = w.tag(n)
+    if tag == "button" {
+        let t = lower(w.attr(n, "type"))
+        return t.is_empty() || t == "submit"
+    }
+    tag == "input" && (w.input_type(n) == "submit" || w.input_type(n) == "image")
+}
+
+/// Would a browser block this submission? Only `required` and a missing `@` are checked.
+priv fn Web.invalid(w: Web, controls: Vec<u32>) -> bool {
+    for n in controls {
+        if w.disabled(n) { continue }
+        let tag = w.tag(n)
+        let kind = if tag == "input" { w.input_type(n) } else { "" }
+        if w.has(n, "required") {
+            if (kind == "checkbox" || kind == "radio") && !w.has(n, "checked") { return true }
+            if kind != "checkbox" && kind != "radio" && tag != "button" && w.value(n).is_empty() { return true }
+        }
+        if kind == "email" && !w.value(n).is_empty() && !w.value(n).contains("@") { return true }
+    }
+    false
+}
+
+/// Submits `form` as if `submitter` (or `0`) had been activated.
+priv fn Web.submit(mut w: Web, form: u32, submitter: u32) needs { Env } fails { Fail } {
+    let method = lower(if submitter != 0 && w.has(submitter, "formmethod") { w.attr(submitter, "formmethod") } else { w.attr(form, "method") })
+    if method == "dialog" { fail die("a dialog form needs JavaScript-capable rendering; use --browser chrome") }
+    let controls = w.controls(form)
+    let novalidate = w.has(form, "novalidate") || (submitter != 0 && w.has(submitter, "formnovalidate"))
+    if !novalidate && w.invalid(controls) { return }
+    let data = ""
+    for n in controls {
+        if w.disabled(n) { continue }
+        let tag = w.tag(n)
+        let kind = if tag == "input" { w.input_type(n) } else { "" }
+        let name = w.attr(n, "name")
+        if tag == "button" || kind == "submit" || kind == "image" || kind == "button" || kind == "reset" {
+            if n != submitter { continue }
+            if kind == "image" {
+                let dot = if name.is_empty() { "" } else { "$name." }
+                pair("${dot}x", "0", mut data)
+                pair("${dot}y", "0", mut data)
+            } else if !name.is_empty() {
+                pair(name, w.attr(n, "value"), mut data)
+            }
+            continue
+        }
+        if name.is_empty() { continue }
+        if kind == "file" { fail die("headless does not upload files; use --browser chrome") }
+        if (kind == "checkbox" || kind == "radio") {
+            if w.has(n, "checked") { pair(name, w.doc.attribute(n, "value") ?? "on", mut data) }
+        } else if tag == "select" && w.has(n, "multiple") {
+            for o in w.options(n) {
+                if w.has(o, "selected") { pair(name, w.option_value(o), mut data) }
+            }
+        } else {
+            pair(name, w.value(n), mut data)
+        }
+    }
+    let action = if submitter != 0 && w.has(submitter, "formaction") { w.attr(submitter, "formaction") } else { w.attr(form, "action") }
+    let to = if action.trim().is_empty() { w.url.clone() } else { resolve(w.base(), action)? }
+    if method == "post" {
+        if lower(w.attr(form, "enctype")) == "multipart/form-data" { fail die("headless does not send multipart forms; use --browser chrome") }
+        w.load("POST", to, data)?
+    } else {
+        let cut = to.find("?") ?? (to.find("#") ?? to.len())
+        w.load("GET", "${to[0..cut]}?$data", "")?
+    }
+}
+
+priv fn Web.base(w: Web) -> str fails { Fail } {
+    for n in w.elements(w.doc.root()) {
+        if w.tag(n) == "base" && w.has(n, "href") { return resolve(w.url, w.attr(n, "href"))? }
+    }
+    w.url.clone()
+}
+
+priv fn needs_js(sel: str, why: str) -> Fail {
+    die("clicking $sel $why, so it needs JavaScript; use --browser chrome")
+}
+
+/// The default action of a click, the only kind there is without scripts.
+priv fn Web.activate(mut w: Web, n: u32, sel: str) needs { Env } fails { Fail } {
+    let at = n
+    while at != 0 && w.doc.kind(at) == .Element {
+        let tag = w.tag(at)
+        if (tag == "a" || tag == "area") && w.has(at, "href") {
+            let href = w.attr(at, "href").trim().clone()
+            if lower(href).starts_with("javascript:") { fail needs_js(sel, "runs a javascript: link") }
+            w.focus = at
+            let to = resolve(w.base()?, href)?
+            if href.starts_with("#") {
+                w.url = to
+            } else {
+                w.load("GET", to, "")?
+            }
+            return
+        }
+        if tag == "button" || tag == "input" || tag == "select" || tag == "textarea" {
+            if w.disabled(at) { fail die("$sel is disabled") }
+            w.focus = at
+            let kind = if tag == "input" { w.input_type(at) } else { lower(w.attr(at, "type")) }
+            if w.is_submit(at) {
+                let form = w.form_of(at)
+                if form == 0 { fail needs_js(sel, "is a button outside any form") }
+                w.submit(form, at)?
+            } else if tag == "input" && kind == "checkbox" {
+                if w.has(at, "checked") { w.doc.remove_attribute(at, "checked") } else { w.doc.set_attribute(at, "checked", "") }
+            } else if tag == "input" && kind == "radio" {
+                let name = w.attr(at, "name")
+                let form = w.form_of(at)
+                for other in w.elements(w.doc.root()) {
+                    if w.tag(other) == "input" && w.input_type(other) == "radio" && w.attr(other, "name") == name && w.form_of(other) == form {
+                        w.doc.remove_attribute(other, "checked")
+                    }
+                }
+                w.doc.set_attribute(at, "checked", "")
+            } else if kind == "button" {
+                fail needs_js(sel, "presses a type=button control")
+            }
+            return
+        }
+        if tag == "label" {
+            let id = w.attr(at, "for")
+            for e in w.elements(if id.is_empty() { at } else { w.doc.root() }) {
+                let t = w.tag(e)
+                let labelable = t == "input" || t == "select" || t == "textarea" || t == "button"
+                if labelable && (id.is_empty() || w.attr(e, "id") == id) {
+                    w.activate(e, sel)?
+                    return
+                }
+            }
+        }
+        if tag == "summary" {
+            let details = w.doc.parent(at)
+            if w.has(details, "open") { w.doc.remove_attribute(details, "open") } else { w.doc.set_attribute(details, "open", "") }
+            return
+        }
+        at = w.doc.parent(at)
+    }
+    if w.has(n, "onclick") { fail needs_js(sel, "runs an onclick handler") }
+    if !w.js_hint().is_empty() { fail needs_js(sel, "has no link or form behaviour here, only what a script would add") }
+}
+
+priv fn Web.fill(mut w: Web, sel: str, text: str, replace: bool) fails { Fail } {
+    let n = w.need(sel)?
+    let tag = w.tag(n)
+    if w.disabled(n) || w.has(n, "readonly") { fail die("$sel is disabled or read-only") }
+    let kind = if tag == "input" { w.input_type(n) } else { "" }
+    let typed = tag == "textarea" || (tag == "input" && kind != "checkbox" && kind != "radio" && kind != "file" && kind != "submit" && kind != "button" && kind != "hidden")
+    if !typed && !w.has(n, "contenteditable") { fail die("$sel is a <$tag>, which takes no text") }
+    let next = if replace { text.clone() } else if tag == "input" { "${w.attr(n, "value")}$text" } else { "${w.doc.text_content(n)}$text" }
+    if tag == "input" { w.doc.set_attribute(n, "value", next) } else { w.doc.set_text_content(n, next) }
+    w.focus = n
+}
+
+priv fn Web.choose(mut w: Web, sel: str, want: str) fails { Fail } {
+    let n = w.need(sel)?
+    if w.tag(n) != "select" { fail die("$sel is not a <select>") }
+    if w.disabled(n) { fail die("$sel is disabled") }
+    let options = w.options(n)
+    let hit: u32 = 0
+    for o in options {
+        let label = w.doc.attribute(o, "label") ?? w.doc.text_content(o).trim().clone()
+        if w.option_value(o) == want || label == want {
+            hit = o
+            break
+        }
+    }
+    if hit == 0 { fail die("$sel has no option $want") }
+    for o in options { w.doc.remove_attribute(o, "selected") }
+    w.doc.set_attribute(hit, "selected", "")
+    w.focus = n
+}
+
+priv fn Web.press(mut w: Web, key: str) needs { Env } fails { Fail } {
+    let n = w.focus
+    let tag = if n == 0 { "" } else { w.tag(n) }
+    let kind = if tag == "input" { w.input_type(n) } else { "" }
+    if key == "Enter" {
+        if tag == "a" || w.is_submit_or_zero(n) {
+            w.activate(n, "Enter")?
+        } else if tag == "textarea" {
+            w.doc.set_text_content(n, "${w.doc.text_content(n)}\n")
+        } else if tag == "input" || tag == "select" {
+            let form = w.form_of(n)
+            if form != 0 {
+                let button: u32 = 0
+                for c in w.controls(form) {
+                    if w.is_submit(c) && !w.disabled(c) {
+                        button = c
+                        break
+                    }
+                }
+                w.submit(form, button)?
+            }
+        }
+        return
+    }
+    if key == "Space" && (kind == "checkbox" || kind == "radio" || tag == "button") {
+        w.activate(n, "Space")?
+        return
+    }
+    fail die("press $key: headless only handles Enter and Space; use --browser chrome")
+}
+
+priv fn Web.is_submit_or_zero(w: Web, n: u32) -> bool { n != 0 && w.is_submit(n) }
+
+priv fn Web.expect(w: Web, c: Cmd) fails { Fail } {
+    let what = c.arg(0)?
+    let holds = match what {
+        "text" => {
+            if w.find(c.arg(1)?)? is .Some(n) {
+                let value = w.value(n)
+                let text = if value.is_empty() { w.doc.text_content(n) } else { value }
+                text.contains(c.arg(2)?)
+            } else {
+                false
+            }
+        },
+        "visible" => w.find(c.arg(1)?)?.is_some(),
+        "hidden" => w.find(c.arg(1)?)?.is_none(),
+        "url" => w.url.contains(c.arg(1)?),
+        "title" => w.title().contains(c.arg(1)?),
+        "js" => fail die("expect js needs JavaScript; use --browser chrome"),
+        _ => fail die("expect: unknown assertion $what"),
+    }
+    if !holds {
+        fail die("does not hold on ${w.url}${w.js_hint()}")
+    }
+}
+
+priv fn Web.title(w: Web) -> str {
+    for n in w.elements(w.doc.root()) {
+        if w.tag(n) == "title" { return collapse(w.doc.text_content(n)) }
+    }
+    ""
+}
+
+priv fn Web.download(mut w: Web, sel: str, dir: str) -> str needs { Env } fails { Fail } {
+    let n = w.closest(w.need(sel)?, "a")
+    if n == 0 || !w.has(n, "href") { fail die("$sel is not a link; a script-made download needs --browser chrome") }
+    let got = w.request("GET", resolve(w.base()?, w.attr(n, "href"))?, "")?
+    if got.status >= 400 { fail die("download failed with status ${got.status}") }
+    let name = w.attr(n, "download")
+    if got.disposition.contains("filename=") {
+        let at = got.disposition.find("filename=") ?? 0
+        let rest = got.disposition[at + 9..]
+        name = rest[0..(rest.find(";") ?? rest.len())].clone().replace("\"", "").clone()
+    }
+    if name.is_empty() {
+        let path = path_of(got.url)
+        let parts = path.split("/")
+        name = parts[parts.len() - 1].clone()
+    }
+    if name.is_empty() || name.contains("/") || name == ".." || name == "." { name = "download" }
+    mkdirs(dir)?
+    let out = std.path.join(absolute(dir)?, name)
+    write_file(out, got.body.clone())?
+    out
+}
+
+// ---- snapshot --------------------------------------------------------------
+
+priv fn collapse(s: str) -> str {
+    let out: Vec<u8> = []
+    let b: [u8] = s
+    let gap = false
+    for c in b {
+        if c == ' ' || c == '\n' || c == '\t' || c == '\r' {
+            gap = out.len() > 0
+        } else {
+            if gap { out.push(' ') }
+            gap = false
+            out.push(c)
+        }
+    }
+    std.text.from_utf8_lossy(out)
+}
+
+priv fn Web.role(w: Web, n: u32) -> str {
+    let explicit = w.attr(n, "role")
+    if !explicit.is_empty() { return explicit }
+    match w.tag(n) {
+        "a" => if w.has(n, "href") { "link" } else { "" },
+        "button" => "button",
+        "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => "heading",
+        "input" => {
+            match w.input_type(n) {
+                "button" | "submit" | "reset" | "image" => "button",
+                "checkbox" => "checkbox",
+                "radio" => "radio",
+                _ => "textbox",
+            }
+        },
+        "textarea" => "textbox",
+        "select" => "combobox",
+        "option" => "option",
+        "img" => "image",
+        "nav" => "navigation",
+        "main" => "main",
+        "form" => "form",
+        "ul" | "ol" => "list",
+        "li" => "listitem",
+        "table" => "table",
+        "tr" => "row",
+        "td" => "cell",
+        "th" => "columnheader",
+        "dialog" => "dialog",
+        _ => "",
+    }
+}
+
+priv fn Web.label_of(w: Web, n: u32) -> str {
+    let aria = w.attr(n, "aria-label")
+    if !aria.is_empty() { return aria }
+    let id = w.attr(n, "id")
+    for e in w.elements(w.doc.root()) {
+        if w.tag(e) != "label" { continue }
+        if (!id.is_empty() && w.attr(e, "for") == id) || (w.attr(e, "for").is_empty() && w.contains(e, n)) {
+            let own = ""
+            let at = w.following(e, e)
+            while at != 0 {
+                if w.doc.kind(at) == .Text && w.closest(at, "select") == 0 && w.closest(at, "textarea") == 0 {
+                    own.push(std.text.from_utf8_lossy(w.doc.data(at)))
+                }
+                at = w.following(at, e)
+            }
+            return collapse(own)
+        }
+    }
+    w.attr(n, "placeholder")
+}
+
+priv fn Web.walk(w: Web, n: u32, depth: u64, named: bool, mut out: str) {
+    let child = w.doc.first_child(n)
+    while child != 0 {
+        if w.doc.kind(child) == .Text {
+            let text = collapse(std.text.from_utf8_lossy(w.doc.data(child)))
+            if !text.is_empty() && !named {
+                for _ in 0..depth { out.push("  ") }
+                out.push("- text ${q(text)}\n")
+            }
+        } else if w.doc.kind(child) == .Element && w.visible_here(child, n) {
+            let role = w.role(child)
+            if role.is_empty() {
+                w.walk(child, depth, named, mut out)
+            } else {
+                let tag = w.tag(child)
+                let field = role == "textbox" || role == "combobox" || role == "checkbox" || role == "radio"
+                let leaf = role == "link" || role == "button" || role == "heading" || role == "option" || role == "cell" || role == "columnheader"
+                let name = if field {
+                    w.label_of(child)
+                } else if tag == "input" {
+                    w.attr(child, "value")
+                } else if tag == "img" {
+                    w.attr(child, "alt")
+                } else if leaf {
+                    let aria = w.attr(child, "aria-label")
+                    if aria.is_empty() { collapse(w.doc.text_content(child)) } else { aria }
+                } else {
+                    w.attr(child, "aria-label")
+                }
+                for _ in 0..depth { out.push("  ") }
+                out.push("- $role")
+                if !name.is_empty() { out.push(" ${q(name)}") }
+                if (role == "textbox" || role == "combobox") && !w.value(child).is_empty() { out.push(" value=${q(w.value(child))}") }
+                if (role == "checkbox" || role == "radio") && w.has(child, "checked") { out.push(" checked") }
+                if w.has(child, "disabled") { out.push(" disabled") }
+                out.push(" [ref=$child]\n")
+                if tag != "textarea" { w.walk(child, depth + 1, leaf, mut out) }
+            }
+        }
+        child = w.doc.next_sibling(child)
+    }
+}
+
+/// `visible`, given that `parent` already is.
+priv fn Web.visible_here(w: Web, n: u32, parent: u32) -> bool {
+    let tag = w.tag(n)
+    if tag == "head" || tag == "script" || tag == "style" || tag == "template" || w.has(n, "hidden") { return false }
+    if tag == "input" && w.input_type(n) == "hidden" { return false }
+    if tag == "dialog" && !w.has(n, "open") { return false }
+    if w.doc.kind(parent) == .Element && w.tag(parent) == "details" && !w.has(parent, "open") && tag != "summary" { return false }
+    let style = lower(w.attr(n, "style")).replace(" ", "")
+    !style.contains("display:none") && !style.contains("visibility:hidden")
+}
+
+pub fn Web.snapshot(w: Web) -> str {
+    let out = "- document ${q(w.title())}\n"
+    w.walk(w.doc.root(), 1, false, mut out)
+    out
+}
+
+/// A CSS or `text=` selector that finds `ref=N` again, for generated tests.
+pub fn Web.stable_selector(w: Web, sel: str) -> str fails { Fail } {
+    let n = w.need(sel)?
+    let id = w.attr(n, "id")
+    if !id.is_empty() { return "#$id" }
+    let name = w.attr(n, "name")
+    if !name.is_empty() { return "${w.tag(n)}[name=${q(name)}]" }
+    let text = collapse(w.doc.text_content(n))
+    if !text.is_empty() && text.len() <= 60 { return "text=$text" }
+    w.tag(n)
+}
+
+pub fn Web.html(w: Web) -> str { w.doc.to_html() }
+
+pub fn Web.perform(mut w: Web, c: Cmd, o: Opts) -> str needs { Env } fails { Fail } {
+    let _ = o
+    match c.verb {
+        "goto" => {
+            let to = c.arg(0)?
+            if to == "about:blank" {
+                w.doc = marrow.Document.new()
+                w.url = to
+                w.focus = 0
+            } else {
+                w.load("GET", to, "")?
+            }
+        },
+        "click" => {
+            let sel = c.arg(0)?
+            let n = w.need(sel)?
+            w.activate(n, sel)?
+        },
+        "type" => { w.fill(c.arg(0)?, c.arg(1)?, false)? },
+        "fill" => { w.fill(c.arg(0)?, c.arg(1)?, true)? },
+        "press" => { w.press(c.arg(0)?)? },
+        "select" => { w.choose(c.arg(0)?, c.arg(1)?)? },
+        "wait" => {
+            // Nothing changes on its own here, so a wait is only a presence check.
+            let what = c.arg(0)?
+            if what != "networkidle" && parse_u64_or(what, 0) == 0 {
+                let _ = w.need(what)?
+            }
+        },
+        "expect" => { w.expect(c)? },
+        "snapshot" => { return w.snapshot() },
+        "network" => { return std.text.join(w.net, "\n") },
+        "console" => { return "" },
+        "download" => { return w.download(c.arg(0)?, c.arg(1)?)? },
+        "eval" => fail die("eval needs JavaScript; use --browser chrome"),
+        "screenshot" => fail die("headless renders no pixels; use --browser chrome"),
+        _ => fail die("unknown action ${c.verb}"),
+    }
+    ""
+}
+
+test "form fields are encoded as a browser would" {
+    let out = ""
+    pair("q", "a b&c=é\n", mut out)
+    pair("x", "", mut out)
+    assert out == "q=a+b%26c%3D%C3%A9%0D%0A&x="
+}
+
+test "links resolve against the page" {
+    assert resolve("http://h:1/a/b?c=1#d", "e")? == "http://h:1/a/e"
+    assert resolve("http://h:1/a/b", "/x#y")? == "http://h:1/x#y"
+    assert resolve("http://h:1/a/b", "#y")? == "http://h:1/a/b#y"
+}
+
+test "find and snapshot read what HTML shows" {
+    provide { std.sys.Host } {
+        let w = Web.new()?
+        w.doc = marrow.parse("<title>T</title><p hidden id=h>no</p><a href=/x><b>Go</b></a><p>Go away</p>")
+        w.url = "http://h/"
+        assert w.find("#h")?.is_none()
+        let hit = w.need("text=Go")?
+        assert w.tag(w.closest(hit, "a")) == "a"
+        assert w.snapshot().contains("link \"Go\"")
+    }
 }

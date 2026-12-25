@@ -21,6 +21,13 @@ Lock {
       path: "pkg/jsonrpc"
     }
     LockedDep {
+      name: "marrow"
+      url: "https://github.com/keonik/marrow.git"
+      version: "0.1.0"
+      commit: "0cd62cf819747094a65bfa3a9f1fa939038395d8"
+      hash: "blake3:e300ffeb5fc979c749451982827cf1eb6ea790c65c75034334c620b89746ffd7"
+    }
+    LockedDep {
       name: "schedule"
       url: "https://github.com/anomalyco/blood.git"
       version: "0.1.0"

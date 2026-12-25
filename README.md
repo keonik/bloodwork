@@ -6,11 +6,13 @@ A browser test driver written in [Blood](https://github.com/anomalyco/blood). On
 
 ## Vision
 
-Run browser tests near instantly, using whatever browser is already on the machine. When there is none, fall back to a headless Blood engine (the Marrow HTML parser and DOM). Let an agent drive it and write the tests. Record what happened well enough to show a person, for `/prove-it` and `/product-demo`, with Bloodshot.
+Run browser tests near instantly, using whatever browser is already on the machine. When there is none, fetch one with `bwork install`, or run server-rendered pages on the built-in headless engine (HTTP and the [Marrow](https://github.com/keonik/marrow) HTML parser and DOM). Let an agent drive it and write the tests. Record what happened well enough to show a person, with Bloodshot.
 
 Speed comes first, and every speed claim here has a measured number beside it.
 
 ## Use it
+
+Needs the [Blood](https://github.com/anomalyco/blood) toolchain (0.0.22) to build. The example server uses Node, and recording needs `ffmpeg` on `PATH` with `h264_videotoolbox` (macOS). Everything here has only been run on an Apple silicon Mac.
 
 ```sh
 blood build bloodwork.main -o build/bwork
@@ -20,6 +22,8 @@ build/bwork test --base http://127.0.0.1:8765 -j 4 examples/smoke.bwork
 build/bwork test --base http://127.0.0.1:8765 --shot build/video examples/smoke.bwork
 build/bwork record http://127.0.0.1:8765 -o mine.bwork
 build/bwork mcp --base http://127.0.0.1:8765     # for agents
+build/bwork install chromium                     # no Chrome? fetch one (or headless-shell)
+build/bwork test --browser headless --base http://127.0.0.1:8765 examples/static.bwork
 build/bwork stop
 ```
 
@@ -42,7 +46,7 @@ Selectors are CSS, `text=Visible text`, or `ref=N` from a snapshot. Actions: `go
  test file ─┐
  JSON-RPC  ─┤→ Cmd {verb, args} → Page.perform ─┬─ Chrome/Edge/Brave/Chromium: DevTools over one websocket
  MCP tool  ─┤      (backend.blood)              ├─ Safari: WebDriver via safaridriver
- recording ─┘                                   └─ headless: stub for Marrow
+ recording ─┘                                   └─ headless: HTTP, cookies, forms, Marrow DOM
 ```
 
 - **One shape for an action.** A test line, an RPC call, an MCP tool call and a recorded step are all a `Cmd`, so codegen is just printing the log.
@@ -100,22 +104,60 @@ Read these with care:
 
 That is roughly 240 ms more per test: an ffmpeg process to start, frames to encode, and a second pass to write chapters. Recording is off by default, and with `--pace` above 0 the video is deliberately slower still.
 
+## Headless engine
+
+`--browser headless`, and what `--browser auto` picks when no Chromium-family browser is found. No browser process: `bwork` sends the HTTP requests itself (cookies, redirects, TLS), parses with Marrow and acts on the DOM. A click follows a link, submits a form or toggles a control; `fill`, `type`, `select` and `press Enter` edit the form that gets sent. Each test has its own cookie jar and tests run in parallel. `--artifacts` saves the page's HTML on failure.
+
+It runs no JavaScript. Where only a script could act, the action fails and says so (`use --browser chrome`), as do `eval`, `expect js` and `screenshot`. Also missing: stylesheets (only `hidden` and inline `style` hide an element), recording, file upload and multipart forms, `meta` refresh, web storage, form validation beyond `required` and a missing `@`. It dials IPv4 only, opens a new connection per request, and its HTTPS is Blood's own TLS, which has not been audited.
+
+On server-rendered pages (`bench/static.sh`; 25 December 2026, Apple M4 Max, loopback, medians):
+
+| | bwork headless | Chrome headless shell | Google Chrome, headless |
+|---|---|---|---|
+| one test, new process (n=9) | **3 ms** | 132 ms | 326 ms |
+| 50 tests, 1 worker (n=3) | **20 ms** | 1.69 s | 4.43 s |
+| 50 tests, 4 workers (n=3) | **11 ms** | 0.59 s | 2.40 s |
+| peak memory, 1 test | **4 MB** | 239 MB | 620 MB |
+| peak memory, 50 tests, 4 workers | **5 MB** | 1.2 GB | 3.5 GB |
+| new isolated context | **under 0.05 ms** | 26 ms | 52 ms |
+| navigate and assert | **0.1 ms** | 3.4 ms | 5.2 ms |
+
+The pages are tiny, and headless fetches no stylesheets or images and lays nothing out: the gap is work it does not do, so it only holds for pages that do not need that work. Browser memory is the sum of resident memory over all its processes, which counts shared pages more than once.
+
+## Downloaded Chromium
+
+`bwork install chromium` fetches Google's Chrome for Testing into `~/.cache/bwork/browsers` (or `$BWORK_BROWSERS`), and `bwork install headless-shell` the smaller headless-only build. `auto` uses them after any system browser. The download goes through the system `curl`; Google publishes no checksums for these builds, so TLS is the integrity check.
+
+| | system Chrome 159 | `chromium` 159.0.8154.112 | `headless-shell` 159.0.8154.112 |
+|---|---|---|---|
+| download / on disk | | 201 MB / 378 MB | 105 MB / 206 MB |
+| install (one fast connection) | | 3.7 s | about 2.7 s |
+| first test run after install, then again | | 1.87 s, 0.31 s | 1.26 s, 0.11 s |
+| core actions and smoke suite, recording | pass | pass | pass |
+| one test, new process | 351 ms | 317 ms | 103 ms |
+| 50 tests, 1 worker | 3.88 s | 3.89 s | 1.25 s |
+| 50 tests, 4 workers | 2.30 s | 1.92 s | 0.57 s |
+| cold launch to first page | 246 ms | 229 ms | 90 ms |
+| context on demand | 52 ms | 57 ms | 26 ms |
+| navigate and assert | 5.2 ms | 4.5 ms | 3.4 ms |
+| click | 0.3 ms | 0.4 ms | 0.3 ms |
+
 ## What works per browser
 
-| | Chrome | Edge, Brave, Chromium | Safari | headless (Marrow) |
+| | Chrome, downloaded `chromium` and `headless-shell` | Edge, Brave, Chromium | Safari | headless |
 |---|---|---|---|---|
-| Status | tested | same code path, not installed here, untested | tested on a **locked screen**, see below | stub |
-| Isolation per test | browser context | browser context | new WebDriver session, serial only | |
-| goto, select, expect, eval | yes | expected | yes | |
-| click, fill, type, press | yes | expected | yes, scripted while the window is hidden (not `isTrusted`); native path untested | |
-| screenshot (page, element) | yes | expected | runs, but **black** while the screen is locked | |
-| snapshot | real accessibility tree with `ref=N` | expected | yes: DOM approximation, no refs | |
-| console, network, networkidle, download | yes | expected | no (WebDriver has none) | |
-| parallel tests (`-j`) | yes | expected | no: one session at a time | |
-| warm daemon, MCP, bench | yes | expected | `bench` only | |
-| record, Bloodshot video | yes | expected | no | |
+| Status | tested | same code path, not installed here, untested | tested on a **locked screen**, see below | tested, pages without JavaScript |
+| Isolation per test | browser context | browser context | new WebDriver session, serial only | new document and cookie jar |
+| goto, select, expect, eval | yes | expected | yes | yes, except `eval` and `expect js` |
+| click, fill, type, press | yes | expected | yes, scripted while the window is hidden (not `isTrusted`); native path untested | links, forms and controls; `press` only Enter and Space |
+| screenshot (page, element) | yes | expected | runs, but **black** while the screen is locked | no |
+| snapshot | real accessibility tree with `ref=N` | expected | yes: DOM approximation, no refs | DOM roles with `ref=N` |
+| console, network, networkidle, download | yes | expected | no (WebDriver has none) | `network` and `download` (links) |
+| parallel tests (`-j`) | yes | expected | no: one session at a time | yes |
+| warm daemon, MCP, bench | yes | expected | `bench` only | MCP and `bench` (no daemon needed) |
+| record, Bloodshot video | yes | expected | no | no |
 
-To enable Safari, the owner runs once: `sudo safaridriver --enable`.
+To enable Safari, run once: `sudo safaridriver --enable`.
 
 ### Safari, measured
 
@@ -162,7 +204,7 @@ Off unless you ask (`--shot DIR`). Screencast frames are piped to ffmpeg (`h264_
 ## v1
 
 - Firefox over WebDriver BiDi, and Safari's BiDi when it carries enough.
-- The headless Blood backend, once Marrow lands.
+- JavaScript in the headless engine, if Blood gets an engine for it.
 - A trace viewer: per-step screenshot, DOM, console and network, in one red-on-black HTML file.
-- Presentation polish for `/prove-it` and `/product-demo`: burned-in captions, title cards, zoom to the target, trimmed dead time.
+- Presentation polish for demo videos: burned-in captions, title cards, zoom to the target, trimmed dead time.
 - Prewarmed contexts in the daemon, to hide the context-creation cost.

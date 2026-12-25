@@ -50,7 +50,12 @@ priv fn run_case(mut page: Page, k: Case, index: u64, total: u64, cfg: RunConfig
             if !cfg.artifacts.is_empty() {
                 try {
                     mkdirs(cfg.artifacts)?
+                    // No pixels headless, so keep the page itself.
+                    if page.kind == .Headless {
+                        write_text("${cfg.artifacts}/${slug(k.name)}.html", page.web[0].html())?
+                    } else {
                     let _ = page.perform(Cmd { verb: "screenshot", args: ["${cfg.artifacts}/${slug(k.name)}.png"] }, o)?
+                    }
                 } catch {
                     Fail { .. } => error.push(" (no failure screenshot)"),
                 }
@@ -101,7 +106,7 @@ priv fn work(url: str, dir: str, bin: str, headed: bool, cases: Vec<Case>, next:
 
 priv fn drive(url: str, cases: Vec<Case>, next: std.sync.Atomic<u64>, cfg: RunConfig, mut done: Vec<Outcome>) needs { Env } {
     try {
-        let page = Page { kind: .Cdp, tabs: Vec.new_linear(), safari: SafariPage {} }
+        let page = Page { kind: .Cdp, tabs: Vec.new_linear(), safari: SafariPage {}, web: [] }
         errdefer Page.close(move page)
         page.tabs.push_linear(dial(url)?)
         loop {
@@ -143,7 +148,7 @@ pub fn run_safari(port: u16, cases: Vec<Case>, cfg: RunConfig) -> Vec<Outcome> n
     for i in 0..cases.len() {
         try {
             let start = std.sys.Clock.now()
-            let page = Page { kind: .Safari, tabs: Vec.new_linear(), safari: SafariPage.open(port)? }
+            let page = Page { kind: .Safari, tabs: Vec.new_linear(), safari: SafariPage.open(port)?, web: [] }
             errdefer Page.close(move page)
             let opened = ms_since(start)
             let out = run_case(mut page, cases[i], i, cases.len(), cfg)
@@ -156,4 +161,37 @@ pub fn run_safari(port: u16, cases: Vec<Case>, cfg: RunConfig) -> Vec<Outcome> n
         }
     }
     all
+}
+
+/// Headless cases share nothing, so each worker just takes the next one. A case's context is a
+/// new document and cookie jar.
+pub fn run_headless(cases: Vec<Case>, cfg: RunConfig) -> Vec<Outcome> needs { Env, std.tasks.Tasks } {
+    let next: std.sync.Atomic<u64> = std.sync.Atomic.new(0)
+    let n = std.num.min(std.num.max(cfg.workers, 1), cases.len())
+    let parts = std.tasks.for_n_bounded(n, n) { _ =>
+        let done: Vec<Outcome> = []
+        loop {
+            let i = next.fetch_add(1, .Relaxed)
+            if i >= cases.len() { break }
+            done.push(headless_case(cases, i, cfg))
+        }
+        done
+    }
+    let all: Vec<Outcome> = []
+    for part in parts {
+        for o in part { all.push(Outcome { index: o.index, ms: o.ms, setup_ms: o.setup_ms, error: o.error.clone() }) }
+    }
+    all.sort_by { a, b => a.index.cmp(b.index) }
+    all
+}
+
+priv fn headless_case(cases: Vec<Case>, i: u64, cfg: RunConfig) -> Outcome needs { Env } {
+    try {
+        let page = Page { kind: .Headless, tabs: Vec.new_linear(), safari: SafariPage {}, web: [Web.new()?] }
+        let out = run_case(mut page, cases[i], i, cases.len(), cfg)
+        page.close()
+        out
+    } catch {
+        Fail { msg } => Outcome { index: i, ms: 0.0, setup_ms: 0.0, error: msg },
+    }
 }

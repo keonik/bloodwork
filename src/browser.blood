@@ -23,25 +23,40 @@ priv const CANDIDATES: [(str, str); 6] = [
 ]
 
 /// Installed browsers, best first. `headless` is always listed and always last.
-pub fn detect() -> Vec<Found> needs { std.sys.Fs } {
+pub fn detect() -> Vec<Found> needs { std.sys.Fs, std.sys.Env } {
     let out: Vec<Found> = []
     for c in CANDIDATES {
         if exists(c.1) {
             out.push(Found { name: c.0.clone(), path: c.1.clone(), kind: if c.0 == "safari" { .Safari } else { .Cdp } })
         }
     }
-    out.push(Found { name: "headless", path: "(blood-html engine, not built yet)", kind: .Headless })
+    // What `bwork install` fetched comes after anything the system already has.
+    let dir = browsers_dir()
+    for name in ["chromium", "headless-shell"] {
+        let at = installed_path(dir, name)
+        if !exists(at) { continue }
+        try {
+            let path = read_file(at)?.trim().clone()
+            if exists(path) { out.push(Found { name: name.clone(), path, kind: .Cdp }) }
+        } catch {
+            Fail { .. } => continue,
+        }
+    }
+    out.push(Found { name: "headless", path: "(built in: HTTP and Marrow, no JavaScript)", kind: .Headless })
     out
 }
 
-/// The browser `--browser NAME` asks for; `auto` takes the first detected; an absolute path is
+/// The browser `--browser NAME` asks for; `auto` takes the first Chromium, else headless; an absolute path is
 /// taken as a Chromium binary.
-pub fn pick(name: str) -> Found needs { std.sys.Fs } fails { Fail } {
+pub fn pick(name: str) -> Found needs { std.sys.Fs, std.sys.Env } fails { Fail } {
     if name.starts_with("/") {
         return Found { name: "custom", path: name.clone(), kind: .Cdp }
     }
-    for f in detect() {
-        if f.name == name || (name == "auto" && f.kind == .Cdp) {
+    let installed = detect()
+    let chromium = installed.filter { f => f.kind == .Cdp }.len() > 0
+    for f in installed {
+        // Without a Chromium, `auto` falls back to the built-in engine; Safari is only by name.
+        if f.name == name || (name == "auto" && (f.kind == .Cdp || (!chromium && f.kind == .Headless))) {
             return Found { name: f.name.clone(), path: f.path.clone(), kind: f.kind }
         }
     }
