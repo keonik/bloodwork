@@ -225,7 +225,7 @@ Off unless you ask (`--shot DIR`). Screencast frames are piped to ffmpeg (`h264_
 - `record` captures clicks, fills, selects and Enter. It misses typed URLs, other keys, uploads, and writes no `expect` lines.
 - A `ref=` from a snapshot is stale after a navigation.
 - On Safari, `bwork` has no `serve` or `mcp` support, and a `bwork` killed mid-run can leave safaridriver running with its session held.
-- The browser is killed, not closed, because a graceful close took 2.2 s. If `bwork` itself is killed with `SIGKILL`, its browsers keep running, and profiles stay under `/tmp/bwork-$USER`.
+- The browser is killed, not closed, because a graceful close took 2.2 s. If `bwork` is killed, which is how some MCP clients end a server, a small `/bin/sh` watchdog per browser kills that browser and removes its profile within about a second.
 - The daemon trusts anyone who can open its socket (mode 0600) and serves 16 connections at once. Agent sessions use its first browser.
 
 ## v1

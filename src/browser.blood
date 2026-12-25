@@ -75,6 +75,34 @@ pub linear struct Browser {
     pub url: str,
     pub profile: str,
     pub pid: u32,
+    pub watch: std.sys.IoChild,
+}
+
+/// A killed `bwork` cannot stop its browser, and clients do kill: an MCP host ends its server
+/// with a signal. So a shell outlives it, watching both, and takes the browser and its profile
+/// down if `bwork` goes first. In its own process group, so a signal to the group misses it.
+priv fn watchdog(pid: u32, profile: str) -> std.sys.IoChild needs { Env } fails { Fail } {
+    let cmd = std.sys.command("/bin/sh")
+    for a in [
+        "-c",
+        "while kill -0 $1 2>/dev/null; do kill -0 $0 2>/dev/null || { kill $1; sleep 1; rm -rf \"$2\"; break; }; sleep 1; done",
+        "${std.sys.Process.pid()}",
+        "$pid",
+        profile.clone(),
+    ] {
+        std.sys.arg(mut cmd, a)
+    }
+    try {
+        std.sys.spawn_io(cmd, std.sys.SpawnOptions {
+            stdin: std.sys.StdinMode.Null,
+            stdout: std.sys.Stream.Null,
+            stderr: std.sys.Stream.Null,
+            own_group: true,
+            reset_sigpipe: true,
+        })?
+    } catch {
+        std.sys.IoError { kind, .. } => fail die("cannot start /bin/sh: ${kind.message()}"),
+    }
 }
 
 pub fn launch(bin: str, headed: bool) -> Browser needs { std.sys.Env, Env, std.tasks.Tasks } fails { Fail } {
@@ -134,7 +162,15 @@ pub fn launch_in(dir: str, bin: str, headed: bool) -> Browser needs { Env, std.t
             }
             let parts = text.trim().split("\n")
             if parts.len() == 2 {
-                return Browser { child, url: "ws://127.0.0.1:${parts[0]}${parts[1]}", profile, pid }
+                let watch = try {
+                    watchdog(pid, profile.clone())?
+                } catch {
+                    Fail { msg } => {
+                        std.sys.IoChild.abort(move child)
+                        fail die(msg)
+                    }
+                }
+                return Browser { child, url: "ws://127.0.0.1:${parts[0]}${parts[1]}", profile, pid, watch }
             }
         }
         if std.sys.Clock.now() > deadline {
@@ -149,7 +185,8 @@ pub fn launch_in(dir: str, bin: str, headed: bool) -> Browser needs { Env, std.t
 /// two seconds and the profile is thrown away, so there is nothing to save; Chrome's helper
 /// processes exit on their own when the parent goes.
 pub fn Browser.stop(move b: Browser) needs { Env, std.tasks.Tasks } {
-    let Browser { child, profile, .. } = move b
+    let Browser { child, profile, watch, .. } = move b
+    std.sys.IoChild.abort(move watch)
     std.sys.IoChild.abort(move child)
     remove_tree(profile)
 }
