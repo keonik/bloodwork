@@ -15,9 +15,11 @@ pub fn Tab.attach(mut t: Tab) needs { Env } fails { Fail } {
     let a = t.send("Page.enable", "{}")?
     let b = t.send("Runtime.enable", "{}")?
     let c = t.send("Network.enable", "{}")?
+    let d = t.send("Emulation.setDeviceMetricsOverride", "{\"width\":1280,\"height\":720,\"deviceScaleFactor\":1,\"mobile\":false}")?
     let _ = t.reply(a, 30000)?
     let _ = t.reply(b, 30000)?
     let _ = t.reply(c, 30000)?
+    let _ = t.reply(d, 30000)?
 }
 
 pub fn Tab.close_page(mut t: Tab) needs { Env } fails { Fail } {

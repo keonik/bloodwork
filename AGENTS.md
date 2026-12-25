@@ -1,3 +1,3 @@
-This is a Blood package (`package.blood` + `.blood` files).
-Run `blood guide` for syntax/laws, `blood guide std` for typed stdlib signatures, and `blood guide list` for all topics.
-Run `blood check` and `blood test` after edits (both auto-sync disk).
+This is a Blood package (`package.blood`, sources in `src/`). The product is Bloodwork, the CLI is `bwork`; names live in `src/name.blood`.
+
+Run `blood guide` for syntax and `blood check`, `blood test`, `blood lint` after edits. `bench/run.sh` reproduces the README's numbers.

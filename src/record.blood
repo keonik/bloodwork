@@ -26,7 +26,7 @@ pub const FFMPEG: str = "/opt/homebrew/bin/ffmpeg"
 /// The injected pointer: a red ring that glides to each target and ripples on arrival.
 const CURSOR_JS: str = r##"(()=>{if(window.__shot)return;const boot=()=>{if(!document.documentElement)return;
 const c=document.createElement('div');c.setAttribute('aria-hidden','true');
-c.style.cssText='position:fixed;left:0;top:0;width:22px;height:22px;margin:-11px 0 0 -11px;border-radius:50%;background:rgba(200,16,46,.35);border:2px solid #c8102e;pointer-events:none;z-index:2147483647;transition:transform .22s ease-out;transform:translate(-40px,-40px)';
+c.style.cssText='position:fixed;left:0;top:0;width:22px;height:22px;margin:-11px 0 0 -11px;border-radius:50%;background:rgba(200,16,46,.55);border:2px solid #fff;box-shadow:0 0 0 2px #c8102e,0 1px 8px rgba(0,0,0,.6);pointer-events:none;z-index:2147483647;transition:transform .22s ease-out;transform:translate(-40px,-40px)';
 document.documentElement.appendChild(c);
 window.__shot=(x,y)=>{if(!c.isConnected)document.documentElement.appendChild(c);c.style.transform=`translate(${x}px,${y}px)`;
 setTimeout(()=>{const r=c.cloneNode();r.style.transition='width .35s,height .35s,margin .35s,opacity .35s';r.style.transform=`translate(${x}px,${y}px)`;document.documentElement.appendChild(r);
