@@ -40,7 +40,7 @@ priv fn send_line(fd: std.os.Fd, line: str) needs { Env } fails { Fail } {
     }
 }
 
-priv fn recv_line(fd: std.os.Fd, mut b: LineBuf) -> Option<str> needs { Env } fails { Fail } {
+priv fn recv_line(fd: std.os.Fd, mut b: LineBuf) -> Option<str> needs { Env } {
     loop {
         if b.take_line() is .Some(l) { return .Some(l) }
         let n = try {
@@ -67,7 +67,7 @@ pub fn daemon_call(method: str, params: str) -> Option<str> needs { std.sys.Env,
             defer std.sys.Net.close(move fd) ?? ()
             send_line(fd, "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":${q(method)},\"params\":$params}")?
             let buf = LineBuf.new()
-            let .Some(reply) = recv_line(fd, mut buf)? else { fail die("daemon hung up") }
+            let .Some(reply) = recv_line(fd, mut buf) else { fail die("daemon hung up") }
             let err = jpath(reply, "error.message")
             if !err.is_empty() { fail die(err) }
             .Some(jraw(reply, "result"))
@@ -94,14 +94,17 @@ pub fn str_list(json: str, key: str) -> Vec<str> {
 }
 
 priv struct Served {
+    /// The first browser, which agent sessions use.
     url: str,
+    /// Every warm browser as a JSON array, for test workers to share out.
+    urls: str,
     browser: str,
     pid: u32,
 }
 
 priv fn dispatch(mut sessions: Vec<Session>, method: str, params: str, info: Served, stop: std.sync.Atomic<u64>) -> str needs { Env } fails { Fail } {
     match method {
-        "browser.info" => "{\"url\":${q(info.url)},\"browser\":${q(info.browser)},\"pid\":${info.pid}}",
+        "browser.info" => "{\"url\":${q(info.url)},\"urls\":${info.urls},\"browser\":${q(info.browser)},\"pid\":${info.pid}}",
         "act" => {
             if sessions.is_empty() { sessions.push_linear(Session.open(info.url)?) }
             let c = Cmd { verb: jpath(params, "verb"), args: str_list(params, "args") }
@@ -141,7 +144,7 @@ priv fn serve_conn(fd: std.os.Fd, info: Served, stop: std.sync.Atomic<u64>) need
     let buf = LineBuf.new()
     try {
         loop {
-            let .Some(line) = recv_line(fd, mut buf)? else { break }
+            let .Some(line) = recv_line(fd, mut buf) else { break }
             let msg = try {
                 jsonrpc.parse_message(line)?
             } catch {
@@ -185,7 +188,7 @@ priv fn accept_loop(listener: std.os.Fd, info: Served, stop: std.sync.Atomic<u64
 
 /// Keeps one browser warm and serves fresh contexts over a unix socket until `shutdown`,
 /// SIGINT or SIGTERM.
-pub fn serve(found: Found, headed: bool) needs { std.sys.Env, Env, std.sys.Unix, std.sys.Signals, std.tasks.Tasks } fails { Fail } {
+pub fn serve(found: Found, headed: bool, count: u64) needs { std.sys.Env, Env, std.sys.Unix, std.sys.Signals, std.tasks.Tasks } fails { Fail } {
     if daemon_call("browser.info", "{}")? is .Some(_) { fail die("a daemon is already running") }
     let path = socket_path()?
     try {
@@ -194,17 +197,25 @@ pub fn serve(found: Found, headed: bool) needs { std.sys.Env, Env, std.sys.Unix,
         if exists(path) { std.sys.Fs.remove(path)? }
         let listener = std.sys.Unix.listen_with_mode(path, 64, 0o600)?
         defer std.sys.Net.close(move listener) ?? ()
-        let browser = launch(found.path, headed)?
-        let info = Served { url: browser.url.clone(), browser: found.name.clone(), pid: browser.pid }
+        let browsers: Vec<Browser> = Vec.new_linear()
+        errdefer stop_all(move browsers)
+        let listed: Vec<str> = []
+        for _ in 0..count {
+            let browser = launch(found.path, headed)?
+            listed.push(browser.url.clone())
+            browsers.push_linear(move browser)
+        }
+        let urls = "[${std.text.join(listed.map { u => q(u) }, ",")}]"
+        let info = Served { url: listed[0].clone(), urls, browser: found.name.clone(), pid: browsers[0].pid }
         let stop: std.sync.Atomic<u64> = std.sync.Atomic.new(0)
-        std.sys.Stdio.eprintln("$CLI: ${found.name} (pid ${browser.pid}) is warm; listening on $path")
+        std.sys.Stdio.eprintln("$CLI: $count ${found.name} browsers warm; listening on $path")
         scope {
             let workers = Vec.new_linear()
             for _ in 0..ACCEPTORS { workers.push_linear(fork { accept_loop(listener, info, stop) }) }
             while stop.load(.Acquire) == 0 {
                 if signalled(signals) { break }
             }
-            browser.stop()
+            stop_all(move browsers)
             std.sys.Fs.remove(path) ?? ()
             std.sys.Process.exit(0)
             Vec.drain_with(move workers) { move w => std.tasks.Task.cancel(move w) }
@@ -222,4 +233,8 @@ priv fn signalled(w: std.sys.SignalWatcher) -> bool needs { std.sys.Signals } {
     } catch {
         std.sys.IoError { .. } => true,
     }
+}
+
+priv fn stop_all(move browsers: Vec<Browser>) needs { Env, std.tasks.Tasks } {
+    Vec.drain_with(move browsers) { move b => b.stop() }
 }

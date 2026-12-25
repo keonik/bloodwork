@@ -95,6 +95,7 @@ priv fn run_tool(mut s: Session, name: str, args: str, base: str) -> str needs {
         } catch {
             std.sys.IoError { kind, .. } => fail die("reading the screenshot: ${kind.message()}"),
         }
+        std.sys.Fs.remove(shot) ?? ()
         return "{\"content\":[{\"type\":\"image\",\"mimeType\":\"image/png\",\"data\":${q(std.enc.base64_str(data, std.enc.Base64.Standard))}}]}"
     }
     let out = s.act(resolve_cmd(Cmd { verb, args: words }, base), Opts {})?

@@ -56,7 +56,7 @@ priv fn parse_args(argv: Vec<str>) -> Args fails { Fail } {
 priv fn usage() -> str {
     let red = "\x1b[38;5;160m"
     let off = "\x1b[0m"
-    "$red$PRODUCT$off $VERSION: $TAGLINE\n\n  ${red}$CLI browsers$off                 what is installed to drive\n  ${red}$CLI test$off FILE...             run test files\n      -j N  --base URL  --timeout MS  --artifacts DIR  --no-daemon\n      --shot DIR  --pace MS          record each test with $SHOT\n  ${red}$CLI serve$off                    keep a browser warm (unix socket, JSON-RPC)\n  ${red}$CLI stop$off                     stop the daemon and its browser\n  ${red}$CLI bench$off URL               time launch, contexts and actions\n  ${red}$CLI mcp$off                      MCP server on stdio, for agents (--base URL)\n  ${red}$CLI record$off URL -o FILE       turn your clicks into a test (--seconds N)\n\n  --browser chrome|edge|brave|chromium|safari|headless|/path   (default: first installed)\n  --headed                        show the window\n"
+    "$red$PRODUCT$off $VERSION: $TAGLINE\n\n  ${red}$CLI browsers$off                 what is installed to drive\n  ${red}$CLI test$off FILE...             run test files\n      -j N  --base URL  --timeout MS  --artifacts DIR  --no-daemon\n      --shot DIR  --pace MS          record each test with $SHOT\n  ${red}$CLI serve$off                    keep -j browsers warm (unix socket, JSON-RPC)\n  ${red}$CLI stop$off                     stop the daemon and its browser\n  ${red}$CLI bench$off URL               time launch, contexts and actions\n  ${red}$CLI mcp$off                      MCP server on stdio, for agents (--base URL)\n  ${red}$CLI record$off URL -o FILE       turn your clicks into a test (--seconds N)\n\n  --browser chrome|edge|brave|chromium|safari|headless|/path   (default: first installed)\n  --headed                        show the window\n"
 }
 
 priv fn load_cases(files: Vec<str>) -> Vec<Case> needs { Env } fails { Fail } {
@@ -95,15 +95,11 @@ priv fn cmd_test(a: Args) -> u8 needs { std.sys.Env, Env, std.sys.Unix, std.task
     let results: Vec<Outcome> = []
     match found.kind {
         .Cdp => {
-            let warm = if a.no_daemon || a.headed || a.browser != "auto" { Option<str>.None } else { daemon_call("browser.info", "{}")? }
-            match warm {
-                .Some(info) => { results = run_cdp(jpath(info, "url"), cases, cfg) },
-                .None => {
-                    let browser = launch(found.path, a.headed)?
-                    results = run_cdp(browser.url, cases, cfg)
-                    browser.stop()
-                },
+            let urls: Vec<str> = []
+            if !a.no_daemon && !a.headed && a.browser == "auto" {
+                if daemon_call("browser.info", "{}")? is .Some(info) { urls = str_list(info, "urls") }
             }
+            results = run_cdp(urls, state_dir()?, found.path, a.headed, cases, cfg)
         },
         .Safari => {
             let port: u16 = 4475
@@ -173,7 +169,7 @@ priv fn run(a: Args) -> u8 needs { std.sys.Env, Env, std.sys.Unix, std.sys.Signa
         "serve" => {
             let found = pick(a.browser)?
             if found.kind != .Cdp { fail die("serve needs a Chromium browser") }
-            serve(found, a.headed)?
+            serve(found, a.headed, std.num.max(a.workers, 1))?
             0
         },
         "stop" => {

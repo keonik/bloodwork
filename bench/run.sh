@@ -63,7 +63,9 @@ printf 'puppeteer   '; median 7 node baseline.mjs puppeteer one $base
 for j in 1 4; do
   calm; echo "== 50-test suite, $j workers"
   printf 'bwork (cold)             '; median 3 "$repo/build/bwork" test --no-daemon -j $j --base $base "$repo/bench/suite50.bwork"
-  "$repo/build/bwork" serve 2>/dev/null & sleep 1.5
+  "$repo/build/bwork" serve -j $j 2>/dev/null &
+  until "$repo/build/bwork" test --base $base "$repo/bench/one.bwork" >/dev/null 2>&1 && [ -S "$BWORK_DIR/daemon.sock" ]; do sleep 0.2; done
+  sleep 1
   printf 'bwork (warm daemon)      '; median 5 "$repo/build/bwork" test -j $j --base $base "$repo/bench/suite50.bwork"
   "$repo/build/bwork" stop; sleep 0.5
   printf 'playwright library        '; median 3 node baseline.mjs playwright suite $base $j

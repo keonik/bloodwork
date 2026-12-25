@@ -19,7 +19,7 @@ pub struct RunConfig {
     pub pace_ms: u64,
 }
 
-priv fn run_case(mut page: Page, k: Case, index: u64, total: u64, cfg: RunConfig) -> Outcome needs { Env } fails { Fail } {
+priv fn run_case(mut page: Page, k: Case, index: u64, total: u64, cfg: RunConfig) -> Outcome needs { Env } {
     let start = std.sys.Clock.now()
     let setup_ms = 0.0
     let o = Opts { timeout_ms: cfg.timeout_ms }
@@ -80,9 +80,26 @@ pub fn slug(s: str) -> str {
     std.text.from_utf8_lossy(out)
 }
 
-/// One worker: its own websocket, a fresh browser context per case.
-priv fn work(url: str, cases: Vec<Case>, next: std.sync.Atomic<u64>, cfg: RunConfig) -> Vec<Outcome> needs { Env } {
+/// One worker: its own websocket, a fresh browser context per case. With `url` empty it
+/// launches a browser of its own, which is what lets parallel workers scale: one browser
+/// process creates contexts one at a time.
+priv fn work(url: str, dir: str, bin: str, headed: bool, cases: Vec<Case>, next: std.sync.Atomic<u64>, cfg: RunConfig) -> Vec<Outcome> needs { Env, std.tasks.Tasks } {
     let done: Vec<Outcome> = []
+    try {
+        if url.is_empty() {
+            let browser = launch_in(dir, bin, headed)?
+            drive(browser.url, cases, next, cfg, mut done)
+            browser.stop()
+        } else {
+            drive(url, cases, next, cfg, mut done)
+        }
+    } catch {
+        Fail { msg } => done.push(Outcome { index: cases.len(), ms: 0.0, setup_ms: 0.0, error: msg }),
+    }
+    done
+}
+
+priv fn drive(url: str, cases: Vec<Case>, next: std.sync.Atomic<u64>, cfg: RunConfig, mut done: Vec<Outcome>) needs { Env } {
     try {
         let page = Page { kind: .Cdp, tabs: Vec.new_linear(), safari: SafariPage {} }
         errdefer Page.close(move page)
@@ -90,14 +107,13 @@ priv fn work(url: str, cases: Vec<Case>, next: std.sync.Atomic<u64>, cfg: RunCon
         loop {
             let i = next.fetch_add(1, .Relaxed)
             if i >= cases.len() { break }
-            let out = run_case(mut page, cases[i], i, cases.len(), cfg)?
+            let out = run_case(mut page, cases[i], i, cases.len(), cfg)
             done.push(out)
         }
         page.close()
     } catch {
         Fail { msg } => done.push(Outcome { index: cases.len(), ms: 0.0, setup_ms: 0.0, error: msg }),
     }
-    done
 }
 
 pub fn Page.close(move p: Page) needs { Env } {
@@ -105,13 +121,15 @@ pub fn Page.close(move p: Page) needs { Env } {
     Vec.drain_with(move tabs) { move t => t.hangup() }
 }
 
-/// Runs `cases` across `cfg.workers` parallel contexts of the browser at `url`.
-pub fn run_cdp(url: str, cases: Vec<Case>, cfg: RunConfig) -> Vec<Outcome> needs { Env, std.tasks.Tasks } {
+/// Runs `cases` across `cfg.workers` parallel workers. `urls` are warm browsers to share out;
+/// when empty, each worker launches `bin`.
+pub fn run_cdp(urls: Vec<str>, dir: str, bin: str, headed: bool, cases: Vec<Case>, cfg: RunConfig) -> Vec<Outcome> needs { Env, std.tasks.Tasks } {
     let next: std.sync.Atomic<u64> = std.sync.Atomic.new(0)
     let n = std.num.min(std.num.max(cfg.workers, 1), cases.len())
-    let ids: Vec<u64> = []
-    for i in 0..n { ids.push(i) }
-    let parts = std.tasks.for_n_bounded(n, n) { _ => work(url, cases, next, cfg) }
+    let parts = std.tasks.for_n_bounded(n, n) { w =>
+        let url = if urls.is_empty() { "" } else { urls[w % urls.len()].clone() }
+        work(url, dir, bin, headed, cases, next, cfg)
+    }
     let all: Vec<Outcome> = []
     for part in parts {
         for o in part { all.push(Outcome { index: o.index, ms: o.ms, setup_ms: o.setup_ms, error: o.error.clone() }) }
@@ -126,7 +144,7 @@ pub fn run_safari(port: u16, cases: Vec<Case>, cfg: RunConfig) -> Vec<Outcome> n
         try {
             let page = Page { kind: .Safari, tabs: Vec.new_linear(), safari: SafariPage.open(port)? }
             errdefer Page.close(move page)
-            let out = run_case(mut page, cases[i], i, cases.len(), cfg)?
+            let out = run_case(mut page, cases[i], i, cases.len(), cfg)
             page.safari.close()?
             page.close()
             all.push(out)

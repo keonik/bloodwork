@@ -63,7 +63,12 @@ pub linear struct Browser {
 }
 
 pub fn launch(bin: str, headed: bool) -> Browser needs { std.sys.Env, Env, std.tasks.Tasks } fails { Fail } {
-    let dir = state_dir()?
+    launch_in(state_dir()?, bin, headed)?
+}
+
+/// `launch` with the state directory already known, for workers, which cannot read the
+/// environment.
+pub fn launch_in(dir: str, bin: str, headed: bool) -> Browser needs { Env, std.tasks.Tasks } fails { Fail } {
     let profile = "$dir/profile-${std.sys.Process.pid()}-${std.sys.Clock.now()}"
     mkdirs(profile)?
     let cmd = std.sys.command(bin)
