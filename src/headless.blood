@@ -1,4 +1,4 @@
-namespace bloodhound
+namespace bloodwork
 
 /// The Blood headless engine's slot. It needs, from `blood-html`: parse bytes into a document,
 /// `querySelector`, text and attribute reads, form-control state, and a walk that yields

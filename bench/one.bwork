@@ -1,0 +1,3 @@
+test "one"
+  goto /bench.html
+  expect text h1 "Sign in"

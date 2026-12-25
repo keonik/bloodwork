@@ -1,4 +1,4 @@
-namespace bloodhound
+namespace bloodwork
 
 priv const ACCEPTORS: u64 = 16
 

@@ -1,4 +1,4 @@
-namespace bloodhound
+namespace bloodwork
 
 /// One driver action: the same shape for a test-file line, a JSON-RPC call, an MCP tool call
 /// and a recorded step.

@@ -1,9 +1,9 @@
-namespace bloodhound
+namespace bloodwork
 
 /// The product's names, in one place: a rename touches this file, `package.blood` and the
 /// `namespace` lines.
-pub const PRODUCT: str = "Bloodhound"
-pub const CLI: str = "bhound"
+pub const PRODUCT: str = "Bloodwork"
+pub const CLI: str = "bwork"
 /// The recording and presentation layer.
 pub const SHOT: str = "Bloodshot"
 pub const VERSION: str = "0.1.0"

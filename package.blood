@@ -1,7 +1,7 @@
 Package {
-    name: "bloodhound"
+    name: "bloodwork"
     version: "0.1.0"
-    entry: "bloodhound.main"
+    entry: "bloodwork.main"
     src: "src"
     deps: [
         Dep { name: "jsonrpc", source: .Blood }

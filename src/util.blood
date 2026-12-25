@@ -1,4 +1,4 @@
-namespace bloodhound
+namespace bloodwork
 
 /// Everything a driver action needs from the machine. Spelled out rather than `std.sys.Host`
 /// so that only shareable services cross into parallel test workers.

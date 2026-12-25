@@ -1,4 +1,4 @@
-<!doctype html><meta charset="utf-8"><title>Bloodhound demo</title>
+<!doctype html><meta charset="utf-8"><title>Bloodwork demo</title>
 <style>body{background:#111;color:#eee;font:16px system-ui;margin:40px}a{color:#e5484d}input,select,button{font:inherit;padding:6px 10px;margin:4px 0}button{background:#c8102e;color:#fff;border:0;border-radius:4px}</style>
 <h1>Sign in</h1>
 <form id="f">
@@ -10,5 +10,5 @@
 <p><a href="/next.html">Next page</a> · <a id="dl" download="report.csv" href="/report.csv">Download report</a></p>
 <script>
 console.log('ready');
-document.getElementById('f').addEventListener('submit',e=>{e.preventDefault();setTimeout(()=>{const w=document.getElementById('welcome');w.textContent='Welcome '+document.getElementById('email').value+' ('+document.getElementById('plan').value+')';w.hidden=false;fetch('/report.csv').then(r=>console.log('fetched',r.status))},30)});
+document.getElementById('f').addEventListener('submit',e=>{e.preventDefault();setTimeout(()=>{const w=document.getElementById('welcome');w.textContent='Welcome '+document.getElementById('email').value+' ('+document.getElementById('plan').value+')';w.hidden=false;fetch('/report.csv').then(r=>r.text().then(()=>console.log('fetched',r.status)))},30)});
 </script>

@@ -1,4 +1,4 @@
-namespace bloodhound
+namespace bloodwork
 
 priv struct Tool {
     name: str,

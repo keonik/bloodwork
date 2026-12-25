@@ -1,4 +1,4 @@
-namespace bloodhound
+namespace bloodwork
 
 pub struct Step {
     pub line: u64,

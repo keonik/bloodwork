@@ -1,4 +1,4 @@
-namespace bloodhound
+namespace bloodwork
 
 @derive(Copy, Eq)
 pub enum Kind {
@@ -49,7 +49,7 @@ pub fn pick(name: str) -> Found needs { std.sys.Fs } fails { Fail } {
 }
 
 pub fn state_dir() -> str needs { std.sys.Env, std.sys.Fs } fails { Fail } {
-    let dir = std.sys.Env.var("BHOUND_DIR") ?? "/tmp/$CLI-${std.sys.Env.var("USER") ?? "me"}"
+    let dir = std.sys.Env.var("BWORK_DIR") ?? "/tmp/$CLI-${std.sys.Env.var("USER") ?? "me"}"
     mkdirs(dir)?
     dir
 }
@@ -125,27 +125,11 @@ pub fn launch(bin: str, headed: bool) -> Browser needs { std.sys.Env, Env, std.t
     }
 }
 
-/// Asks the browser to exit, kills only its PID if it does not, and removes its profile.
+/// Kills this launch's own PID and removes its profile. A graceful `Browser.close` takes about
+/// two seconds and the profile is thrown away, so there is nothing to save; Chrome's helper
+/// processes exit on their own when the parent goes.
 pub fn Browser.stop(move b: Browser) needs { Env, std.tasks.Tasks } {
-    let Browser { child, url, profile, .. } = move b
-    try {
-        let t = dial(url)?
-        let ignored = try {
-            t.call("Browser.close", "{}")?
-        } catch {
-            Fail { .. } => "",
-        }
-        t.hangup()
-    } catch {
-        Fail { msg } => std.sys.Stdio.eprintln("$CLI: closing the browser: $msg"),
-    }
-    try {
-        if std.sys.IoChild.wait_within(mut child, 3000000000)? is .None {
-            std.sys.Stdio.eprintln("$CLI: browser ignored close; killing it")
-        }
-    } catch {
-        std.sys.IoError { kind, .. } => std.sys.Stdio.eprintln("$CLI: waiting for the browser: ${kind.message()}"),
-    }
+    let Browser { child, profile, .. } = move b
     std.sys.IoChild.abort(move child)
     remove_tree(profile)
 }

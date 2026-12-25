@@ -1,0 +1,56 @@
+namespace bloodwork
+
+priv fn stats(mut xs: Vec<f64>) -> str {
+    xs.sort_by { a, b => if a < b { Ordering.Less } else if a > b { Ordering.Greater } else { Ordering.Equal } }
+    let n = xs.len()
+    if n == 0 { return "no samples" }
+    "median ${fmt_ms(xs[n / 2])}  p90 ${fmt_ms(xs[(n * 9) / 10])}  (n=$n)"
+}
+
+/// Times the driver's own operations against `url`, which must serve `/bench.html`.
+pub fn bench(found: Found, url: str, rounds: u64) needs { Env, std.sys.Env, std.tasks.Tasks } fails { Fail } {
+    let launches: Vec<f64> = []
+    for _ in 0..5 {
+        let start = std.sys.Clock.now()
+        let browser = launch(found.path, false)?
+        errdefer Browser.stop(move browser)
+        let s = Session.open(browser.url)?
+        launches.push(ms_since(start))
+        s.close()
+        browser.stop()
+    }
+    say("cold launch to first page   ${stats(mut launches)}")
+
+    let browser = launch(found.path, false)?
+    errdefer Browser.stop(move browser)
+    let s = Session.open(browser.url)?
+    errdefer Session.close(move s)
+    let contexts: Vec<f64> = []
+    let navs: Vec<f64> = []
+    let shots: Vec<f64> = []
+    for _ in 0..rounds {
+        let start = std.sys.Clock.now()
+        s.page.tabs[0].close_page()?
+        s.page.tabs[0].reset()
+        s.page.tabs[0].open_page()?
+        contexts.push(ms_since(start))
+    }
+    let go = Cmd { verb: "goto", args: ["$url/bench.html"] }
+    let check = Cmd { verb: "expect", args: ["text", "h1", "Sign in"] }
+    for _ in 0..rounds {
+        let start = std.sys.Clock.now()
+        let _ = s.page.perform(go, Opts {})?
+        let _ = s.page.perform(check, Opts {})?
+        navs.push(ms_since(start))
+    }
+    for _ in 0..rounds {
+        let start = std.sys.Clock.now()
+        let _ = s.page.perform(Cmd { verb: "click", args: ["#go"] }, Opts {})?
+        shots.push(ms_since(start))
+    }
+    say("warm context: close + new   ${stats(mut contexts)}")
+    say("navigate + assert           ${stats(mut navs)}")
+    say("click                       ${stats(mut shots)}")
+    s.close()
+    browser.stop()
+}

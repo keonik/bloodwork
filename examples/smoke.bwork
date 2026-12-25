@@ -23,7 +23,7 @@ test "link, title and url"
   expect text h1 "Second page"
 
 test "screenshots and download"
-  screenshot /tmp/bhound-out/page.png
-  screenshot /tmp/bhound-out/button.png button
-  download #dl /tmp/bhound-out/dl
+  screenshot /tmp/bwork-out/page.png
+  screenshot /tmp/bwork-out/button.png button
+  download #dl /tmp/bwork-out/dl
   snapshot

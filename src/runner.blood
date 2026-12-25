@@ -1,4 +1,4 @@
-namespace bloodhound
+namespace bloodwork
 
 pub struct Outcome {
     pub index: u64,

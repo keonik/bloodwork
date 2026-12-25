@@ -1,0 +1,253 @@
+# 50 identical end-to-end cases: fresh context, load, fill, select, submit, assert.
+goto /bench.html
+
+test "case 0"
+  fill #email u0@example.com
+  select #plan pro
+  click #go
+  expect text #welcome "Welcome u0@example.com (pro)"
+test "case 1"
+  fill #email u1@example.com
+  select #plan pro
+  click #go
+  expect text #welcome "Welcome u1@example.com (pro)"
+test "case 2"
+  fill #email u2@example.com
+  select #plan pro
+  click #go
+  expect text #welcome "Welcome u2@example.com (pro)"
+test "case 3"
+  fill #email u3@example.com
+  select #plan pro
+  click #go
+  expect text #welcome "Welcome u3@example.com (pro)"
+test "case 4"
+  fill #email u4@example.com
+  select #plan pro
+  click #go
+  expect text #welcome "Welcome u4@example.com (pro)"
+test "case 5"
+  fill #email u5@example.com
+  select #plan pro
+  click #go
+  expect text #welcome "Welcome u5@example.com (pro)"
+test "case 6"
+  fill #email u6@example.com
+  select #plan pro
+  click #go
+  expect text #welcome "Welcome u6@example.com (pro)"
+test "case 7"
+  fill #email u7@example.com
+  select #plan pro
+  click #go
+  expect text #welcome "Welcome u7@example.com (pro)"
+test "case 8"
+  fill #email u8@example.com
+  select #plan pro
+  click #go
+  expect text #welcome "Welcome u8@example.com (pro)"
+test "case 9"
+  fill #email u9@example.com
+  select #plan pro
+  click #go
+  expect text #welcome "Welcome u9@example.com (pro)"
+test "case 10"
+  fill #email u10@example.com
+  select #plan pro
+  click #go
+  expect text #welcome "Welcome u10@example.com (pro)"
+test "case 11"
+  fill #email u11@example.com
+  select #plan pro
+  click #go
+  expect text #welcome "Welcome u11@example.com (pro)"
+test "case 12"
+  fill #email u12@example.com
+  select #plan pro
+  click #go
+  expect text #welcome "Welcome u12@example.com (pro)"
+test "case 13"
+  fill #email u13@example.com
+  select #plan pro
+  click #go
+  expect text #welcome "Welcome u13@example.com (pro)"
+test "case 14"
+  fill #email u14@example.com
+  select #plan pro
+  click #go
+  expect text #welcome "Welcome u14@example.com (pro)"
+test "case 15"
+  fill #email u15@example.com
+  select #plan pro
+  click #go
+  expect text #welcome "Welcome u15@example.com (pro)"
+test "case 16"
+  fill #email u16@example.com
+  select #plan pro
+  click #go
+  expect text #welcome "Welcome u16@example.com (pro)"
+test "case 17"
+  fill #email u17@example.com
+  select #plan pro
+  click #go
+  expect text #welcome "Welcome u17@example.com (pro)"
+test "case 18"
+  fill #email u18@example.com
+  select #plan pro
+  click #go
+  expect text #welcome "Welcome u18@example.com (pro)"
+test "case 19"
+  fill #email u19@example.com
+  select #plan pro
+  click #go
+  expect text #welcome "Welcome u19@example.com (pro)"
+test "case 20"
+  fill #email u20@example.com
+  select #plan pro
+  click #go
+  expect text #welcome "Welcome u20@example.com (pro)"
+test "case 21"
+  fill #email u21@example.com
+  select #plan pro
+  click #go
+  expect text #welcome "Welcome u21@example.com (pro)"
+test "case 22"
+  fill #email u22@example.com
+  select #plan pro
+  click #go
+  expect text #welcome "Welcome u22@example.com (pro)"
+test "case 23"
+  fill #email u23@example.com
+  select #plan pro
+  click #go
+  expect text #welcome "Welcome u23@example.com (pro)"
+test "case 24"
+  fill #email u24@example.com
+  select #plan pro
+  click #go
+  expect text #welcome "Welcome u24@example.com (pro)"
+test "case 25"
+  fill #email u25@example.com
+  select #plan pro
+  click #go
+  expect text #welcome "Welcome u25@example.com (pro)"
+test "case 26"
+  fill #email u26@example.com
+  select #plan pro
+  click #go
+  expect text #welcome "Welcome u26@example.com (pro)"
+test "case 27"
+  fill #email u27@example.com
+  select #plan pro
+  click #go
+  expect text #welcome "Welcome u27@example.com (pro)"
+test "case 28"
+  fill #email u28@example.com
+  select #plan pro
+  click #go
+  expect text #welcome "Welcome u28@example.com (pro)"
+test "case 29"
+  fill #email u29@example.com
+  select #plan pro
+  click #go
+  expect text #welcome "Welcome u29@example.com (pro)"
+test "case 30"
+  fill #email u30@example.com
+  select #plan pro
+  click #go
+  expect text #welcome "Welcome u30@example.com (pro)"
+test "case 31"
+  fill #email u31@example.com
+  select #plan pro
+  click #go
+  expect text #welcome "Welcome u31@example.com (pro)"
+test "case 32"
+  fill #email u32@example.com
+  select #plan pro
+  click #go
+  expect text #welcome "Welcome u32@example.com (pro)"
+test "case 33"
+  fill #email u33@example.com
+  select #plan pro
+  click #go
+  expect text #welcome "Welcome u33@example.com (pro)"
+test "case 34"
+  fill #email u34@example.com
+  select #plan pro
+  click #go
+  expect text #welcome "Welcome u34@example.com (pro)"
+test "case 35"
+  fill #email u35@example.com
+  select #plan pro
+  click #go
+  expect text #welcome "Welcome u35@example.com (pro)"
+test "case 36"
+  fill #email u36@example.com
+  select #plan pro
+  click #go
+  expect text #welcome "Welcome u36@example.com (pro)"
+test "case 37"
+  fill #email u37@example.com
+  select #plan pro
+  click #go
+  expect text #welcome "Welcome u37@example.com (pro)"
+test "case 38"
+  fill #email u38@example.com
+  select #plan pro
+  click #go
+  expect text #welcome "Welcome u38@example.com (pro)"
+test "case 39"
+  fill #email u39@example.com
+  select #plan pro
+  click #go
+  expect text #welcome "Welcome u39@example.com (pro)"
+test "case 40"
+  fill #email u40@example.com
+  select #plan pro
+  click #go
+  expect text #welcome "Welcome u40@example.com (pro)"
+test "case 41"
+  fill #email u41@example.com
+  select #plan pro
+  click #go
+  expect text #welcome "Welcome u41@example.com (pro)"
+test "case 42"
+  fill #email u42@example.com
+  select #plan pro
+  click #go
+  expect text #welcome "Welcome u42@example.com (pro)"
+test "case 43"
+  fill #email u43@example.com
+  select #plan pro
+  click #go
+  expect text #welcome "Welcome u43@example.com (pro)"
+test "case 44"
+  fill #email u44@example.com
+  select #plan pro
+  click #go
+  expect text #welcome "Welcome u44@example.com (pro)"
+test "case 45"
+  fill #email u45@example.com
+  select #plan pro
+  click #go
+  expect text #welcome "Welcome u45@example.com (pro)"
+test "case 46"
+  fill #email u46@example.com
+  select #plan pro
+  click #go
+  expect text #welcome "Welcome u46@example.com (pro)"
+test "case 47"
+  fill #email u47@example.com
+  select #plan pro
+  click #go
+  expect text #welcome "Welcome u47@example.com (pro)"
+test "case 48"
+  fill #email u48@example.com
+  select #plan pro
+  click #go
+  expect text #welcome "Welcome u48@example.com (pro)"
+test "case 49"
+  fill #email u49@example.com
+  select #plan pro
+  click #go
+  expect text #welcome "Welcome u49@example.com (pro)"

@@ -1,4 +1,4 @@
-namespace bloodhound
+namespace bloodwork
 
 /// A long-lived page driven one command at a time (daemon connections and MCP), with the log
 /// of what succeeded for codegen.

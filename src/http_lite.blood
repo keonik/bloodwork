@@ -1,4 +1,4 @@
-namespace bloodhound
+namespace bloodwork
 
 /// Just enough HTTP/1.1 to talk to a WebDriver server on 127.0.0.1: one request per connection.
 pub fn local_http(port: u16, method: str, path: str, body: str) -> (u64, str) needs { Env } fails { Fail } {

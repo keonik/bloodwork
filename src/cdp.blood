@@ -1,4 +1,4 @@
-namespace bloodhound
+namespace bloodwork
 
 pub const CDP_MAX_MESSAGE: u64 = 268435456
 
@@ -11,14 +11,15 @@ pub linear struct Tab {
     pub context: str,
     pub target: str,
     pub loaded: bool,
-    pub inflight: Set<str>,
+    /// Request id to URL.
+    pub inflight: Map<str, str>,
     pub quiet_since: u64,
     pub console: Vec<str>,
     pub net: Vec<str>,
     pub downloads: Vec<str>,
     pub download_name: str,
     pub rec: Vec<Rec>,
-    /// Bindings reported by the recorder script injected for `bhound record`.
+    /// Bindings reported by the recorder script injected for `bwork record`.
     pub actions: Vec<str>,
     /// The page went away (its window was closed).
     pub detached: bool,
@@ -43,7 +44,7 @@ pub fn dial(url: str) -> Tab needs { Env } fails { Fail } {
         context: "",
         target: "",
         loaded: false,
-        inflight: Set.new(),
+        inflight: Map.new(),
         quiet_since: std.sys.Clock.now(),
         console: [],
         net: [],
@@ -146,7 +147,7 @@ pub fn Tab.event(mut t: Tab, msg: str) needs { Env } fails { Fail } {
     } else if method == "Page.loadEventFired" {
         t.loaded = true
     } else if method == "Network.requestWillBeSent" {
-        let _ = t.inflight.insert(jpath(msg, "params.requestId"))
+        t.inflight.insert(jpath(msg, "params.requestId"), jpath(msg, "params.request.url"))
         t.quiet_since = std.sys.Clock.now()
         if t.net.len() < 1000 {
             t.net.push("${jpath(msg, "params.request.method")} ${jpath(msg, "params.request.url")}")
@@ -188,10 +189,16 @@ priv fn console_text(msg: str) -> str fails { Fail } {
         loop {
             let .Some(a) = args.next_elem()? else { break }
             if !out.is_empty() { out.push(" ") }
-            let v = if a.opt_str("value")? is .Some(x) { Option<str>.Some(x) } else { a.opt_str("description")? }
-            match v {
-                .Some(s) => out.push(s),
-                .None => out.push(std.text.from_utf8_slice(a.raw()?)?),
+            if a.opt_field("value")? is .Some(v) {
+                if v.kind()? == .Str {
+                    out.push(v.as_str()?)
+                } else {
+                    out.push(std.text.from_utf8_slice(v.raw()?)?)
+                }
+            } else if a.opt_str("description")? is .Some(d) {
+                out.push(d)
+            } else {
+                out.push(std.text.from_utf8_slice(a.raw()?)?)
             }
         }
     } catch {
