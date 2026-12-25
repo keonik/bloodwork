@@ -7,4 +7,4 @@ pub const CLI: str = "bwork"
 /// The recording and presentation layer.
 pub const SHOT: str = "Bloodshot"
 pub const VERSION: str = "0.1.0"
-pub const TAGLINE: str = "A stupidly fast browser driver for testing anything."
+pub const TAGLINE: str = "A stupidly fast way to find out your website is broken."
