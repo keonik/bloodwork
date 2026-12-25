@@ -39,6 +39,6 @@ Not built. A Safari Web Extension has no `debugger` API, so input would be synth
 
 ## Tested, and not
 
-`node bench/bridge-test.mjs` runs 26 checks in a throwaway profile of the downloaded Chromium, headless: the popup, the host, the tools and the refusals. Median time for one `bwork bridge` call (n=20, a new process each): read 2.5 ms, snapshot 3.3 ms, screenshot 51 ms, click 66 ms (50 ms of that is a deliberate wait to see whether the click navigates).
+`node bench/bridge-test.mjs` runs 25 checks in a throwaway profile of the downloaded Chromium, headless: the popup, the host, the tools and the refusals. Median time for one `bwork bridge` call (n=20, a new process each): read 2.5 ms, snapshot 3.3 ms, screenshot 51 ms, click 66 ms (50 ms of that is a deliberate wait to see whether the click navigates).
 
 Not run: branded Google Chrome with a visible window and a real profile, the Cancel button, Edge and Brave, Linux, and screenshots while the screen is locked. Frames inside the page are not read or driven.
