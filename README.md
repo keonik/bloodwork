@@ -182,6 +182,10 @@ To enable Safari, run once: `sudo safaridriver --enable`.
 
 `bwork record URL -o FILE` opens a window and writes your clicks, edits and Enter presses as a test. Ctrl-C or closing the window ends it.
 
+## Your own browser
+
+`bwork mcp --browser real` drives the Chrome you already use, with your sign-ins, through a small extension. Off until you switch it on, limited to the sites you list, in its own window. Setup and the security model: [docs/real-browser.md](docs/real-browser.md).
+
 ## Bloodshot (recording)
 
 Off unless you ask (`--shot DIR`). Screencast frames are piped to ffmpeg (`h264_videotoolbox`) at a constant 30 fps as they arrive. The pointer is a red ring drawn in the page, so it is in the frames; `--pace` (default 300 ms) holds after each move so a viewer can follow. Each step becomes an MP4 chapter and a line in a `.vtt` beside the video.

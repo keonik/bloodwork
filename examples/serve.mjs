@@ -23,6 +23,7 @@ async function dynamic(req, res, url) {
     if (!user) return send('', 302, { location: '/login' });
     return send(page('Account', `<h1>Hello ${esc(decodeURIComponent(user))}</h1><p><a href="/search">Search the shop</a></p>`));
   }
+  if (url.pathname === '/away') return send('', 302, { location: `http://localhost:${req.socket.localPort}/login` });
   if (url.pathname === '/search') {
     const q = url.searchParams.get('q') ?? '';
     const max = Number(url.searchParams.get('max') || Infinity);

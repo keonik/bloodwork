@@ -1,0 +1,24 @@
+const $ = (id) => document.getElementById(id);
+
+async function show() {
+  const s = await chrome.storage.local.get(['enabled', 'sites', 'useMyTabs']);
+  $('enabled').checked = !!s.enabled;
+  $('useMyTabs').checked = !!s.useMyTabs;
+  $('sites').value = (s.sites ?? []).join('\n');
+  await status();
+}
+
+async function status() {
+  const { enabled } = await chrome.storage.local.get('enabled');
+  const s = await chrome.runtime.sendMessage('status');
+  $('status').textContent = !enabled ? 'Off.' : s?.connected ? 'On. Connected to bwork.' : `On, but bwork is not reachable: ${s?.lastError ?? ''}`;
+}
+
+$('save').addEventListener('click', async () => {
+  const sites = $('sites').value.split(/\s+/).map((x) => x.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '')).filter(Boolean);
+  await chrome.storage.local.set({ enabled: $('enabled').checked, sites, useMyTabs: $('useMyTabs').checked });
+  $('sites').value = sites.join('\n');
+  setTimeout(status, 200);
+});
+
+show();

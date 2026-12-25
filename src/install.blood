@@ -17,7 +17,7 @@ priv fn binary_in(name: str, platform: str) -> str {
 }
 
 /// Runs a system tool to success and returns its standard output.
-priv fn system_tool(bin: str, args: Vec<str>) -> str needs { std.sys.Process } fails { Fail } {
+pub fn system_tool(bin: str, args: Vec<str>) -> str needs { std.sys.Process } fails { Fail } {
     let cmd = std.sys.command(bin)
     for a in args { std.sys.arg(mut cmd, a) }
     try {

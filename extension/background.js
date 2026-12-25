@@ -1,0 +1,297 @@
+// The trust boundary. bwork is only a pipe: what an agent may see or touch is decided here.
+const HOST = 'dev.bwork.bridge';
+let port = null;
+let lastError = '';
+const attached = new Set();
+
+const settings = async () => ({ enabled: false, sites: [], useMyTabs: false, ...(await chrome.storage.local.get(['enabled', 'sites', 'useMyTabs'])) });
+const agent = async () => ({ window: null, tabs: [], ...(await chrome.storage.session.get(['window', 'tabs'])) });
+
+function allowed(url, sites) {
+  let u;
+  try { u = new URL(url); } catch { return false; }
+  if (u.protocol !== 'http:' && u.protocol !== 'https:') return false;
+  return sites.some((s) => (s.includes(':') ? u.host === s : u.hostname === s || u.hostname.endsWith('.' + s)));
+}
+const hostOf = (url) => { try { return new URL(url).host || url; } catch { return url; } };
+const blocked = (url) => new Error(`${hostOf(url)} is not on the allow list; the person at this browser can add it in the Bloodwork popup`);
+
+async function badge() {
+  const { enabled } = await settings();
+  const text = !enabled ? '' : attached.size ? 'BOT' : port ? 'ON' : '!';
+  await chrome.action.setBadgeText({ text });
+  await chrome.action.setBadgeBackgroundColor({ color: '#c8102e' });
+  await chrome.action.setTitle({ title: `Bloodwork bridge: ${!enabled ? 'off' : port ? 'on' : 'on, but bwork is not reachable: ' + lastError}` });
+}
+
+async function release() {
+  for (const tabId of [...attached]) {
+    attached.delete(tabId);
+    await indicate(tabId, false).catch(() => {});
+    await chrome.debugger.detach({ tabId }).catch(() => {});
+  }
+}
+
+async function sync() {
+  const { enabled } = await settings();
+  if (enabled && !port) {
+    port = chrome.runtime.connectNative(HOST);
+    port.onMessage.addListener(serve);
+    port.onDisconnect.addListener(() => { lastError = chrome.runtime.lastError?.message ?? 'disconnected'; port = null; badge(); });
+  } else if (!enabled) {
+    port?.disconnect();
+    port = null;
+    await release();
+  }
+  await badge();
+}
+
+chrome.runtime.onStartup.addListener(sync);
+chrome.runtime.onInstalled.addListener(sync);
+chrome.storage.onChanged.addListener((_, area) => { if (area === 'local') sync(); });
+chrome.debugger.onDetach.addListener(({ tabId }, reason) => {
+  attached.delete(tabId);
+  // Cancel on Chrome's "is debugging this browser" bar is the stop button.
+  if (reason === 'canceled_by_user') chrome.storage.local.set({ enabled: false });
+  else badge();
+});
+chrome.runtime.onMessage.addListener((m, _, reply) => {
+  if (m === 'status') reply({ connected: !!port, lastError });
+});
+sync();
+
+async function serve({ id, tool, args }) {
+  try {
+    const s = await settings();
+    if (!s.enabled) throw new Error('the bridge is switched off');
+    if (!TOOLS[tool]) throw new Error(`unknown tool ${tool}`);
+    const out = await TOOLS[tool](args ?? {}, s);
+    port?.postMessage({ id, ...(typeof out === 'string' ? { result: out } : out) });
+  } catch (e) {
+    port?.postMessage({ id, error: String(e?.message ?? e) });
+  }
+}
+
+/** The tab an agent named, if it may touch it right now. */
+async function target(args, s) {
+  const tabId = Number(args.tab);
+  const a = await agent();
+  if (!a.tabs.includes(tabId) && !s.useMyTabs) throw new Error('that is not one of the agent\'s tabs, and using other tabs is switched off');
+  const tab = await chrome.tabs.get(tabId);
+  if (!allowed(tab.url || tab.pendingUrl, s.sites)) throw blocked(tab.url || tab.pendingUrl);
+  return tab;
+}
+
+const cdp = (tabId, method, params = {}) => chrome.debugger.sendCommand({ tabId }, method, params);
+
+async function attach(tabId) {
+  if (!attached.has(tabId)) {
+    await chrome.debugger.attach({ tabId }, '1.3');
+    attached.add(tabId);
+    await badge();
+  }
+  await indicate(tabId, true);
+}
+
+async function run(tabId, expression) {
+  const r = await cdp(tabId, 'Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
+  if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text);
+  return r.result.value;
+}
+
+const indicate = (tabId, on) => run(tabId, `(()=>{let e=document.getElementById('__bwork');if(!${on}){e?.remove();return}if(e||!document.documentElement)return;
+e=document.createElement('div');e.id='__bwork';e.setAttribute('aria-hidden','true');e.style.cssText='position:fixed;inset:0;border:3px solid #c8102e;pointer-events:none;z-index:2147483647';
+const l=document.createElement('div');l.dataset.text='bwork is driving';l.style.cssText='position:absolute;right:0;bottom:0;background:#c8102e;color:#fff;font:12px system-ui;padding:2px 8px';
+const c=document.createElement('style');c.textContent='#__bwork>div::after{content:attr(data-text)}';e.append(c,l);document.documentElement.appendChild(e)})()`);
+
+const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
+
+/** Waits out a navigation, including one an input only just asked for. */
+async function loaded(tabId, ms = 15000) {
+  // A click's navigation is not yet visible when its input event returns.
+  await sleep(50);
+  const end = Date.now() + ms;
+  for (;;) {
+    const tab = await chrome.tabs.get(tabId);
+    if (tab.status === 'complete' && !tab.pendingUrl) return tab;
+    if (Date.now() > end) return tab;
+    await sleep(20);
+  }
+}
+
+async function arrived(tabId, s) {
+  const tab = await loaded(tabId);
+  if (!allowed(tab.url, s.sites)) throw blocked(tab.url);
+  await attach(tabId);
+  return `tab ${tabId}: ${tab.title} <${tab.url}>`;
+}
+
+// The same element lookup bwork uses on browsers it launches.
+const LIB = `const vis=e=>{const r=e.getBoundingClientRect();if(!r.width&&!r.height)return false;const s=getComputedStyle(e);return s.visibility!=='hidden'&&s.display!=='none'};
+const find=sel=>{if(!sel.startsWith('text=')){for(const e of document.querySelectorAll(sel))if(vis(e))return e;return null}
+const t=sel.slice(5);const act=e=>!!e.closest('a,button,input,select,summary,label,[role=button],[role=link],[role=tab],[role=menuitem]');
+const better=(e,o)=>!o||(o.contains(e)||(act(e)&&!act(o)));let exact=null,part=null;const w=document.createTreeWalker(document.documentElement,1);
+for(let e=w.nextNode();e;e=w.nextNode()){if(/^(SCRIPT|STYLE|HEAD|TITLE)$/.test(e.tagName)||e.closest('#__bwork'))continue;
+const s=(e.tagName==='INPUT'&&/^(button|submit|reset)$/.test(e.type)?e.value:e.textContent||'').trim();
+if(s===t){if(better(e,exact)&&vis(e))exact=e}else if(s.includes(t)){if(better(e,part)&&vis(e))part=e}}
+return exact||part};`;
+
+/** A remote object for `ref=N`, CSS or `text=`, waiting up to 5 s for it. */
+async function element(tabId, sel) {
+  if (!sel) throw new Error('missing target');
+  if (sel.startsWith('ref=')) return (await cdp(tabId, 'DOM.resolveNode', { backendNodeId: Number(sel.slice(4)) })).object.objectId;
+  const end = Date.now() + 5000;
+  for (;;) {
+    const r = await cdp(tabId, 'Runtime.evaluate', { expression: `(()=>{${LIB}return find(${JSON.stringify(sel)})})()` });
+    if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text);
+    if (r.result.objectId) return r.result.objectId;
+    if (Date.now() > end) throw new Error(`no element matches ${sel}`);
+    await sleep(50);
+  }
+}
+
+async function on(tabId, objectId, fn, ...values) {
+  const r = await cdp(tabId, 'Runtime.callFunctionOn', { objectId, functionDeclaration: fn, arguments: values.map((value) => ({ value })), returnByValue: true, awaitPromise: true });
+  if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text);
+  return r.result.value;
+}
+
+const KEYS = { Enter: 13, Tab: 9, Escape: 27, Backspace: 8, Delete: 46, ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40, Home: 36, End: 35, PageUp: 33, PageDown: 34, Space: 32 };
+
+function render(nodes) {
+  const depth = new Map();
+  const out = [];
+  for (const n of nodes) {
+    const d = depth.get(n.parentId) ?? 0;
+    const role = n.role?.value ?? '';
+    const name = n.name?.value ?? '';
+    const shown = !n.ignored && !['none', 'generic', 'InlineTextBox', ''].includes(role) && !(role === 'StaticText' && !String(name).trim()) && name !== 'bwork is driving';
+    depth.set(n.nodeId, shown ? d + 1 : d);
+    if (!shown) continue;
+    const value = n.value?.value;
+    out.push(`${'  '.repeat(d)}- ${role}${name ? ' ' + JSON.stringify(name) : ''}${value !== undefined && value !== '' ? ' value=' + JSON.stringify(String(value)) : ''}${n.backendDOMNodeId ? ` [ref=${n.backendDOMNodeId}]` : ''}`);
+  }
+  return out.join('\n');
+}
+
+const TOOLS = {
+  async tabs_list(_, s) {
+    const a = await agent();
+    const rows = (await chrome.tabs.query({})).filter((t) => a.tabs.includes(t.id) || (s.useMyTabs && allowed(t.url, s.sites)));
+    if (!rows.length) return 'no tabs; open one with tab_open';
+    return rows.map((t) => `${t.id}\t${a.tabs.includes(t.id) ? 'agent' : 'yours'}\t${allowed(t.url, s.sites) ? `${t.title}\t${t.url}` : '(blocked site)'}`).join('\n');
+  },
+  async tab_open({ url }, s) {
+    if (!allowed(url, s.sites)) throw blocked(url);
+    const a = await agent();
+    let tab;
+    const win = a.window && (await chrome.windows.get(a.window).catch(() => null));
+    if (win) {
+      tab = await chrome.tabs.create({ windowId: a.window, url, active: true });
+    } else {
+      // A window of its own, without taking focus from whoever is typing.
+      const made = await chrome.windows.create({ url, focused: false });
+      a.window = made.id;
+      tab = made.tabs[0];
+      a.tabs = [];
+    }
+    a.tabs.push(tab.id);
+    await chrome.storage.session.set(a);
+    const group = a.group && (await chrome.tabGroups.get(a.group).catch(() => null));
+    const groupId = await chrome.tabs.group(group ? { tabIds: tab.id, groupId: group.id } : { tabIds: tab.id, createProperties: { windowId: a.window } });
+    await chrome.tabGroups.update(groupId, { title: 'bwork', color: 'red' });
+    return arrived(tab.id, s);
+  },
+  async tab_goto(args, s) {
+    if (!allowed(args.url, s.sites)) throw blocked(args.url);
+    const tab = await target(args, s);
+    await attach(tab.id);
+    const { errorText } = await cdp(tab.id, 'Page.navigate', { url: args.url });
+    if (errorText) throw new Error(`navigation failed: ${errorText}`);
+    return arrived(tab.id, s);
+  },
+  async tab_close(args) {
+    const a = await agent();
+    const tabId = Number(args.tab);
+    if (!a.tabs.includes(tabId)) throw new Error('only the agent\'s own tabs can be closed');
+    a.tabs = a.tabs.filter((t) => t !== tabId);
+    await chrome.storage.session.set(a);
+    attached.delete(tabId);
+    await chrome.tabs.remove(tabId);
+    await badge();
+    return 'closed';
+  },
+  async tab_read(args, s) {
+    const tab = await target(args, s);
+    await attach(tab.id);
+    const text = await run(tab.id, '(document.body?.innerText ?? "").slice(0, 100000)');
+    return `${tab.title} <${tab.url}>\n\n${text}`;
+  },
+  async tab_snapshot(args, s) {
+    const tab = await target(args, s);
+    await attach(tab.id);
+    return render((await cdp(tab.id, 'Accessibility.getFullAXTree')).nodes);
+  },
+  async tab_click(args, s) {
+    const tab = await target(args, s);
+    await attach(tab.id);
+    const objectId = await element(tab.id, args.target);
+    const at = await on(tab.id, objectId, `function(){const e=this.nodeType===3?this.parentElement:this;if(e.disabled)return 'disabled';e.scrollIntoView({block:'center',inline:'center',behavior:'instant'});const r=e.getBoundingClientRect();if(!r.width&&!r.height)return 'not visible';
+      const x=r.left+r.width/2,y=r.top+r.height/2,h=document.elementFromPoint(x,y);if(h&&h!==e&&!e.contains(h)&&!(e.labels&&[...e.labels].some(l=>l.contains(h)))&&!h.shadowRoot)return 'covered by another element';return [x,y]}`);
+    if (typeof at === 'string') throw new Error(`${args.target} is ${at}`);
+    for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) {
+      await cdp(tab.id, 'Input.dispatchMouseEvent', { type, x: at[0], y: at[1], button: type === 'mouseMoved' ? 'none' : 'left', clickCount: 1 });
+    }
+    await loaded(tab.id);
+    return 'clicked';
+  },
+  async tab_type(args, s) {
+    const tab = await target(args, s);
+    await attach(tab.id);
+    const objectId = await element(tab.id, args.target);
+    const ok = await on(tab.id, objectId, 'function(){if(this.disabled||this.readOnly)return false;this.scrollIntoView({block:"center"});this.focus();if(this.select)this.select();else if(this.isContentEditable)getSelection().selectAllChildren(this);return true}');
+    if (!ok) throw new Error(`${args.target} is disabled or read-only`);
+    await cdp(tab.id, 'Input.insertText', { text: args.text ?? '' });
+    return 'typed';
+  },
+  async tab_select(args, s) {
+    const tab = await target(args, s);
+    await attach(tab.id);
+    const ok = await on(tab.id, await element(tab.id, args.target), 'function(v){const o=[...(this.options??[])].find(o=>o.value===v||o.label===v);if(!o)return false;this.value=o.value;this.dispatchEvent(new Event("input",{bubbles:true}));this.dispatchEvent(new Event("change",{bubbles:true}));return true}', args.value ?? '');
+    if (!ok) throw new Error(`${args.target} has no option ${args.value}`);
+    return 'selected';
+  },
+  async tab_press(args, s) {
+    const tab = await target(args, s);
+    await attach(tab.id);
+    const key = args.key ?? '';
+    const code = KEYS[key] ?? (key.length === 1 ? key.toUpperCase().charCodeAt(0) : 0);
+    if (!code) throw new Error(`unknown key ${key}`);
+    const base = { key: key === 'Space' ? ' ' : key, windowsVirtualKeyCode: code, nativeVirtualKeyCode: code };
+    const text = key === 'Enter' ? '\r' : key === 'Space' ? ' ' : key.length === 1 ? key : '';
+    await cdp(tab.id, 'Input.dispatchKeyEvent', text ? { type: 'keyDown', ...base, text } : { type: 'rawKeyDown', ...base });
+    await cdp(tab.id, 'Input.dispatchKeyEvent', { type: 'keyUp', ...base });
+    await loaded(tab.id);
+    return 'pressed';
+  },
+  async tab_scroll(args, s) {
+    const tab = await target(args, s);
+    await attach(tab.id);
+    return `scrolled to y=${await run(tab.id, `scrollBy(0,${Number(args.dy) || 600});Math.round(scrollY)`)}`;
+  },
+  async tab_wait(args, s) {
+    const tab = await target(args, s);
+    await attach(tab.id);
+    await element(tab.id, args.target);
+    return 'found';
+  },
+  async tab_screenshot(args, s) {
+    const tab = await target(args, s);
+    await attach(tab.id);
+    let timer;
+    const late = new Promise((_, no) => { timer = setTimeout(() => no(new Error('no frame within 10 s; is the window hidden or the screen locked?')), 10000); });
+    const shot = await Promise.race([cdp(tab.id, 'Page.captureScreenshot', { format: 'png' }), late]);
+    clearTimeout(timer);
+    return { image: shot.data };
+  },
+};

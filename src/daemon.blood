@@ -32,7 +32,7 @@ pub fn LineBuf.take_line(mut b: LineBuf) -> Option<str> {
     .None
 }
 
-priv fn send_line(fd: std.os.Fd, line: str) needs { Env } fails { Fail } {
+pub fn send_line(fd: std.os.Fd, line: str) needs { Env } fails { Fail } {
     try {
         std.sys.Net.send(fd, "$line\n")?
     } catch {
@@ -40,7 +40,7 @@ priv fn send_line(fd: std.os.Fd, line: str) needs { Env } fails { Fail } {
     }
 }
 
-priv fn recv_line(fd: std.os.Fd, mut b: LineBuf) -> Option<str> needs { Env } {
+pub fn recv_line(fd: std.os.Fd, mut b: LineBuf) -> Option<str> needs { Env } {
     loop {
         if b.take_line() is .Some(l) { return .Some(l) }
         let n = try {

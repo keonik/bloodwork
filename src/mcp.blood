@@ -28,29 +28,66 @@ priv const TOOLS: [(str, str, str, str); 17] = [
     ("bloodshot_stop", "", "", "Finish the recording"),
 ]
 
+priv fn tool_entry(name: str, params: str, about: str, mut out: str) {
+    let props = ""
+    let required = ""
+    let names = params.split(" ")
+    for n in names {
+        if n.is_empty() { continue }
+        let optional = n.ends_with("?")
+        let key = if optional { n[0..n.len() - 1] } else { n }
+        if !props.is_empty() { props.push(",") }
+        props.push("${q(key)}:{\"type\":\"string\"}")
+        if !optional {
+            if !required.is_empty() { required.push(",") }
+            required.push(q(key))
+        }
+    }
+    if !out.is_empty() { out.push(",") }
+    out.push("{\"name\":${q(name)},\"description\":${q(about)},\"inputSchema\":{\"type\":\"object\",\"properties\":{$props},\"required\":[$required]}}")
+}
+
 priv fn tool_list() -> str {
-    let out = "{\"tools\":["
+    let out = ""
     for i in 0..TOOLS.len() {
         let t = TOOLS[i]
-        if i > 0 { out.push(",") }
-        let props = ""
-        let required = ""
-        let names = t.2.split(" ")
-        for n in names {
-            if n.is_empty() { continue }
-            let optional = n.ends_with("?")
-            let key = if optional { n[0..n.len() - 1] } else { n }
-            if !props.is_empty() { props.push(",") }
-            props.push("${q(key)}:{\"type\":\"string\"}")
-            if !optional {
-                if !required.is_empty() { required.push(",") }
-                required.push(q(key))
-            }
-        }
-        out.push("{\"name\":${q(t.0)},\"description\":${q(t.3)},\"inputSchema\":{\"type\":\"object\",\"properties\":{$props},\"required\":[$required]}}")
+        tool_entry(t.0, t.2, t.3, mut out)
     }
-    out.push("]}")
-    out
+    "{\"tools\":[$out]}"
+}
+
+/// The tools of the extension in the person's own browser.
+priv const REAL_TOOLS: [(str, str, str); 12] = [
+    ("tabs_list", "", "Tabs you may use: id, owner, title, URL"),
+    ("tab_open", "url", "Open an allowed site in your own window"),
+    ("tab_goto", "tab url", "Navigate a tab"),
+    ("tab_read", "tab", "Page text"),
+    ("tab_snapshot", "tab", "Accessibility tree; ref=N from it is a target"),
+    ("tab_click", "tab target", "Click. target is CSS, text=Visible text, or ref=N"),
+    ("tab_type", "tab target text", "Replace a field's text"),
+    ("tab_select", "tab target value", "Choose an option by value or label"),
+    ("tab_press", "tab key", "Press a key, e.g. Enter"),
+    ("tab_scroll", "tab dy?", "Scroll down by dy pixels"),
+    ("tab_wait", "tab target", "Wait up to 5 s for an element"),
+    ("tab_screenshot", "tab", "PNG of the visible page"),
+]
+
+priv fn real_list() -> str {
+    let out = ""
+    for i in 0..REAL_TOOLS.len() {
+        let t = REAL_TOOLS[i]
+        tool_entry(t.0, t.1, t.2, mut out)
+    }
+    if !out.is_empty() { out.push(",") }
+    tool_entry("tab_close", "tab", "Close one of your tabs", mut out)
+    "{\"tools\":[$out]}"
+}
+
+priv fn run_real(name: str, args: str) -> str needs { std.sys.Env, Env, std.sys.Unix } fails { Fail } {
+    let reply = bridge_call(name, if args.is_empty() { "{}" } else { args })?
+    let image = jpath(reply, "image")
+    if image.is_empty() { return text_content(jpath(reply, "result")) }
+    "{\"content\":[{\"type\":\"image\",\"mimeType\":\"image/png\",\"data\":${q(image)}}]}"
 }
 
 priv fn text_content(s: str) -> str { "{\"content\":[{\"type\":\"text\",\"text\":${q(s)}}]}" }
@@ -105,9 +142,30 @@ priv fn run_tool(mut s: Session, name: str, args: str, base: str) -> str needs {
 }
 
 /// Serves the Model Context Protocol on stdio with one page that lives as long as the client.
-pub fn mcp(url: str, base: str) needs { std.sys.Env, Env } fails { Fail } {
+pub fn mcp(url: str, base: str) needs { std.sys.Env, Env, std.sys.Unix } fails { Fail } {
     // An empty URL asks for the built-in engine.
     let s = if url.is_empty() { Session.headless()? } else { Session.open(url)? }
+    let sessions: Vec<Session> = Vec.new_linear()
+    sessions.push_linear(move s)
+    errdefer close_sessions(move sessions)
+    serve_mcp(mut sessions, base)?
+    close_sessions(move sessions)
+}
+
+/// MCP for the browser the person already uses; it holds no session of its own.
+pub fn mcp_real() needs { std.sys.Env, Env, std.sys.Unix } fails { Fail } {
+    let none: Vec<Session> = Vec.new_linear()
+    errdefer close_sessions(move none)
+    serve_mcp(mut none, "")?
+    close_sessions(move none)
+}
+
+priv fn close_sessions(move sessions: Vec<Session>) needs { Env } {
+    Vec.drain_with(move sessions) { move s => s.close() }
+}
+
+/// With no session, tool calls go over the bridge.
+priv fn serve_mcp(mut sessions: Vec<Session>, base: str) needs { std.sys.Env, Env, std.sys.Unix } {
     let buf = LineBuf.new()
     try {
         loop {
@@ -122,9 +180,13 @@ pub fn mcp(url: str, base: str) needs { std.sys.Env, Env } fails { Fail } {
             let result = match method {
                 "initialize" => "{\"protocolVersion\":${q(jpath(line, "params.protocolVersion"))},\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":${q(PRODUCT)},\"version\":${q(VERSION)}}}",
                 "ping" => "{}",
-                "tools/list" => tool_list(),
+                "tools/list" => if sessions.is_empty() { real_list() } else { tool_list() },
                 "tools/call" => try {
-                    run_tool(mut s, jpath(line, "params.name"), jraw(line, "params.arguments"), base)?
+                    if sessions.is_empty() {
+                        run_real(jpath(line, "params.name"), jraw(line, "params.arguments"))?
+                    } else {
+                        run_tool(mut sessions[0], jpath(line, "params.name"), jraw(line, "params.arguments"), base)?
+                    }
                 } catch {
                     Fail { msg } => "{\"content\":[{\"type\":\"text\",\"text\":${q(msg)}}],\"isError\":true}",
                 },
@@ -140,5 +202,4 @@ pub fn mcp(url: str, base: str) needs { std.sys.Env, Env } fails { Fail } {
     } catch {
         std.sys.IoError { kind, .. } => std.sys.Stdio.eprintln("$CLI mcp: ${kind.message()}"),
     }
-    s.close()
 }

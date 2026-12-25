@@ -1,0 +1,144 @@
+namespace bloodwork
+
+/// The bridge to the browser a person already uses: an extension there, and this binary as its
+/// native messaging host. Chrome starts the host; agents reach it on a unix socket. The host
+/// only relays: what may be touched is decided inside the extension.
+priv const NM_NAME: str = "dev.bwork.bridge"
+
+/// Fixed by the `key` in `extension/manifest.json`.
+priv const EXTENSION_ID: str = "jajjpklmcabeffnboiefoloohcfflmbp"
+
+/// Under the home directory, not `/tmp`: whoever can connect can drive the browser.
+pub fn bridge_socket() -> str needs { std.sys.Env } {
+    std.sys.Env.var("BWORK_BRIDGE") ?? "${std.sys.Env.var("HOME") ?? "/tmp"}/.cache/$CLI/bridge.sock"
+}
+
+/// One length-prefixed JSON message from the extension; `.None` once the browser hangs up.
+priv fn read_frame(mut buf: std.bytes.Bytes) -> Option<str> needs { Env } fails { Fail } {
+    loop {
+        if buf.len() >= 4 {
+            let v: [u8] = buf.view_of()
+            let n = v[0].to_u64() | (v[1].to_u64() << 8) | (v[2].to_u64() << 16) | (v[3].to_u64() << 24)
+            if buf.len() >= 4 + n {
+                let msg = std.text.from_utf8_lossy(v[4..4 + n])
+                let rest: Vec<u8> = []
+                rest.push_bytes(v[4 + n..v.len()])
+                buf = std.bytes.Bytes.from_vec(move rest)
+                return .Some(msg)
+            }
+        }
+        let got = try {
+            std.sys.Stdio.read_in(mut buf)?
+        } catch {
+            std.sys.IoError { kind, .. } => fail die("reading from the browser: ${kind.message()}"),
+        }
+        if got == 0 { return .None }
+    }
+}
+
+priv fn write_frame(msg: str) needs { Env } fails { Fail } {
+    let out = std.bytes.Bytes.new()
+    out.push_u32_le(msg.len().to_u32())
+    out.push_str(msg)
+    try {
+        std.sys.Stdio.write_out(out.view_of())?
+    } catch {
+        std.sys.IoError { kind, .. } => fail die("writing to the browser: ${kind.message()}"),
+    }
+}
+
+/// The reply to `request`, skipping anything left over from a client that went away.
+priv fn ask_extension(request: str, mut buf: std.bytes.Bytes) -> str needs { Env } fails { Fail } {
+    let id = jraw(request, "id")
+    write_frame(request)?
+    loop {
+        let .Some(reply) = read_frame(mut buf)? else { fail die("the browser closed the bridge") }
+        if jraw(reply, "id") == id { return reply }
+    }
+}
+
+/// What Chrome runs. Serves one client at a time until Chrome ends the process.
+pub fn bridge_host() needs { std.sys.Env, Env, std.sys.Unix } fails { Fail } {
+    let path = bridge_socket()
+    mkdirs(std.path.parent(path) ?? ".")?
+    try {
+        if exists(path) { std.sys.Fs.remove(path)? }
+        let listener = std.sys.Unix.listen_with_mode(path, 8, 0o600)?
+        defer std.sys.Net.close(move listener) ?? ()
+        let from_browser = std.bytes.Bytes.new()
+        while true {
+            let client = std.sys.Unix.accept(listener)?
+            defer std.sys.Net.close(move client) ?? ()
+            let lines = LineBuf.new()
+            while recv_line(client, mut lines) is .Some(request) {
+                send_line(client, ask_extension(request, mut from_browser)?)?
+            }
+        }
+    } catch {
+        std.sys.IoError { kind, .. } => fail die("bridge: ${kind.message()}"),
+        _ => ?,
+    }
+}
+
+/// Runs one tool in the person's browser; `args` is a JSON object. Returns the reply object.
+pub fn bridge_call(tool: str, args: str) -> str needs { std.sys.Env, Env, std.sys.Unix } fails { Fail } {
+    let path = bridge_socket()
+    try {
+        let fd = std.sys.Unix.connect(path)?
+        defer std.sys.Net.close(move fd) ?? ()
+        send_line(fd, "{\"id\":${std.sys.Clock.now()},\"tool\":${q(tool)},\"args\":$args}")?
+        let buf = LineBuf.new()
+        let .Some(reply) = recv_line(fd, mut buf) else { fail die("the bridge hung up") }
+        let err = jpath(reply, "error")
+        if !err.is_empty() { fail die(err) }
+        reply
+    } catch {
+        std.sys.IoError { .. } => fail die("no browser is connected: switch on the Bloodwork bridge extension (see docs/real-browser.md)"),
+        _ => ?,
+    }
+}
+
+priv fn manifest_dir(profile: str) -> str needs { std.sys.Env, std.sys.Fs } fails { Fail } {
+    if !profile.is_empty() { return "${absolute(profile)?}/NativeMessagingHosts" }
+    let home = std.sys.Env.var("HOME") ?? ""
+    if exists("$home/Library") { return "$home/Library/Application Support/Google/Chrome/NativeMessagingHosts" }
+    "$home/.config/google-chrome/NativeMessagingHosts"
+}
+
+/// The absolute path of the running binary, for the manifest.
+priv fn own_path() -> str needs { std.sys.Fs, std.sys.Process } fails { Fail } {
+    let said = system_tool("/bin/ps", ["-o", "comm=", "-p", "${std.sys.Process.pid()}"])?.trim().clone()
+    if said.contains("/") { return absolute(said)? }
+    system_tool("/usr/bin/which", [said])?.trim().clone()
+}
+
+/// Tells Chrome (or the profile directory `profile`) how to start the host, or forgets it.
+pub fn bridge_install(profile: str, remove: bool) needs { std.sys.Env, Env } fails { Fail } {
+    let dir = manifest_dir(profile)?
+    let file = "$dir/$NM_NAME.json"
+    if remove {
+        try {
+            if exists(file) { std.sys.Fs.remove(file)? }
+        } catch {
+            std.sys.IoError { kind, .. } => fail die("cannot remove $file: ${kind.message()}"),
+        }
+        say("removed $file")
+        return
+    }
+    mkdirs(dir)?
+    write_text(file, "{\"name\":${q(NM_NAME)},\"description\":\"Bloodwork bridge\",\"path\":${q(own_path()?)},\"type\":\"stdio\",\"allowed_origins\":[\"chrome-extension://$EXTENSION_ID/\"]}\n")?
+    say("wrote $file")
+}
+
+/// `key=value` words as a JSON object.
+pub fn json_args(words: Vec<str>) -> str fails { Fail } {
+    let out = "{"
+    for word in words {
+        if !word.contains("=") { fail die("write arguments as name=value, not $word") }
+        let at = word.find("=") ?? 0
+        if out.len() > 1 { out.push(",") }
+        out.push("${q(word[0..at])}:${q(word[at + 1..])}")
+    }
+    out.push("}")
+    out
+}
