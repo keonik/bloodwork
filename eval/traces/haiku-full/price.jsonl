@@ -1,0 +1,5 @@
+{"task":"price","model":"haiku","runner":"claude-full","success":true,"steps":4,"turns":5,"input_tokens":11151,"output_tokens":345,"seconds":2.8,"error":"","system":"You operate a web browser with the tools given. Start with browser_goto /. browser_snapshot shows the page; elements have refs, used as the selector ref=N. Do exactly what the task asks and no more. When done, reply with the answer or a one-line confirmation.","prompt":"What is the price of the Red Lantern?","answer":"The Red Lantern costs **18** (listed in the Products table, Lighting category, with 12 in stock)."}
+{"verb":"goto","args":["/"],"ok":true,"ms":9.14025,"url":"/","error":""}
+{"verb":"snapshot","args":[],"ok":true,"ms":1.088375,"url":"/","error":""}
+{"verb":"click","args":["text=Products"],"ok":true,"ms":81.626625,"url":"/products","error":""}
+{"verb":"snapshot","args":[],"ok":true,"ms":2.23925,"url":"/products","error":""}

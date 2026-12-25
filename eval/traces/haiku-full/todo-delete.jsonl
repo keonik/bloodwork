@@ -1,0 +1,7 @@
+{"task":"todo-delete","model":"haiku","runner":"claude-full","success":true,"steps":6,"turns":7,"input_tokens":14367,"output_tokens":316,"seconds":2.9,"error":"","system":"You operate a web browser with the tools given. Start with browser_goto /. browser_snapshot shows the page; elements have refs, used as the selector ref=N. Do exactly what the task asks and no more. When done, reply with the answer or a one-line confirmation.","prompt":"On the to-do page, delete the task \"water plants\".","answer":"I deleted the \"water plants\" task from the to-do list. The remaining task is \"oil the hinges\"."}
+{"verb":"goto","args":["/"],"ok":true,"ms":6.657041,"url":"/","error":""}
+{"verb":"snapshot","args":[],"ok":true,"ms":1.098,"url":"/","error":""}
+{"verb":"click","args":["text=To-do"],"ok":true,"ms":68.978333,"url":"/todos","error":""}
+{"verb":"snapshot","args":[],"ok":true,"ms":1.230292,"url":"/todos","error":""}
+{"verb":"click","args":["text=Delete water plants"],"ok":true,"ms":66.527375,"url":"/todos","error":""}
+{"verb":"snapshot","args":[],"ok":true,"ms":0.87225,"url":"/todos","error":""}

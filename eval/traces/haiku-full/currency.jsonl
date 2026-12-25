@@ -1,0 +1,14 @@
+{"task":"currency","model":"haiku","runner":"claude-full","success":true,"steps":13,"turns":14,"input_tokens":24733,"output_tokens":779,"seconds":5.9,"error":"","system":"You operate a web browser with the tools given. Start with browser_goto /. browser_snapshot shows the page; elements have refs, used as the selector ref=N. Do exactly what the task asks and no more. When done, reply with the answer or a one-line confirmation.","prompt":"Log in as user \"ada\" with password \"hunter2\". Set the account currency to EUR and save.","answer":"Logged in as ada, set the account currency to EUR, and saved; the page now shows \"Saved.\" with Currency at EUR."}
+{"verb":"goto","args":["/"],"ok":true,"ms":6.918458,"url":"/","error":""}
+{"verb":"snapshot","args":[],"ok":true,"ms":1.0135,"url":"/","error":""}
+{"verb":"click","args":["text=Account"],"ok":true,"ms":83.045125,"url":"/login","error":""}
+{"verb":"snapshot","args":[],"ok":true,"ms":0.986333,"url":"/login","error":""}
+{"verb":"fill","args":["input[name=\"user\"]","ada"],"ok":true,"ms":1.070708,"url":"/login","error":""}
+{"verb":"fill","args":["input[name=\"pass\"]","hunter2"],"ok":true,"ms":1.0765,"url":"/login","error":""}
+{"verb":"click","args":["text=Log in"],"ok":true,"ms":106.373917,"url":"/account","error":""}
+{"verb":"wait","args":["networkidle"],"ok":true,"ms":502.016917,"url":"/account","error":""}
+{"verb":"snapshot","args":[],"ok":true,"ms":1.303917,"url":"/account","error":""}
+{"verb":"select","args":["select[name=\"currency\"]","EUR"],"ok":true,"ms":0.56175,"url":"/account","error":""}
+{"verb":"click","args":["text=Save"],"ok":true,"ms":96.434875,"url":"/account","error":""}
+{"verb":"wait","args":["networkidle"],"ok":true,"ms":502.013208,"url":"/account","error":""}
+{"verb":"snapshot","args":[],"ok":true,"ms":1.289875,"url":"/account","error":""}

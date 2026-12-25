@@ -8,6 +8,8 @@ pub linear struct Session {
     /// File to write each action to as JSONL, or `""`.
     pub trace: str,
     pub traced: str,
+    /// Driven through the small-model tools.
+    pub small: bool,
 }
 
 pub fn Session.open(url: str) -> Session needs { Env } fails { Fail } {
@@ -15,12 +17,12 @@ pub fn Session.open(url: str) -> Session needs { Env } fails { Fail } {
     errdefer Page.close(move page)
     page.tabs.push_linear(dial(url)?)
     page.tabs[0].open_page()?
-    Session { page, log: [], trace: "", traced: "" }
+    Session { page, log: [], trace: "", traced: "", small: false }
 }
 
 /// A session on the built-in engine.
 pub fn Session.headless() -> Session needs { Env } fails { Fail } {
-    Session { page: Page { kind: .Headless, tabs: Vec.new_linear(), safari: SafariPage {}, web: [Web.new()?] }, log: [], trace: "", traced: "" }
+    Session { page: Page { kind: .Headless, tabs: Vec.new_linear(), safari: SafariPage {}, web: [Web.new()?] }, log: [], trace: "", traced: "", small: false }
 }
 
 pub fn Session.close(move s: Session) needs { Env } {
@@ -38,7 +40,7 @@ pub fn Session.close(move s: Session) needs { Env } {
 
 /// Verbs that only look; they are not replayed by a generated test.
 pub fn observes(verb: str) -> bool {
-    verb == "snapshot" || verb == "console" || verb == "network" || verb == "screenshot" || verb == "eval" || verb == "cursor" || verb == "count"
+    verb == "snapshot" || verb == "console" || verb == "network" || verb == "screenshot" || verb == "eval" || verb == "cursor" || verb == "count" || verb == "look"
 }
 
 pub fn Session.act(mut s: Session, c: Cmd, o: Opts) -> str needs { Env } fails { Fail } {
@@ -53,6 +55,11 @@ pub fn Session.act(mut s: Session, c: Cmd, o: Opts) -> str needs { Env } fails {
         }
     }
     let start = std.sys.Clock.now()
+    // An agent's `eN` ref means nothing to a test file, so log what finds the element again.
+    if s.page.kind == .Cdp && c.args.len() > 0 && c.args[0].starts_with("e") && parse_u64_or(c.args[0][1..], 0) > 0 {
+        let found = s.page.tabs[0].eval("(()=>{const e=window.__bw?.els[${c.args[0][1..]}];return e?(${SELECTOR_JS})(e):${q(c.args[0])}})()", o.timeout_ms)?
+        logged.args[0] = jpath("{\"v\":$found}", "v")
+    }
     let out = try {
         s.page.perform(c, o)?
     } catch {
@@ -75,12 +82,12 @@ priv fn Session.url(mut s: Session) -> str needs { Env } {
         if s.page.kind == .Headless { return s.page.web[0].url.clone() }
         jpath("{\"v\":${s.page.tabs[0].eval_stable("location.href", 2000)?}}", "v")
     } catch {
-        Fail { .. } => "",
+        Fail { .. } => "about:unknown",
     }
 }
 
 priv fn Session.record(mut s: Session, c: Cmd, ms: f64, error: str) needs { Env } fails { Fail } {
-    if s.trace.is_empty() { return }
+    if s.trace.is_empty() || s.small { return }
     let url = s.url()
     let args = std.text.join(c.args.map { a => q(a) }, ",")
     s.traced.push("{\"verb\":${q(c.verb)},\"args\":[$args],\"ok\":${error.is_empty()},\"ms\":$ms,\"url\":${q(url)},\"error\":${q(error)}}\n")
@@ -102,4 +109,21 @@ test "a log becomes a test file that parses back" {
     let cases = parse_tests("gen", src)?
     assert cases[0].name == "sign in"
     assert cases[0].steps[1].cmd.args[0] == "text=Sign in"
+}
+
+/// A line for one agent tool call: what was asked, what the page showed after, and enough of the
+/// action for `codegen`.
+pub fn Session.trace_tool(mut s: Session, tool: str, input: str, c: Cmd, ms: f64, error: str, page: str) needs { Env } fails { Fail } {
+    if s.trace.is_empty() { return }
+    let logged = if tool == "look" { "look" } else { tool.clone() }
+    let args: Vec<str> = []
+    // `act` logged the durable selector for the action just done.
+    if error.is_empty() && !observes(tool) && tool != "look" && s.log.len() > 0 {
+        for a in s.log[s.log.len() - 1].args { args.push(q(a)) }
+    } else {
+        for a in c.args { args.push(q(a)) }
+    }
+    let url = s.url()
+    s.traced.push("{\"verb\":${q(logged)},\"args\":[${std.text.join(args, ",")}],\"ok\":${error.is_empty()},\"ms\":$ms,\"url\":${q(url)},\"error\":${q(error)},\"tool\":${q(tool)},\"input\":${if input.is_empty() { "{}" } else { input.clone() }},\"observation\":${q(page)}}\n")
+    write_text(s.trace, s.traced)?
 }

@@ -1,0 +1,10 @@
+{"task":"account-number","model":"haiku","runner":"claude-full","success":true,"steps":9,"turns":10,"input_tokens":24378,"output_tokens":530,"seconds":4.7,"error":"","system":"You operate a web browser with the tools given. Start with browser_goto /. browser_snapshot shows the page; elements have refs, used as the selector ref=N. Do exactly what the task asks and no more. When done, reply with the answer or a one-line confirmation.","prompt":"Log in as user \"ada\" with password \"hunter2\". What is the account number?","answer":"The account number for user \"ada\" is **AC-4821**."}
+{"verb":"goto","args":["/"],"ok":true,"ms":6.636083,"url":"/","error":""}
+{"verb":"snapshot","args":[],"ok":true,"ms":1.121791,"url":"/","error":""}
+{"verb":"click","args":["text=Account"],"ok":true,"ms":68.512166,"url":"/login","error":""}
+{"verb":"snapshot","args":[],"ok":true,"ms":1.081125,"url":"/login","error":""}
+{"verb":"fill","args":["input[name=\"user\"]","ada"],"ok":true,"ms":0.960625,"url":"/login","error":""}
+{"verb":"fill","args":["input[name=\"pass\"]","hunter2"],"ok":true,"ms":0.84925,"url":"/login","error":""}
+{"verb":"click","args":["text=Log in"],"ok":true,"ms":100.948709,"url":"/account","error":""}
+{"verb":"wait","args":["networkidle"],"ok":true,"ms":502.0115,"url":"/account","error":""}
+{"verb":"snapshot","args":[],"ok":true,"ms":1.322208,"url":"/account","error":""}

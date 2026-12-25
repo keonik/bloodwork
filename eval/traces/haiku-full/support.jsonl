@@ -1,0 +1,7 @@
+{"task":"support","model":"haiku","runner":"claude-full","success":true,"steps":6,"turns":7,"input_tokens":14355,"output_tokens":386,"seconds":3.2,"error":"","system":"You operate a web browser with the tools given. Start with browser_goto /. browser_snapshot shows the page; elements have refs, used as the selector ref=N. Do exactly what the task asks and no more. When done, reply with the answer or a one-line confirmation.","prompt":"What is the support email address?","answer":"The support email address is **help@redforge.example**. It's listed in the footer of the Contact page."}
+{"verb":"goto","args":["/"],"ok":true,"ms":6.862917,"url":"/","error":""}
+{"verb":"snapshot","args":[],"ok":true,"ms":1.009584,"url":"/","error":""}
+{"verb":"click","args":["text=Help"],"ok":true,"ms":61.987667,"url":"/help","error":""}
+{"verb":"snapshot","args":[],"ok":true,"ms":0.957625,"url":"/help","error":""}
+{"verb":"click","args":["text=Contact"],"ok":true,"ms":79.702875,"url":"/contact","error":""}
+{"verb":"snapshot","args":[],"ok":true,"ms":1.427833,"url":"/contact","error":""}

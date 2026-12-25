@@ -61,7 +61,7 @@ const iv=setInterval(check,16);const to=setTimeout(()=>{done=true;mo.disconnect(
 const point=e=>{if(e.disabled)return null;e.scrollIntoView({block:'center',inline:'center',behavior:'instant'});const r=e.getBoundingClientRect();
 if(!r.width&&!r.height)return null;const x=r.left+r.width/2,y=r.top+r.height/2;const h=document.elementFromPoint(x,y);
 if(h&&h!==e&&!e.contains(h)&&!(e.labels&&[...e.labels].some(l=>l.contains(h)))&&!(h.shadowRoot))return null;return [x,y]};
-const one=sel=>{if(sel.startsWith('text='))return find(sel);const v=[...document.querySelectorAll(sel)].filter(vis);if(v.length>1)throw new Error(sel+' matches '+v.length+' visible elements; narrow the selector');return v[0]||null};
+const one=sel=>{if(sel.startsWith('text='))return find(sel);if(/^e\d+$/.test(sel)){const e=window.__bw?.els[+sel.slice(1)];if(!e?.isConnected)throw new Error(sel+' is not on this page any more');return e}const v=[...document.querySelectorAll(sel)].filter(vis);if(v.length>1)throw new Error(sel+' matches '+v.length+' visible elements; narrow the selector');return v[0]||null};
 const off=e=>e.matches(':disabled')||!!e.closest('[aria-disabled=true]');
 const frame=()=>new Promise(r=>{requestAnimationFrame(()=>r());setTimeout(r,100)});
 const changed=()=>new Promise(r=>{const m=new MutationObserver(()=>{m.disconnect();r()});m.observe(document,{subtree:true,childList:true,attributes:true,characterData:true});setTimeout(()=>{m.disconnect();r()},16)});

@@ -1,0 +1,13 @@
+{"task":"order-total","model":"haiku","runner":"claude-full","success":true,"steps":12,"turns":13,"input_tokens":24637,"output_tokens":722,"seconds":5.5,"error":"","system":"You operate a web browser with the tools given. Start with browser_goto /. browser_snapshot shows the page; elements have refs, used as the selector ref=N. Do exactly what the task asks and no more. When done, reply with the answer or a one-line confirmation.","prompt":"Log in as user \"ada\" with password \"hunter2\". What was the total of past order #1002?","answer":"Order #1002 (dated 2026-11-15) has a total of **73**. The table shows the total without a currency symbol; the account's currency setting is USD."}
+{"verb":"goto","args":["/"],"ok":true,"ms":7.012667,"url":"/","error":""}
+{"verb":"snapshot","args":[],"ok":true,"ms":0.998042,"url":"/","error":""}
+{"verb":"click","args":["text=Account"],"ok":true,"ms":65.734625,"url":"/login","error":""}
+{"verb":"snapshot","args":[],"ok":true,"ms":0.979709,"url":"/login","error":""}
+{"verb":"fill","args":["input[name=\"user\"]","ada"],"ok":true,"ms":1.010625,"url":"/login","error":""}
+{"verb":"fill","args":["input[name=\"pass\"]","hunter2"],"ok":true,"ms":0.887375,"url":"/login","error":""}
+{"verb":"click","args":["text=Log in"],"ok":true,"ms":94.973833,"url":"/account","error":""}
+{"verb":"wait","args":["networkidle"],"ok":true,"ms":502.010916,"url":"/account","error":""}
+{"verb":"snapshot","args":[],"ok":true,"ms":1.312208,"url":"/account","error":""}
+{"verb":"click","args":["text=Past orders"],"ok":true,"ms":65.586792,"url":"/orders","error":""}
+{"verb":"wait","args":["networkidle"],"ok":true,"ms":501.126375,"url":"/orders","error":""}
+{"verb":"snapshot","args":[],"ok":true,"ms":1.1845,"url":"/orders","error":""}

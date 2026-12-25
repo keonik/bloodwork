@@ -1,0 +1,8 @@
+{"task":"todo-add","model":"haiku","runner":"claude-full","success":true,"steps":7,"turns":8,"input_tokens":14724,"output_tokens":400,"seconds":3,"error":"","system":"You operate a web browser with the tools given. Start with browser_goto /. browser_snapshot shows the page; elements have refs, used as the selector ref=N. Do exactly what the task asks and no more. When done, reply with the answer or a one-line confirmation.","prompt":"On the to-do page, add the task \"buy nails\".","answer":"I added \"buy nails\" to the to-do list. It now appears below \"water plants\" and \"oil the hinges\"."}
+{"verb":"goto","args":["/"],"ok":true,"ms":6.993708,"url":"/","error":""}
+{"verb":"snapshot","args":[],"ok":true,"ms":1.002875,"url":"/","error":""}
+{"verb":"click","args":["text=To-do"],"ok":true,"ms":82.060916,"url":"/todos","error":""}
+{"verb":"snapshot","args":[],"ok":true,"ms":1.28675,"url":"/todos","error":""}
+{"verb":"fill","args":["#t","buy nails"],"ok":true,"ms":1.240459,"url":"/todos","error":""}
+{"verb":"click","args":["text=Add"],"ok":true,"ms":55.60075,"url":"/todos","error":""}
+{"verb":"snapshot","args":[],"ok":true,"ms":1.033625,"url":"/todos","error":""}

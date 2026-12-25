@@ -17,13 +17,14 @@ priv struct Args {
     retries: u64,
     repeat: u64,
     fail_flaky: bool,
+    small: bool,
     headed: bool,
     headless: bool,
     no_daemon: bool,
 }
 
 priv fn parse_args(argv: Vec<str>) -> Args fails { Fail } {
-    let a = Args { rest: [], browser: "auto", base: "", out: "", shot: "", artifacts: "", script: "", profile: "", trace: "", retries: 0, repeat: 1, fail_flaky: false, workers: 4, timeout_ms: 5000, pace_ms: 300, seconds: 0, headed: false, headless: false, no_daemon: false }
+    let a = Args { rest: [], browser: "auto", base: "", out: "", shot: "", artifacts: "", script: "", profile: "", trace: "", retries: 0, repeat: 1, fail_flaky: false, small: false, workers: 4, timeout_ms: 5000, pace_ms: 300, seconds: 0, headed: false, headless: false, no_daemon: false }
     let i: u64 = 0
     while i < argv.len() {
         let w = argv[i].clone()
@@ -31,6 +32,7 @@ priv fn parse_args(argv: Vec<str>) -> Args fails { Fail } {
         match w {
             "--headed" => a.headed = true,
             "--fail-flaky" => a.fail_flaky = true,
+            "--small" => a.small = true,
             "--headless" => a.headless = true,
             "--no-daemon" => a.no_daemon = true,
             "--browser" | "--base" | "-o" | "--shot" | "--artifacts" | "--script" | "-j" | "--timeout" | "--pace" | "--seconds" | "--profile" | "--trace" | "--retries" | "--repeat" => {
@@ -66,7 +68,7 @@ priv fn parse_args(argv: Vec<str>) -> Args fails { Fail } {
 priv fn usage() -> str {
     let red = "\x1b[38;5;160m"
     let off = "\x1b[0m"
-    "$red$PRODUCT$off $VERSION: $TAGLINE\n\n  ${red}$CLI browsers$off                 what is installed to drive\n  ${red}$CLI install$off [chromium|headless-shell]  fetch a browser (Chrome for Testing)\n  ${red}$CLI test$off FILE...             run test files\n      -j N  --base URL  --timeout MS  --artifacts DIR  --no-daemon\n      --retries N  --repeat N  --fail-flaky   find flaky tests\n      --shot DIR  --pace MS          record each test with $SHOT\n  ${red}$CLI serve$off                    keep -j browsers warm (unix socket, JSON-RPC)\n  ${red}$CLI stop$off                     stop the daemon and its browser\n  ${red}$CLI bench$off URL               time launch, contexts and actions\n  ${red}$CLI mcp$off                      MCP server on stdio, for agents (--base URL, --trace FILE)\n      --browser real                 drive your own browser through the extension\n  ${red}$CLI bridge$off install|uninstall  set up that extension's host\n  ${red}$CLI bridge$off TOOL name=value    one call to it (tabs_list, tab_open url=...)\n  ${red}$CLI codegen$off TRACE -o FILE     a test from an agent's action trace\n  ${red}$CLI record$off URL -o FILE       turn your clicks into a test (--seconds N)\n\n  --browser chrome|edge|brave|chromium|safari|headless|/path   (default: first installed)\n  --headed                        show the window\n"
+    "$red$PRODUCT$off $VERSION: $TAGLINE\n\n  ${red}$CLI browsers$off                 what is installed to drive\n  ${red}$CLI install$off [chromium|headless-shell]  fetch a browser (Chrome for Testing)\n  ${red}$CLI test$off FILE...             run test files\n      -j N  --base URL  --timeout MS  --artifacts DIR  --no-daemon\n      --retries N  --repeat N  --fail-flaky   find flaky tests\n      --shot DIR  --pace MS          record each test with $SHOT\n  ${red}$CLI serve$off                    keep -j browsers warm (unix socket, JSON-RPC)\n  ${red}$CLI stop$off                     stop the daemon and its browser\n  ${red}$CLI bench$off URL               time launch, contexts and actions\n  ${red}$CLI mcp$off                      MCP server on stdio, for agents (--base URL, --trace FILE)\n      --small                        six short tools, for small models\n      --browser real                 drive your own browser through the extension\n  ${red}$CLI bridge$off install|uninstall  set up that extension's host\n  ${red}$CLI bridge$off TOOL name=value    one call to it (tabs_list, tab_open url=...)\n  ${red}$CLI agent$off                    hold a page for `$CLI do TOOL ...`\n  ${red}$CLI codegen$off TRACE -o FILE     a test from an agent's action trace\n  ${red}$CLI record$off URL -o FILE       turn your clicks into a test (--seconds N)\n\n  --browser chrome|edge|brave|chromium|safari|headless|/path   (default: first installed)\n  --headed                        show the window\n"
 }
 
 priv fn load_cases(files: Vec<str>) -> Vec<Case> needs { Env } fails { Fail } {
@@ -270,6 +272,37 @@ priv fn run(a: Args) -> u8 needs { std.sys.Env, Env, std.sys.Unix, std.sys.Signa
             }
             0
         },
+        "agent" => {
+            if a.rest.len() > 1 && a.rest[1] == "manifest" {
+                if a.rest.len() < 3 { fail die("usage: $CLI agent manifest /path/to/$CLI") }
+                say(extension_manifest(a.rest[2]))
+                return 0
+            }
+            let found = pick(a.browser)?
+            if found.kind != .Cdp { fail die("agent needs a Chromium browser") }
+            let browser = launch(found.path, a.headed)?
+            try {
+                agent_serve(browser.url, a.base, a.trace)?
+            } catch {
+                Fail { msg } => std.sys.Stdio.eprintln("$CLI agent: $msg"),
+            }
+            browser.stop()
+            0
+        },
+        "do" => {
+            if a.rest.len() < 2 { fail die("usage: $CLI do look|goto|click|fill|select|press [args], with `$CLI agent` running") }
+            let tool = a.rest[1].clone()
+            let input = if tool == "stop" { "{}" } else { small_input(tool, a.rest.slice(2, a.rest.len()))? }
+            let reply = agent_call(tool, input)?
+            let error = jpath(reply, "error")
+            if !error.is_empty() { fail die(error) }
+            say(jpath(reply, "content"))
+            0
+        },
+        "ext" => {
+            agent_extension()?
+            0
+        },
         "codegen" => {
             if a.rest.len() < 2 || a.out.is_empty() { fail die("usage: $CLI codegen TRACE.jsonl -o FILE") }
             let log = from_trace(read_file(a.rest[1])?)
@@ -286,13 +319,13 @@ priv fn run(a: Args) -> u8 needs { std.sys.Env, Env, std.sys.Unix, std.sys.Signa
             let found = pick(a.browser)?
             if found.kind == .Safari { fail die("mcp drives Chromium or headless, not Safari") }
             if found.kind == .Headless {
-                mcp("", a.base, a.trace)?
+                mcp("", a.base, a.trace, a.small)?
             } else if !a.headed && a.browser == "auto" && daemon_call("browser.info", "{}")? is .Some(info) {
-                mcp(jpath(info, "url"), a.base, a.trace)?
+                mcp(jpath(info, "url"), a.base, a.trace, a.small)?
             } else {
                 let browser = launch(found.path, a.headed)?
                 try {
-                    mcp(browser.url, a.base, a.trace)?
+                    mcp(browser.url, a.base, a.trace, a.small)?
                 } catch {
                     Fail { msg } => std.sys.Stdio.eprintln("$CLI mcp: $msg"),
                 }

@@ -142,10 +142,11 @@ priv fn run_tool(mut s: Session, name: str, args: str, base: str) -> str needs {
 }
 
 /// Serves the Model Context Protocol on stdio with one page that lives as long as the client.
-pub fn mcp(url: str, base: str, trace: str) needs { std.sys.Env, Env, std.sys.Unix } fails { Fail } {
+pub fn mcp(url: str, base: str, trace: str, small: bool) needs { std.sys.Env, Env, std.sys.Unix } fails { Fail } {
     // An empty URL asks for the built-in engine.
     let s = if url.is_empty() { Session.headless()? } else { Session.open(url)? }
     s.trace = trace.clone()
+    s.small = small && !url.is_empty()
     let sessions: Vec<Session> = Vec.new_linear()
     sessions.push_linear(move s)
     serve_mcp(mut sessions, base)
@@ -179,10 +180,13 @@ priv fn serve_mcp(mut sessions: Vec<Session>, base: str) needs { std.sys.Env, En
             let result = match method {
                 "initialize" => "{\"protocolVersion\":${q(jpath(line, "params.protocolVersion"))},\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":${q(PRODUCT)},\"version\":${q(VERSION)}}}",
                 "ping" => "{}",
-                "tools/list" => if sessions.is_empty() { real_list() } else { tool_list() },
+                "tools/list" => if sessions.is_empty() { real_list() } else if sessions[0].small { small_list() } else { tool_list() },
                 "tools/call" => try {
                     if sessions.is_empty() {
                         run_real(jpath(line, "params.name"), jraw(line, "params.arguments"))?
+                    } else if sessions[0].small {
+                        let input = jraw(line, "params.arguments")
+                        text_content(agent_tool(mut sessions[0], jpath(line, "params.name"), input, base)?)
                     } else {
                         run_tool(mut sessions[0], jpath(line, "params.name"), jraw(line, "params.arguments"), base)?
                     }

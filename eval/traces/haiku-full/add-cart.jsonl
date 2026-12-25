@@ -1,0 +1,9 @@
+{"task":"add-cart","model":"haiku","runner":"claude-full","success":true,"steps":8,"turns":9,"input_tokens":23917,"output_tokens":441,"seconds":3.6,"error":"","system":"You operate a web browser with the tools given. Start with browser_goto /. browser_snapshot shows the page; elements have refs, used as the selector ref=N. Do exactly what the task asks and no more. When done, reply with the answer or a one-line confirmation.","prompt":"Add one Oak Stool to the cart.","answer":"I added one Oak Stool to the cart. The cart now shows Oak Stool at quantity 1, with a total of 46."}
+{"verb":"goto","args":["/"],"ok":true,"ms":6.583334,"url":"/","error":""}
+{"verb":"snapshot","args":[],"ok":true,"ms":1.016958,"url":"/","error":""}
+{"verb":"click","args":["text=Products"],"ok":true,"ms":82.498958,"url":"/products","error":""}
+{"verb":"snapshot","args":[],"ok":true,"ms":2.453625,"url":"/products","error":""}
+{"verb":"click","args":["text=Oak Stool"],"ok":true,"ms":74.858083,"url":"/product?id=5","error":""}
+{"verb":"snapshot","args":[],"ok":true,"ms":0.836458,"url":"/product?id=5","error":""}
+{"verb":"click","args":["text=Add to cart"],"ok":true,"ms":92.151584,"url":"/cart","error":""}
+{"verb":"snapshot","args":[],"ok":true,"ms":0.988291,"url":"/cart","error":""}

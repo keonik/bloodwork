@@ -1,0 +1,220 @@
+namespace bloodwork
+
+/// The surface for small models: six tools, a page as short lines, refs that stay put while the
+/// element lives, and every action answering with the page it left.
+priv const LOOK_JS: str = r##"(()=>{const S=window.__bw||(window.__bw={els:[null],ids:new WeakMap()});
+const ref=e=>{let n=S.ids.get(e);if(!n){n=S.els.push(e)-1;S.ids.set(e,n)}return 'e'+n};
+const clean=s=>(s||'').replace(/\s+/g,' ').trim();const cut=(s,n)=>s.length>n?s.slice(0,n)+'…':s;
+const shown=e=>{const s=getComputedStyle(e);return s.display!=='none'&&s.visibility!=='hidden'&&!e.hidden&&(e.tagName!=='DIALOG'||e.open)};
+const own=l=>{const c=l.cloneNode(true);c.querySelectorAll('input,select,textarea,button').forEach(x=>x.remove());return c.textContent};
+const name=e=>cut(clean(e.getAttribute('aria-label')||[...(e.labels||[])].map(own).join(' ')||e.placeholder||e.getAttribute('name')||e.id),60);
+const out=[];let line='';const flush=()=>{const t=clean(line);if(t)out.push(cut(t,200));line=''};
+const control=e=>{const t=e.tagName,type=(e.type||'').toLowerCase(),off=e.matches(':disabled')?' (disabled)':'';
+if(t==='A')return ref(e)+' link "'+cut(clean(e.textContent),60)+'"';
+if(t==='BUTTON'||(t==='INPUT'&&/^(button|submit|reset)$/.test(type))||e.getAttribute('role')==='button'||t==='SUMMARY')return ref(e)+' button "'+cut(clean(t==='INPUT'?e.value:e.textContent),60)+'"'+off;
+if(t==='INPUT'&&(type==='checkbox'||type==='radio'))return ref(e)+' '+type+' "'+name(e)+'"'+(e.checked?' (checked)':'')+off;
+if(t==='INPUT'&&type==='hidden')return null;
+if(t==='SELECT')return ref(e)+' select "'+name(e)+'" value="'+clean(e.selectedOptions[0]?.label)+'" options: '+[...e.options].map(o=>clean(o.label)).join(', ')+off;
+if(t==='INPUT'||t==='TEXTAREA')return ref(e)+' textbox "'+name(e)+'" value="'+cut(type==='password'?'•'.repeat(e.value.length):e.value,80)+'"'+off;return null};
+const walk=n=>{for(const c of n.childNodes){if(c.nodeType===3){line+=c.data;continue}if(c.nodeType!==1||/^(SCRIPT|STYLE|TEMPLATE|NOSCRIPT)$/.test(c.tagName)||!shown(c))continue;
+const k=control(c);if(k!==null){flush();out.push(k);continue}
+if(c.tagName==='LABEL'&&c.control){walk2(c);continue}
+if(c.tagName==='TR'){flush();const cells=[...c.cells].map(d=>{const inner=[...d.querySelectorAll('a[href],button,input,select,textarea')].map(control).filter(Boolean);return inner.length?inner.join(' '):clean(d.textContent)});out.push(cells.join(' | '));continue}
+const block=!/^(inline|contents)/.test(getComputedStyle(c).display);if(block)flush();if(/^H[1-6]$/.test(c.tagName))line+='# ';walk(c);if(block)flush()}};
+const walk2=l=>{for(const c of l.children){const k=control(c);if(k!==null){flush();out.push(k)}else walk2(c)}};
+if(document.body)walk(document.body);flush();
+let text=out.join('\n');if(text.length>4000)text=text.slice(0,4000)+'\n… (more below)';
+return 'url: '+location.pathname+location.search+'\ntitle: '+document.title+'\n'+text})()"##
+
+/// Ready when the DOM has been quiet for 100 ms, so the answer shows what the action did.
+priv const SETTLE_JS: str = r##"new Promise(ok=>{const start=Date.now();let last=start;const m=new MutationObserver(()=>last=Date.now());m.observe(document,{subtree:true,childList:true,attributes:true,characterData:true});
+const t=setInterval(()=>{const now=Date.now();if((document.readyState==='complete'&&now-last>=100)||now-start>1500){clearInterval(t);m.disconnect();ok(1)}},20)})"##
+
+/// `(tool, parameters, description)`. Parameters are space-separated, all required.
+pub const SMALL_TOOLS: [(str, str, str); 6] = [
+    ("look", "", "Show the current page. Elements have refs like e3."),
+    ("goto", "url", "Open a URL or path."),
+    ("click", "ref", "Click an element."),
+    ("fill", "ref text", "Type text into a field, replacing it."),
+    ("select", "ref option", "Choose a dropdown option."),
+    ("press", "key", "Press a key, e.g. Enter."),
+]
+
+/// One tool call: `input` is the arguments object. Returns the page after it.
+pub fn agent_tool(mut s: Session, tool: str, input: str, base: str) -> str needs { Env } fails { Fail } {
+    let start = std.sys.Clock.now()
+    let words: Vec<str> = []
+    let known = false
+    for i in 0..SMALL_TOOLS.len() {
+        if SMALL_TOOLS[i].0 != tool { continue }
+        known = true
+        let params = SMALL_TOOLS[i].1.split(" ")
+        for p in params {
+            if p.is_empty() { continue }
+            let v = jpath(input, p)
+            if jraw(input, p).is_empty() { fail die("$tool needs $p") }
+            words.push(v)
+        }
+    }
+    if !known { fail die("unknown tool $tool") }
+    // A model that writes `3` for `e3` means the ref.
+    if (tool == "click" || tool == "fill" || tool == "select") && parse_u64_or(words[0], 0) > 0 {
+        words[0] = "e${words[0]}"
+    }
+    let cmd = resolve_cmd(Cmd { verb: tool.clone(), args: words }, base)
+    let failed = ""
+    if tool != "look" {
+        try {
+            let _ = s.act(cmd, Opts { timeout_ms: 3000 })?
+            let _ = s.page.tabs[0].eval_stable(SETTLE_JS, 3000)?
+        } catch {
+            Fail { msg } => failed = msg.clone(),
+        }
+    }
+    let page = jpath("{\"v\":${s.page.tabs[0].eval_stable(LOOK_JS, 3000)?}}", "v")
+    s.trace_tool(tool, input, cmd, ms_since(start), failed, page)?
+    if !failed.is_empty() { fail die("$failed\n$page") }
+    page
+}
+
+/// Positional words as the tool's arguments object.
+pub fn small_input(tool: str, words: Vec<str>) -> str fails { Fail } {
+    for i in 0..SMALL_TOOLS.len() {
+        if SMALL_TOOLS[i].0 != tool { continue }
+        let params = SMALL_TOOLS[i].1.split(" ")
+        let out = "{"
+        let at: u64 = 0
+        for p in params {
+            if p.is_empty() { continue }
+            if at >= words.len() { fail die("$tool needs $p") }
+            if at > 0 { out.push(",") }
+            out.push("${q(p)}:${q(words[at])}")
+            at += 1
+        }
+        out.push("}")
+        return out
+    }
+    fail die("unknown tool $tool; one of look, goto, click, fill, select, press")
+}
+
+priv fn parameters(params: str) -> str {
+    let props = ""
+    let required = ""
+    let names = params.split(" ")
+    for n in names {
+        if n.is_empty() { continue }
+        if !props.is_empty() {
+            props.push(",")
+            required.push(",")
+        }
+        props.push("${q(n)}:{\"type\":\"string\"}")
+        required.push(q(n))
+    }
+    "{\"type\":\"object\",\"properties\":{$props},\"required\":[$required]}"
+}
+
+pub fn small_list() -> str {
+    let out = ""
+    for i in 0..SMALL_TOOLS.len() {
+        let t = SMALL_TOOLS[i]
+        if i > 0 { out.push(",") }
+        out.push("{\"name\":${q(t.0)},\"description\":${q(t.2)},\"inputSchema\":${parameters(t.1)}}")
+    }
+    "{\"tools\":[$out]}"
+}
+
+/// The `extension.json` that gives Blood Lite these tools, run by `binary ext`.
+pub fn extension_manifest(binary: str) -> str {
+    let out = ""
+    for i in 0..SMALL_TOOLS.len() {
+        let t = SMALL_TOOLS[i]
+        if i > 0 { out.push(",") }
+        out.push("{\"name\":${q(t.0)},\"description\":${q(t.2)},\"parameters\":${parameters(t.1)}}")
+    }
+    "{\"command\":[${q(binary)},\"ext\"],\"safe\":true,\"tools\":[$out]}"
+}
+
+pub fn agent_socket() -> str needs { std.sys.Env } {
+    std.sys.Env.var("BWORK_AGENT") ?? "${std.sys.Env.var("HOME") ?? "/tmp"}/.cache/$CLI/agent.sock"
+}
+
+/// Holds one page for callers that are a new process each time. Ends on `{"tool":"stop"}`.
+pub fn agent_serve(browser: str, base: str, trace: str) needs { std.sys.Env, Env, std.sys.Unix } fails { Fail } {
+    let path = agent_socket()
+    mkdirs(std.path.parent(path) ?? ".")?
+    let s = Session.open(browser)?
+    s.trace = trace.clone()
+    s.small = true
+    errdefer Session.close(move s)
+    try {
+        if exists(path) { std.sys.Fs.remove(path)? }
+        let listener = std.sys.Unix.listen_with_mode(path, 8, 0o600)?
+        defer std.sys.Net.close(move listener) ?? ()
+        let stop = false
+        while !stop {
+            let client = std.sys.Unix.accept(listener)?
+            defer std.sys.Net.close(move client) ?? ()
+            let lines = LineBuf.new()
+            while !stop && recv_line(client, mut lines) is .Some(request) {
+                let tool = jpath(request, "tool")
+                if tool == "stop" {
+                    stop = true
+                    send_line(client, "{\"content\":\"stopped\"}")?
+                    continue
+                }
+                let reply = try {
+                    "{\"content\":${q(agent_tool(mut s, tool, jraw(request, "input"), base)?)}}"
+                } catch {
+                    Fail { msg } => "{\"error\":${q(msg)}}",
+                }
+                send_line(client, reply)?
+            }
+        }
+        std.sys.Fs.remove(path)?
+    } catch {
+        std.sys.IoError { kind, .. } => fail die("agent: ${kind.message()}"),
+        _ => ?,
+    }
+    s.close()
+}
+
+/// One call to a running `agent serve`; returns its reply object.
+pub fn agent_call(tool: str, input: str) -> str needs { std.sys.Env, Env, std.sys.Unix } fails { Fail } {
+    try {
+        let fd = std.sys.Unix.connect(agent_socket())?
+        defer std.sys.Net.close(move fd) ?? ()
+        send_line(fd, "{\"tool\":${q(tool)},\"input\":$input}")?
+        let buf = LineBuf.new()
+        let .Some(reply) = recv_line(fd, mut buf) else { fail die("the agent process hung up") }
+        reply
+    } catch {
+        std.sys.IoError { .. } => fail die("no agent process: run `$CLI agent` first"),
+        _ => ?,
+    }
+}
+
+/// Blood Lite's extension protocol: one JSON request on stdin, one JSON answer on stdout.
+pub fn agent_extension() needs { std.sys.Env, Env, std.sys.Unix } fails { Fail } {
+    let buf = LineBuf.new()
+    let line = ""
+    try {
+        loop {
+            if buf.take_line() is .Some(l) {
+                line = l
+                break
+            }
+            if std.sys.Stdio.read_in(mut buf.bytes)? == 0 {
+                line = std.text.from_utf8_lossy(buf.bytes.view_of())
+                break
+            }
+        }
+    } catch {
+        std.sys.IoError { kind, .. } => fail die("ext: ${kind.message()}"),
+    }
+    if jpath(line, "type") != "tool" {
+        say("{}")
+        return
+    }
+    let input = jraw(line, "arguments")
+    say(agent_call(jpath(line, "name"), if input.is_empty() { "{}" } else { input })?)
+}
