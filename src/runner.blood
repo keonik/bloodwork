@@ -142,12 +142,15 @@ pub fn run_safari(port: u16, cases: Vec<Case>, cfg: RunConfig) -> Vec<Outcome> n
     let all: Vec<Outcome> = []
     for i in 0..cases.len() {
         try {
+            let start = std.sys.Clock.now()
             let page = Page { kind: .Safari, tabs: Vec.new_linear(), safari: SafariPage.open(port)? }
             errdefer Page.close(move page)
+            let opened = ms_since(start)
             let out = run_case(mut page, cases[i], i, cases.len(), cfg)
             page.safari.close()?
             page.close()
-            all.push(out)
+            // A Safari test's context is its whole WebDriver session, so time it too.
+            all.push(Outcome { index: i, ms: ms_since(start), setup_ms: opened, error: out.error.clone() })
         } catch {
             Fail { msg } => all.push(Outcome { index: i, ms: 0.0, setup_ms: 0.0, error: msg }),
         }

@@ -72,8 +72,28 @@ priv fn SafariPage.script(s: SafariPage, src: str) -> str needs { Env } fails { 
     jraw(res, "ok")
 }
 
+/// `script`, run again while a navigation pulls the page out from under it.
+priv fn SafariPage.stable(s: SafariPage, src: str, timeout_ms: u64) -> str needs { Env } fails { Fail } {
+    let deadline = std.sys.Clock.now() + timeout_ms * 1000000
+    loop {
+        let out = try {
+            Result<str, Fail>.Ok(s.script(src)?)
+        } catch {
+            e => Result<str, Fail>.Err(e),
+        }
+        match move out {
+            .Ok(v) => return v,
+            .Err(e) => {
+                // safaridriver reports a torn-down page with no message at all.
+                let navigating = e.msg.is_empty() || e.msg.contains("navigat") || e.msg.contains("unloaded") || e.msg.contains("context")
+                if !navigating || std.sys.Clock.now() > deadline { fail e }
+            },
+        }
+    }
+}
+
 priv fn SafariPage.element(s: SafariPage, sel: str, o: Opts) -> str needs { Env } fails { Fail } {
-    let v = s.script(js("until(()=>find(${q(sel)}),${o.timeout_ms},${q(sel)})"))?
+    let v = s.stable(js("until(()=>find(${q(sel)}),${o.timeout_ms},${q(sel)})"), o.timeout_ms)?
     let id = jpath(v, ELEMENT_KEY)
     if id.is_empty() { fail die("no element for $sel") }
     id
@@ -100,24 +120,10 @@ priv fn webdriver_key(name: str) -> str {
 pub fn SafariPage.perform(mut s: SafariPage, c: Cmd, o: Opts) -> str needs { Env } fails { Fail } {
     match c.verb {
         "goto" => { let _ = s.wd("POST", "/url", "{\"url\":${q(c.arg(0)?)}}")? },
-        "click" => {
-            let id = s.element(c.arg(0)?, o)?
-            let _ = s.wd("POST", "/element/$id/click", "{}")?
-        },
-        "type" => {
-            let id = s.element(c.arg(0)?, o)?
-            let _ = s.wd("POST", "/element/$id/value", "{\"text\":${q(c.arg(1)?)}}")?
-        },
-        "fill" => {
-            let id = s.element(c.arg(0)?, o)?
-            let _ = s.wd("POST", "/element/$id/clear", "{}")?
-            let _ = s.wd("POST", "/element/$id/value", "{\"text\":${q(c.arg(1)?)}}")?
-        },
-        "press" => {
-            let active = s.wd("GET", "/element/active", "")?
-            let id = jpath(active, ELEMENT_KEY)
-            let _ = s.wd("POST", "/element/$id/value", "{\"text\":${q(webdriver_key(c.arg(0)?))}}")?
-        },
+        "click" => { s.click(c.arg(0)?, o)? },
+        "type" => { s.fill(c.arg(0)?, c.arg(1)?, false, o)? },
+        "fill" => { s.fill(c.arg(0)?, c.arg(1)?, true, o)? },
+        "press" => { s.press(c.arg(0)?)? },
         "select" => {
             let then = "e=>{const v=${q(c.arg(1)?)};const o=[...e.options].find(o=>o.value===v||o.label===v);if(!o)return null;e.value=o.value;e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));return true}"
             let _ = s.script(js("until(()=>{const e=find(${q(c.arg(0)?)});return e?(($then)(e)):null},${o.timeout_ms},'select')"))?
@@ -142,7 +148,7 @@ pub fn SafariPage.perform(mut s: SafariPage, c: Cmd, o: Opts) -> str needs { Env
                 "js" => "!!(${c.arg(1)?})",
                 _ => fail die("expect: unknown assertion $what"),
             }
-            let _ = s.script(js("until(()=>($check),${o.timeout_ms},${q(line_of(c))})"))?
+            let _ = s.stable(js("until(()=>($check),${o.timeout_ms},${q(line_of(c))})"), o.timeout_ms)?
         },
         "eval" => { return s.script(c.arg(0)?)? },
         "screenshot" => {
@@ -155,6 +161,37 @@ pub fn SafariPage.perform(mut s: SafariPage, c: Cmd, o: Opts) -> str needs { Env
         _ => fail die("${c.verb}: not available through WebDriver in Safari"),
     }
     ""
+}
+
+/// When its window is not on screen (locked Mac, sleeping display), safaridriver drops native
+/// clicks and some typed characters without an error. Then the page does the work itself: the
+/// same checks, but the events are not `isTrusted`.
+pub fn SafariPage.click(s: SafariPage, sel: str, o: Opts) needs { Env } fails { Fail } {
+    let then = "e=>document.visibilityState==='visible'?e:(point(e)?(e.click(),'scripted'):null)"
+    let v = s.stable(js("until(()=>{const e=find(${q(sel)});return e?(($then)(e)):null},${o.timeout_ms},${q(sel)})"), o.timeout_ms)?
+    let id = jpath(v, ELEMENT_KEY)
+    if !id.is_empty() { let _ = s.wd("POST", "/element/$id/click", "{}")? }
+}
+
+pub fn SafariPage.fill(s: SafariPage, sel: str, text: str, replace: bool, o: Opts) needs { Env } fails { Fail } {
+    let next = if replace { q(text) } else { "e.value+${q(text)}" }
+    let then = "e=>{if(document.visibilityState==='visible')return e;if(e.disabled||e.readOnly)return null;e.focus();if(e.isContentEditable){e.textContent=${if replace { q(text) } else { "e.textContent+${q(text)}" }}}else{const d=Object.getOwnPropertyDescriptor(Object.getPrototypeOf(e),'value');d.set.call(e,$next)}e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));return 'scripted'}"
+    let v = s.stable(js("until(()=>{const e=find(${q(sel)});return e?(($then)(e)):null},${o.timeout_ms},${q(sel)})"), o.timeout_ms)?
+    let id = jpath(v, ELEMENT_KEY)
+    if id.is_empty() { return }
+    if replace { let _ = s.wd("POST", "/element/$id/clear", "{}")? }
+    let _ = s.wd("POST", "/element/$id/value", "{\"text\":${q(text)}}")?
+}
+
+pub fn SafariPage.press(s: SafariPage, key: str) needs { Env } fails { Fail } {
+    let name = if key == "Space" { " " } else { key.clone() }
+    let body = "(()=>{if(document.visibilityState==='visible')return false;const e=document.activeElement,o={key:${q(name)},bubbles:true,cancelable:true};"
+    body.push("const go=e.dispatchEvent(new KeyboardEvent('keydown',o));if(go&&o.key==='Enter'){if(e.tagName==='INPUT'&&e.form)e.form.requestSubmit();else if(e.tagName==='A'||e.tagName==='BUTTON')e.click()}e.dispatchEvent(new KeyboardEvent('keyup',o));return true})()")
+    let scripted = s.script(body)?
+    if scripted == "true" { return }
+    let active = s.wd("GET", "/element/active", "")?
+    let id = jpath(active, ELEMENT_KEY)
+    let _ = s.wd("POST", "/element/$id/value", "{\"text\":${q(webdriver_key(key))}}")?
 }
 
 /// An approximation of an accessibility tree from the DOM, for engines that expose none.

@@ -104,15 +104,35 @@ That is roughly 240 ms more per test: an ffmpeg process to start, frames to enco
 
 | | Chrome | Edge, Brave, Chromium | Safari | headless (Marrow) |
 |---|---|---|---|---|
-| Status | tested | same code path, not installed here, untested | written, **untested**: automation is off | stub |
+| Status | tested | same code path, not installed here, untested | tested on a **locked screen**, see below | stub |
 | Isolation per test | browser context | browser context | new WebDriver session, serial only | |
-| goto, click, fill, type, press, select, expect, eval | yes | expected | implemented | |
-| screenshot (page, element) | yes | expected | implemented | |
-| snapshot | real accessibility tree with `ref=N` | expected | DOM approximation, no refs | |
+| goto, select, expect, eval | yes | expected | yes | |
+| click, fill, type, press | yes | expected | yes, scripted while the window is hidden (not `isTrusted`); native path untested | |
+| screenshot (page, element) | yes | expected | runs, but **black** while the screen is locked | |
+| snapshot | real accessibility tree with `ref=N` | expected | yes: DOM approximation, no refs | |
 | console, network, networkidle, download | yes | expected | no (WebDriver has none) | |
+| parallel tests (`-j`) | yes | expected | no: one session at a time | |
+| warm daemon, MCP, bench | yes | expected | `bench` only | |
 | record, Bloodshot video | yes | expected | no | |
 
 To enable Safari, the owner runs once: `sudo safaridriver --enable`.
+
+### Safari, measured
+
+25 December 2026, same Mac, **screen locked and display asleep**, so the automation window was `hidden`. `examples/core.bwork` (4 tests, only actions Safari supports) passes. The smoke suite does not run whole on Safari: it uses console, network and download.
+
+| | Safari | Chrome |
+|---|---|---|
+| 50 tests, 1 worker, cold (3 runs, median) | 32.3 s (22.4 to 33.8) | 3.32 s |
+| 50 tests, 4 workers, cold | not possible | 2.05 s |
+| one test, new process | 0.72 s the first time, then about 10.9 s | about 0.30 s |
+| fresh isolated context (Safari: new session) | 508 ms (p90 548, n=10) | 60 ms, under 0.05 ms prepared ahead |
+| navigate and assert (n=50) | 6.5 ms | 3.9 ms |
+| click (n=50) | 1.1 ms (scripted) | 0.2 ms |
+
+- **One session at a time**, so Safari tests run serially and `-j` is ignored. A suite costs at least tests × session creation: most of each test (about 0.3 to 0.5 s) is opening and closing the session.
+- **The 10 s** is safaridriver's: a new safaridriver process started soon after another one quit took 10.5 s to create its session, with `bwork` out of the picture. Sessions inside one process take about 0.5 s. Running several `bwork test` commands back to back pays it each time; one command with many files pays it once at most.
+- **Hidden window.** safaridriver reports success for native clicks and drops them, and typed text sometimes loses a character. `bwork` checks `document.visibilityState` and, when hidden, clicks, types and presses from page script. That does not test what a user's input would do. Unlock the screen for native input, which has not been run yet.
 
 ## Agents
 
@@ -124,7 +144,7 @@ To enable Safari, the owner runs once: `sudo safaridriver --enable`.
 
 Off unless you ask (`--shot DIR`). Screencast frames are piped to ffmpeg (`h264_videotoolbox`) at a constant 30 fps as they arrive. The pointer is a red ring drawn in the page, so it is in the frames; `--pace` (default 300 ms) holds after each move so a viewer can follow. Each step becomes an MP4 chapter and a line in a `.vtt` beside the video.
 
-**Safari, design only.** WebDriver has no screencast, so it would take ScreenCaptureKit: a small Objective-C helper (or `pkg/objc`) that finds the Safari window with `SCShareableContent`, streams it through `SCStream` with an `SCContentFilter` for that window, and feeds `CVPixelBuffer`s to `AVAssetWriter` for hardware encoding. It needs the Screen Recording permission, a real (not headless) window that stays unobscured enough to render, and the same in-page pointer and step marks used here.
+**Safari cannot be recorded**, and `--shot` says so. WebDriver has no screencast. Stitching screenshots was tried: 30 frames took a median 1.1 s each (under 1 fps) and were black on the locked screen. The design, not built: it would take ScreenCaptureKit: a small Objective-C helper (or `pkg/objc`) that finds the Safari window with `SCShareableContent`, streams it through `SCStream` with an `SCContentFilter` for that window, and feeds `CVPixelBuffer`s to `AVAssetWriter` for hardware encoding. It needs the Screen Recording permission, a real (not headless) window that stays unobscured enough to render, and the same in-page pointer and step marks used here. It cannot capture a locked screen.
 
 ## Rough edges
 
@@ -135,6 +155,7 @@ Off unless you ask (`--shot DIR`). Screencast frames are piped to ffmpeg (`h264_
 - Video step times come from when frames arrive, so very quick first steps collapse to 0:00 in the captions.
 - `record` captures clicks, fills, selects and Enter. It misses typed URLs, other keys, uploads, and writes no `expect` lines.
 - A `ref=` from a snapshot is stale after a navigation.
+- On Safari, `bwork` has no `serve` or `mcp` support, and a `bwork` killed mid-run can leave safaridriver running with its session held.
 - The browser is killed, not closed, because a graceful close took 2.2 s. If `bwork` itself is killed with `SIGKILL`, its browsers keep running, and profiles stay under `/tmp/bwork-$USER`.
 - The daemon trusts anyone who can open its socket (mode 0600) and serves 16 connections at once. Agent sessions use its first browser.
 

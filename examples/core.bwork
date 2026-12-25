@@ -1,0 +1,29 @@
+# Only actions every backend has: this one runs on Safari too.
+goto /
+
+test "fill, select, click"
+  fill #email ada@example.com
+  select #plan Pro
+  click "text=Sign in"
+  expect text #welcome "Welcome ada@example.com (pro)"
+
+test "type and press Enter"
+  type #email bob@example.com
+  press Enter
+  expect text #welcome bob@
+  expect visible #welcome
+  expect js "document.getElementById('email').value === 'bob@example.com'"
+
+test "link, title, url"
+  click "text=Next page"
+  expect title Next
+  expect url next.html
+  expect text h1 "Second page"
+
+test "screenshots, snapshot, wait"
+  expect hidden #welcome
+  wait #email
+  wait 20
+  screenshot /tmp/bwork-out/page.png
+  screenshot /tmp/bwork-out/button.png button
+  snapshot

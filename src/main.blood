@@ -102,6 +102,7 @@ priv fn cmd_test(a: Args) -> u8 needs { std.sys.Env, Env, std.sys.Unix, std.task
             results = run_cdp(urls, state_dir()?, found.path, a.headed, cases, cfg)
         },
         .Safari => {
+            if !cfg.shot.is_empty() { fail die("$SHOT cannot record Safari: WebDriver has no screencast. Use --browser chrome, or drop --shot.") }
             let port: u16 = 4475
             let driver = safari_driver(port)?
             results = run_safari(port, cases, cfg)
@@ -163,7 +164,12 @@ priv fn run(a: Args) -> u8 needs { std.sys.Env, Env, std.sys.Unix, std.sys.Signa
         "test" => cmd_test(a)?,
         "bench" => {
             if a.rest.len() < 2 { fail die("usage: $CLI bench BASE_URL") }
-            bench(pick(a.browser)?, a.rest[1], 50)?
+            let found = pick(a.browser)?
+            if found.kind == .Safari {
+                bench_safari(a.rest[1], 50)?
+            } else {
+                bench(found, a.rest[1], 50)?
+            }
             0
         },
         "serve" => {
