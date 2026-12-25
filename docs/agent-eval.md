@@ -26,7 +26,7 @@ BLOOD_LITE_BASE_URL=... BLOOD_LITE_API_KEY=... node eval/run.mjs lite MODEL   # 
 | `claude-sonnet-5-6`, compact | 25/25 | 5.0 (4) | 9,973 (8,159) | 355 | 5.2 (4.8) |
 | `claude-haiku-5-5`, compact | 25/25 | 5.1 (4) | 12,522 (10,320) | 384 | 4.3 (3.8) |
 | `claude-haiku-5-5`, ordinary `bwork mcp` | 25/25 | 9.9 (8) | 27,470 (23,917) | 705 | 5.1 (4.3) |
-| local models through Blood Lite | **not run yet** | | | | |
+| local models through Blood Lite | **not run, waiting on key approval** | | | | |
 
 One scoring bug was found and fixed during the Haiku compact run: a correct answer that also named the runner-up was marked wrong. That task was run again; the table counts the rerun.
 
