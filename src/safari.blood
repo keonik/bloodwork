@@ -140,12 +140,16 @@ pub fn SafariPage.perform(mut s: SafariPage, c: Cmd, o: Opts) -> str needs { Env
         "expect" => {
             let what = c.arg(0)?
             let check = match what {
-                "text" => "(()=>{const e=find(${q(c.arg(1)?)});return !!e&&(e.value!==undefined&&e.value!==''?String(e.value):e.textContent).includes(${q(c.arg(2)?)})})()",
+                "text" => "(()=>{const e=find(${q(c.arg(1)?)});return !!e&&(/^(INPUT|TEXTAREA|SELECT)$/.test(e.tagName)&&e.value!==''?e.value:e.textContent).includes(${q(c.arg(2)?)})})()",
                 "visible" => "!!find(${q(c.arg(1)?)})",
                 "hidden" => "!find(${q(c.arg(1)?)})",
                 "url" => "location.href.includes(${q(c.arg(1)?)})",
                 "title" => "document.title.includes(${q(c.arg(1)?)})",
                 "js" => "!!(${c.arg(1)?})",
+                "count" => "document.querySelectorAll(${q(c.arg(1)?)}).length===${parse_u64_or(c.arg(2)?, 0)}",
+                "value" => "(()=>{const e=find(${q(c.arg(1)?)});return !!e&&e.value===${q(c.arg(2)?)}})()",
+                "checked" => "(()=>{const e=find(${q(c.arg(1)?)});return !!e&&e.checked===true})()",
+                "unchecked" => "(()=>{const e=find(${q(c.arg(1)?)});return !!e&&e.checked===false})()",
                 _ => fail die("expect: unknown assertion $what"),
             }
             let _ = s.stable(js("until(()=>($check),${o.timeout_ms},${q(line_of(c))})"), o.timeout_ms)?

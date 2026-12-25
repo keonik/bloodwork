@@ -5,6 +5,9 @@ namespace bloodwork
 pub linear struct Session {
     pub page: Page,
     pub log: Vec<Cmd>,
+    /// File to write each action to as JSONL, or `""`.
+    pub trace: str,
+    pub traced: str,
 }
 
 pub fn Session.open(url: str) -> Session needs { Env } fails { Fail } {
@@ -12,12 +15,12 @@ pub fn Session.open(url: str) -> Session needs { Env } fails { Fail } {
     errdefer Page.close(move page)
     page.tabs.push_linear(dial(url)?)
     page.tabs[0].open_page()?
-    Session { page, log: [] }
+    Session { page, log: [], trace: "", traced: "" }
 }
 
 /// A session on the built-in engine.
 pub fn Session.headless() -> Session needs { Env } fails { Fail } {
-    Session { page: Page { kind: .Headless, tabs: Vec.new_linear(), safari: SafariPage {}, web: [Web.new()?] }, log: [] }
+    Session { page: Page { kind: .Headless, tabs: Vec.new_linear(), safari: SafariPage {}, web: [Web.new()?] }, log: [], trace: "", traced: "" }
 }
 
 pub fn Session.close(move s: Session) needs { Env } {
@@ -34,8 +37,8 @@ pub fn Session.close(move s: Session) needs { Env } {
 }
 
 /// Verbs that only look; they are not replayed by a generated test.
-priv fn observes(verb: str) -> bool {
-    verb == "snapshot" || verb == "console" || verb == "network" || verb == "screenshot" || verb == "eval" || verb == "cursor"
+pub fn observes(verb: str) -> bool {
+    verb == "snapshot" || verb == "console" || verb == "network" || verb == "screenshot" || verb == "eval" || verb == "cursor" || verb == "count"
 }
 
 pub fn Session.act(mut s: Session, c: Cmd, o: Opts) -> str needs { Env } fails { Fail } {
@@ -49,9 +52,39 @@ pub fn Session.act(mut s: Session, c: Cmd, o: Opts) -> str needs { Env } fails {
             logged.args[0] = jpath("{\"v\":$found}", "v")
         }
     }
-    let out = s.page.perform(c, o)?
+    let start = std.sys.Clock.now()
+    let out = try {
+        s.page.perform(c, o)?
+    } catch {
+        Fail { msg } => {
+            s.record(logged, ms_since(start), msg)?
+            fail die(msg)
+        },
+    }
+    // An agent reads the page next, so wait out a navigation the click or key just started.
+    if s.page.kind == .Cdp && (c.verb == "click" || c.verb == "press") {
+        let _ = s.page.tabs[0].eval_stable("new Promise(r=>{const f=()=>document.readyState==='complete'?r(1):setTimeout(f,10);setTimeout(f,50)})", o.timeout_ms)?
+    }
+    s.record(logged, ms_since(start), "")?
     if !observes(c.verb) { s.log.push(logged) }
     out
+}
+
+priv fn Session.url(mut s: Session) -> str needs { Env } {
+    try {
+        if s.page.kind == .Headless { return s.page.web[0].url.clone() }
+        jpath("{\"v\":${s.page.tabs[0].eval_stable("location.href", 2000)?}}", "v")
+    } catch {
+        Fail { .. } => "",
+    }
+}
+
+priv fn Session.record(mut s: Session, c: Cmd, ms: f64, error: str) needs { Env } fails { Fail } {
+    if s.trace.is_empty() { return }
+    let url = s.url()
+    let args = std.text.join(c.args.map { a => q(a) }, ",")
+    s.traced.push("{\"verb\":${q(c.verb)},\"args\":[$args],\"ok\":${error.is_empty()},\"ms\":$ms,\"url\":${q(url)},\"error\":${q(error)}}\n")
+    write_text(s.trace, s.traced)?
 }
 
 pub fn test_source(name: str, log: Vec<Cmd>) -> str {

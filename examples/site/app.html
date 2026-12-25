@@ -1,0 +1,62 @@
+<!doctype html><meta charset="utf-8"><title>Shop</title>
+<style>body{font:15px system-ui;margin:24px}.step{transform:translateX(0);transition:transform .15s}.step.in{transform:translateX(120px)}
+#veil{position:fixed;inset:0;background:#0008}[hidden]{display:none!important}dialog{transition:opacity .1s}li{list-style:none}</style>
+<nav><a href="?flow=todo">Todo</a> <a href="?flow=login">Log in</a> <a href="?flow=checkout">Checkout</a> <a href="?flow=search">Search</a> <a href="?flow=account">Account</a></nav>
+<main id="main"></main>
+<script>
+const main = document.getElementById('main');
+const flow = new URLSearchParams(location.search).get('flow') || 'todo';
+const later = (ms, f) => setTimeout(f, ms);
+const $ = (s) => document.querySelector(s);
+const flows = {
+  todo() {
+    main.innerHTML = '<h1>Todo</h1><form id="add"><input id="new" placeholder="What next?"></form><ul id="list"></ul><button id="done">Show done</button><button id="all">Show all</button>';
+    $('#add').onsubmit = (e) => {
+      e.preventDefault();
+      const text = $('#new').value; $('#new').value = '';
+      later(30, () => { const li = document.createElement('li'); li.innerHTML = '<label><input type="checkbox"> <span></span></label>'; li.querySelector('span').textContent = text; $('#list').append(li); });
+    };
+    $('#done').onclick = () => document.querySelectorAll('#list li').forEach((li) => (li.hidden = !li.querySelector('input').checked));
+    $('#all').onclick = () => document.querySelectorAll('#list li').forEach((li) => (li.hidden = false));
+  },
+  login() {
+    main.innerHTML = '<h1>Log in</h1><form id="f"><input id="user" placeholder="User"><input id="pass" type="password" placeholder="Password"><button id="go" disabled>Log in</button></form><div id="veil" hidden></div><p id="hello" hidden></p>';
+    $('#f').oninput = () => later(40, () => ($('#go').disabled = !($('#user').value && $('#pass').value)));
+    $('#f').onsubmit = (e) => { e.preventDefault(); $('#veil').hidden = false; later(80, () => { $('#veil').hidden = true; $('#hello').textContent = 'Welcome ' + $('#user').value; $('#hello').hidden = false; }); };
+  },
+  checkout() {
+    const steps = [
+      '<h1>Cart</h1><p id="total">42</p><button id="next">Continue</button>',
+      '<h1>Address</h1><input id="street" placeholder="Street"><select id="ship"><option value="std">Standard</option><option value="fast">Express</option></select><button id="next">Continue</button>',
+      '<h1>Confirm</h1><p id="summary"></p><label><input id="terms" type="checkbox"> I agree</label><button id="pay">Pay</button><p id="receipt" hidden></p>',
+    ];
+    let street = '', ship = '';
+    const show = (i) => {
+      main.innerHTML = '<div class="step">' + steps[i] + '</div>';
+      requestAnimationFrame(() => requestAnimationFrame(() => $('.step').classList.add('in')));
+      if (i < 2) $('#next').onclick = () => { if (i === 1) { street = $('#street').value; ship = $('#ship').value; } later(20, () => show(i + 1)); };
+      else {
+        $('#summary').textContent = street + ' / ' + ship;
+        $('#pay').onclick = () => later(50, () => { $('#receipt').textContent = $('#terms').checked ? 'Paid' : 'Accept the terms'; $('#receipt').hidden = false; });
+      }
+    };
+    show(0);
+  },
+  search() {
+    const items = ['Ash kettle', 'Red lantern', 'Iron spade', 'Red ledger', 'Oak stool', 'Red rope'];
+    main.innerHTML = '<h1>Search</h1><input id="q" placeholder="Filter"><p id="count"></p><ul id="hits"></ul>';
+    let timer;
+    $('#q').oninput = () => { clearTimeout(timer); timer = later(60, () => {
+      const hits = items.filter((i) => i.toLowerCase().includes($('#q').value.toLowerCase()));
+      $('#hits').innerHTML = hits.map((h) => '<li>' + h + '</li>').join('');
+      $('#count').textContent = hits.length + ' results';
+    }); };
+  },
+  account() {
+    main.innerHTML = '<h1>Account</h1><p id="plan">Plan: free</p><button id="open">Upgrade</button><dialog id="dlg"><p>Upgrade to Pro?</p><button id="yes">Confirm</button></dialog><p id="toast" role="status" hidden></p>';
+    $('#open').onclick = () => later(30, () => $('#dlg').showModal());
+    $('#yes').onclick = () => { $('#dlg').close(); later(40, () => { $('#plan').textContent = 'Plan: pro'; $('#toast').textContent = 'Upgraded'; $('#toast').hidden = false; }); later(400, () => ($('#toast').hidden = true)); };
+  },
+};
+flows[flow]();
+</script>

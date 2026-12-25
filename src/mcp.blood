@@ -142,9 +142,10 @@ priv fn run_tool(mut s: Session, name: str, args: str, base: str) -> str needs {
 }
 
 /// Serves the Model Context Protocol on stdio with one page that lives as long as the client.
-pub fn mcp(url: str, base: str) needs { std.sys.Env, Env, std.sys.Unix } fails { Fail } {
+pub fn mcp(url: str, base: str, trace: str) needs { std.sys.Env, Env, std.sys.Unix } fails { Fail } {
     // An empty URL asks for the built-in engine.
     let s = if url.is_empty() { Session.headless()? } else { Session.open(url)? }
+    s.trace = trace.clone()
     let sessions: Vec<Session> = Vec.new_linear()
     sessions.push_linear(move s)
     serve_mcp(mut sessions, base)

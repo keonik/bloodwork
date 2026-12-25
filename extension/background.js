@@ -156,6 +156,22 @@ async function on(tabId, objectId, fn, ...values) {
   return r.result.value;
 }
 
+// Playwright's checks before a click: enabled, still for two frames, and nothing on top.
+const CLICKABLE = `async function(){const e=this.nodeType===3?this.parentElement:this;const frame=()=>new Promise(r=>{requestAnimationFrame(()=>r());setTimeout(r,100)});
+if(e.matches(':disabled')||e.closest('[aria-disabled=true]'))return 'disabled';e.scrollIntoView({block:'center',inline:'center',behavior:'instant'});await frame();const a=e.getBoundingClientRect();await frame();const r=e.getBoundingClientRect();
+if(a.x!==r.x||a.y!==r.y||a.width!==r.width||a.height!==r.height)return 'still moving';if(!r.width&&!r.height)return 'not visible';
+const x=r.left+r.width/2,y=r.top+r.height/2,h=document.elementFromPoint(x,y);if(h&&h!==e&&!e.contains(h)&&!(e.labels&&[...e.labels].some(l=>l.contains(h)))&&!h.shadowRoot)return 'covered by another element';return [x,y]}`;
+
+async function actionable(tabId, sel) {
+  const end = Date.now() + 5000;
+  for (;;) {
+    const at = await on(tabId, await element(tabId, sel), CLICKABLE);
+    if (typeof at !== 'string') return at;
+    if (Date.now() > end) throw new Error(`${sel} is ${at}`);
+    await sleep(50);
+  }
+}
+
 const KEYS = { Enter: 13, Tab: 9, Escape: 27, Backspace: 8, Delete: 46, ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40, Home: 36, End: 35, PageUp: 33, PageDown: 34, Space: 32 };
 
 function render(nodes) {
@@ -235,10 +251,7 @@ const TOOLS = {
   async tab_click(args, s) {
     const tab = await target(args, s);
     await attach(tab.id);
-    const objectId = await element(tab.id, args.target);
-    const at = await on(tab.id, objectId, `function(){const e=this.nodeType===3?this.parentElement:this;if(e.disabled)return 'disabled';e.scrollIntoView({block:'center',inline:'center',behavior:'instant'});const r=e.getBoundingClientRect();if(!r.width&&!r.height)return 'not visible';
-      const x=r.left+r.width/2,y=r.top+r.height/2,h=document.elementFromPoint(x,y);if(h&&h!==e&&!e.contains(h)&&!(e.labels&&[...e.labels].some(l=>l.contains(h)))&&!h.shadowRoot)return 'covered by another element';return [x,y]}`);
-    if (typeof at === 'string') throw new Error(`${args.target} is ${at}`);
+    const at = await actionable(tab.id, args.target);
     for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) {
       await cdp(tab.id, 'Input.dispatchMouseEvent', { type, x: at[0], y: at[1], button: type === 'mouseMoved' ? 'none' : 'left', clickCount: 1 });
     }

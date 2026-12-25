@@ -1,0 +1,13 @@
+# Each action waits until a person could do it.
+test "waits for a moving button to stop"
+  goto /act.html
+  click #slide
+  expect text #log "slide at 200px"
+
+test "waits for enabled, editable and uncovered"
+  goto /act.html
+  click #late
+  fill #ro "now editable"
+  click #under
+  expect value #ro "now editable"
+  expect text #log "late;under;"

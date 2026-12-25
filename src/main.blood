@@ -13,22 +13,27 @@ priv struct Args {
     pace_ms: u64,
     seconds: u64,
     profile: str,
+    trace: str,
+    retries: u64,
+    repeat: u64,
+    fail_flaky: bool,
     headed: bool,
     headless: bool,
     no_daemon: bool,
 }
 
 priv fn parse_args(argv: Vec<str>) -> Args fails { Fail } {
-    let a = Args { rest: [], browser: "auto", base: "", out: "", shot: "", artifacts: "", script: "", profile: "", workers: 4, timeout_ms: 5000, pace_ms: 300, seconds: 0, headed: false, headless: false, no_daemon: false }
+    let a = Args { rest: [], browser: "auto", base: "", out: "", shot: "", artifacts: "", script: "", profile: "", trace: "", retries: 0, repeat: 1, fail_flaky: false, workers: 4, timeout_ms: 5000, pace_ms: 300, seconds: 0, headed: false, headless: false, no_daemon: false }
     let i: u64 = 0
     while i < argv.len() {
         let w = argv[i].clone()
         let next = if i + 1 < argv.len() { argv[i + 1].clone() } else { "" }
         match w {
             "--headed" => a.headed = true,
+            "--fail-flaky" => a.fail_flaky = true,
             "--headless" => a.headless = true,
             "--no-daemon" => a.no_daemon = true,
-            "--browser" | "--base" | "-o" | "--shot" | "--artifacts" | "--script" | "-j" | "--timeout" | "--pace" | "--seconds" | "--profile" => {
+            "--browser" | "--base" | "-o" | "--shot" | "--artifacts" | "--script" | "-j" | "--timeout" | "--pace" | "--seconds" | "--profile" | "--trace" | "--retries" | "--repeat" => {
                 if next.is_empty() { fail die("$w needs a value") }
                 match w {
                     "--browser" => a.browser = next.clone(),
@@ -38,6 +43,9 @@ priv fn parse_args(argv: Vec<str>) -> Args fails { Fail } {
                     "--artifacts" => a.artifacts = next.clone(),
                     "--script" => a.script = next.clone(),
                     "--profile" => a.profile = next.clone(),
+                    "--trace" => a.trace = next.clone(),
+                    "--retries" => a.retries = parse_u64_or(next, 0),
+                    "--repeat" => a.repeat = std.num.max(parse_u64_or(next, 1), 1),
                     "-j" => a.workers = parse_u64_or(next, 4),
                     "--timeout" => a.timeout_ms = parse_u64_or(next, 5000),
                     "--pace" => a.pace_ms = parse_u64_or(next, 300),
@@ -58,7 +66,7 @@ priv fn parse_args(argv: Vec<str>) -> Args fails { Fail } {
 priv fn usage() -> str {
     let red = "\x1b[38;5;160m"
     let off = "\x1b[0m"
-    "$red$PRODUCT$off $VERSION: $TAGLINE\n\n  ${red}$CLI browsers$off                 what is installed to drive\n  ${red}$CLI install$off [chromium|headless-shell]  fetch a browser (Chrome for Testing)\n  ${red}$CLI test$off FILE...             run test files\n      -j N  --base URL  --timeout MS  --artifacts DIR  --no-daemon\n      --shot DIR  --pace MS          record each test with $SHOT\n  ${red}$CLI serve$off                    keep -j browsers warm (unix socket, JSON-RPC)\n  ${red}$CLI stop$off                     stop the daemon and its browser\n  ${red}$CLI bench$off URL               time launch, contexts and actions\n  ${red}$CLI mcp$off                      MCP server on stdio, for agents (--base URL)\n      --browser real                 drive your own browser through the extension\n  ${red}$CLI bridge$off install|uninstall  set up that extension's host\n  ${red}$CLI bridge$off TOOL name=value    one call to it (tabs_list, tab_open url=...)\n  ${red}$CLI record$off URL -o FILE       turn your clicks into a test (--seconds N)\n\n  --browser chrome|edge|brave|chromium|safari|headless|/path   (default: first installed)\n  --headed                        show the window\n"
+    "$red$PRODUCT$off $VERSION: $TAGLINE\n\n  ${red}$CLI browsers$off                 what is installed to drive\n  ${red}$CLI install$off [chromium|headless-shell]  fetch a browser (Chrome for Testing)\n  ${red}$CLI test$off FILE...             run test files\n      -j N  --base URL  --timeout MS  --artifacts DIR  --no-daemon\n      --retries N  --repeat N  --fail-flaky   find flaky tests\n      --shot DIR  --pace MS          record each test with $SHOT\n  ${red}$CLI serve$off                    keep -j browsers warm (unix socket, JSON-RPC)\n  ${red}$CLI stop$off                     stop the daemon and its browser\n  ${red}$CLI bench$off URL               time launch, contexts and actions\n  ${red}$CLI mcp$off                      MCP server on stdio, for agents (--base URL, --trace FILE)\n      --browser real                 drive your own browser through the extension\n  ${red}$CLI bridge$off install|uninstall  set up that extension's host\n  ${red}$CLI bridge$off TOOL name=value    one call to it (tabs_list, tab_open url=...)\n  ${red}$CLI codegen$off TRACE -o FILE     a test from an agent's action trace\n  ${red}$CLI record$off URL -o FILE       turn your clicks into a test (--seconds N)\n\n  --browser chrome|edge|brave|chromium|safari|headless|/path   (default: first installed)\n  --headed                        show the window\n"
 }
 
 priv fn load_cases(files: Vec<str>) -> Vec<Case> needs { Env } fails { Fail } {
@@ -71,22 +79,32 @@ priv fn load_cases(files: Vec<str>) -> Vec<Case> needs { Env } fails { Fail } {
     cases
 }
 
-priv fn report(cases: Vec<Case>, results: Vec<Outcome>, wall: f64) -> u8 needs { std.sys.Stdio } {
+priv fn report(cases: Vec<Case>, verdicts: Vec<Verdict>, lost: Vec<str>, fail_flaky: bool, wall: f64) -> u8 needs { std.sys.Stdio } {
     let red = "\x1b[38;5;160m"
     let off = "\x1b[0m"
     let failed: u64 = 0
-    for r in results {
-        let name = if r.index < cases.len() { cases[r.index].name.clone() } else { "(worker)" }
-        if r.error.is_empty() {
-            say("ok   ${fmt_ms(r.ms)}  (context ${fmt_ms(r.setup_ms)})  $name")
+    let flaky: u64 = 0
+    for v in verdicts {
+        let name = cases[v.index].name
+        if v.failed == 0 && v.passed > 0 {
+            say("ok   ${fmt_ms(v.ms)}  (context ${fmt_ms(v.setup_ms)})  $name")
+        } else if v.passed > 0 {
+            flaky += 1
+            say("${red}FLAKY$off $name  (passed ${v.passed} of ${v.passed + v.failed})\n     ${v.error}")
         } else {
             failed += 1
-            say("${red}FAIL$off ${fmt_ms(r.ms)}  $name\n     ${r.error}")
+            let why = if v.failed == 0 { "never ran" } else { v.error.clone() }
+            say("${red}FAIL$off ${fmt_ms(v.ms)}  $name\n     $why")
         }
     }
-    let missing = if cases.len() > results.len() { cases.len() - results.len() } else { 0 }
-    say("${cases.len()} tests, ${failed + missing} failed, ${fmt_ms(wall)} wall")
-    if failed + missing > 0 { 1 } else { 0 }
+    for why in lost { say("${red}FAIL$off a worker stopped: $why") }
+    let notes = if flaky > 0 { ", $flaky flaky" } else { "" }
+    say("${cases.len()} tests, $failed failed$notes, ${fmt_ms(wall)} wall")
+    if failed > 0 || lost.len() > 0 || (fail_flaky && flaky > 0) { 1 } else { 0 }
+}
+
+priv fn stop_drivers(move drivers: Vec<std.sys.IoChild>) needs { std.sys.Process } {
+    Vec.drain_with(move drivers) { move d => std.sys.IoChild.abort(move d) }
 }
 
 priv fn cmd_test(a: Args) -> u8 needs { std.sys.Env, Env, std.sys.Unix, std.tasks.Tasks } fails { Fail } {
@@ -94,28 +112,49 @@ priv fn cmd_test(a: Args) -> u8 needs { std.sys.Env, Env, std.sys.Unix, std.task
     let cases = load_cases(a.rest.slice(1, a.rest.len()))?
     let cfg = RunConfig { base: a.base.clone(), workers: a.workers, timeout_ms: a.timeout_ms, artifacts: a.artifacts.clone(), shot: a.shot.clone(), pace_ms: a.pace_ms }
     let found = pick(a.browser)?
-    let results: Vec<Outcome> = []
-    match found.kind {
-        .Cdp => {
-            let urls: Vec<str> = []
-            if !a.no_daemon && !a.headed && a.browser == "auto" {
-                if daemon_call("browser.info", "{}")? is .Some(info) { urls = str_list(info, "urls") }
-            }
-            results = run_cdp(urls, state_dir()?, found.path, a.headed, cases, cfg)
-        },
-        .Safari => {
-            if !cfg.shot.is_empty() { fail die("$SHOT cannot record Safari: WebDriver has no screencast. Use --browser chrome, or drop --shot.") }
-            let port: u16 = 4475
-            let driver = safari_driver(port)?
-            results = run_safari(port, cases, cfg)
-            std.sys.IoChild.abort(move driver)
-        },
-        .Headless => {
-            if !cfg.shot.is_empty() { fail die("$SHOT needs pixels, and headless renders none. Use --browser chrome, or drop --shot.") }
-            results = run_headless(cases, cfg)
-        },
+    if found.kind != .Cdp && !cfg.shot.is_empty() {
+        fail die("$SHOT needs a Chromium browser: ${found.name} has no screencast. Use --browser chrome, or drop --shot.")
     }
-    report(cases, results, ms_since(start))
+    let urls: Vec<str> = []
+    if found.kind == .Cdp && !a.no_daemon && !a.headed && a.browser == "auto" {
+        if daemon_call("browser.info", "{}")? is .Some(info) { urls = str_list(info, "urls") }
+    }
+    let port: u16 = 4475
+    let driver: Vec<std.sys.IoChild> = Vec.new_linear()
+    errdefer stop_drivers(move driver)
+    if found.kind == .Safari { driver.push_linear(safari_driver(port)?) }
+    let verdicts: Vec<Verdict> = []
+    for i in 0..cases.len() {
+        verdicts.push(Verdict { index: i, passed: 0, failed: 0, ms: 0.0, setup_ms: 0.0, error: "" })
+    }
+    // Every run of the first pass, then only what has not yet passed, once per retry.
+    let origin: Vec<u64> = []
+    for _ in 0..a.repeat {
+        for i in 0..cases.len() { origin.push(i) }
+    }
+    let lost: Vec<str> = []
+    for _ in 0..=a.retries {
+        if origin.is_empty() { break }
+        let batch: Vec<Case> = []
+        for i in origin { batch.push(cases[i].clone()) }
+        let results: Vec<Outcome> = []
+        match found.kind {
+            .Cdp => results = run_cdp(urls.clone(), state_dir()?, found.path, a.headed, batch, cfg),
+            .Safari => results = run_safari(port, batch, cfg),
+            .Headless => results = run_headless(batch, cfg),
+        }
+        for r in results {
+            if r.index >= origin.len() { lost.push(r.error.clone()) }
+        }
+        tally(mut verdicts, origin, results)
+        let again: Vec<u64> = []
+        for v in verdicts {
+            if v.passed == 0 { again.push(v.index) }
+        }
+        origin = again
+    }
+    stop_drivers(move driver)
+    report(cases, verdicts, lost, a.fail_flaky, ms_since(start))
 }
 
 priv fn cmd_record(a: Args) needs { std.sys.Env, Env, std.sys.Signals, std.tasks.Tasks } fails { Fail } {
@@ -142,9 +181,14 @@ priv fn cmd_record(a: Args) needs { std.sys.Env, Env, std.sys.Signals, std.tasks
         }
         std.sys.Stdio.eprintln("$CLI: recording; Ctrl-C or close the window to finish")
         let start = std.sys.Clock.now()
+        let last = url_path(url)
         loop {
             s.page.tabs[0].pump(100)?
+            let had = log.len()
             s.page.tabs[0].take_steps(mut log)?
+            let at = url_path(jpath("{\"v\":${s.page.tabs[0].eval_stable("location.href", 2000)?}}", "v"))
+            if at != last && (log.len() > had || log.len() > 1) { log.push(Cmd { verb: "expect", args: ["url", at.clone()] }) }
+            last = at
             write_text(a.out, test_source("recorded", log))?
             if s.page.tabs[0].detached || !a.script.is_empty() { break }
             if std.sys.Signals.try_recv(signals)? is .Some(_) { break }
@@ -226,6 +270,14 @@ priv fn run(a: Args) -> u8 needs { std.sys.Env, Env, std.sys.Unix, std.sys.Signa
             }
             0
         },
+        "codegen" => {
+            if a.rest.len() < 2 || a.out.is_empty() { fail die("usage: $CLI codegen TRACE.jsonl -o FILE") }
+            let log = from_trace(read_file(a.rest[1])?)
+            if log.is_empty() { fail die("${a.rest[1]} has no successful actions") }
+            write_text(a.out, test_source("recorded", log))?
+            say("wrote ${a.out} (${log.len()} steps)")
+            0
+        },
         "mcp" => {
             if a.browser == "real" {
                 mcp_real()
@@ -234,13 +286,13 @@ priv fn run(a: Args) -> u8 needs { std.sys.Env, Env, std.sys.Unix, std.sys.Signa
             let found = pick(a.browser)?
             if found.kind == .Safari { fail die("mcp drives Chromium or headless, not Safari") }
             if found.kind == .Headless {
-                mcp("", a.base)?
+                mcp("", a.base, a.trace)?
             } else if !a.headed && a.browser == "auto" && daemon_call("browser.info", "{}")? is .Some(info) {
-                mcp(jpath(info, "url"), a.base)?
+                mcp(jpath(info, "url"), a.base, a.trace)?
             } else {
                 let browser = launch(found.path, a.headed)?
                 try {
-                    mcp(browser.url, a.base)?
+                    mcp(browser.url, a.base, a.trace)?
                 } catch {
                     Fail { msg } => std.sys.Stdio.eprintln("$CLI mcp: $msg"),
                 }

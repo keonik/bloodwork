@@ -44,3 +44,40 @@ pub fn Tab.take_steps(mut t: Tab, mut log: Vec<Cmd>) fails { Fail } {
     for i in 0..t.actions.len() { log.push(step_of(t.actions[i])?) }
     t.actions.clear()
 }
+
+/// The part of a URL a generated test asserts on: path and query, or `""` for none.
+pub fn url_path(url: str) -> str {
+    let after = url.find("://") catch { std.NotFound { .. } => url.len(), }
+    if after == url.len() { return "" }
+    let rest = url[after + 3..]
+    let slash = rest.find("/") ?? rest.len()
+    rest[slash..].clone()
+}
+
+/// A test from an action trace (one JSON object per line, as `mcp --trace` writes): the actions
+/// that worked, and an `expect url` wherever one of them moved the page.
+pub fn from_trace(trace: str) -> Vec<Cmd> {
+    let out: Vec<Cmd> = []
+    let at = ""
+    let lines = trace.split("\n")
+    for line in lines {
+        if jraw(line, "ok") != "true" { continue }
+        let verb = jpath(line, "verb")
+        if observes(verb) || verb.is_empty() { continue }
+        let args = str_list(line, "args")
+        let url = url_path(jpath(line, "url"))
+        out.push(Cmd { verb: verb.clone(), args })
+        if verb != "goto" && verb != "expect" && !url.is_empty() && url != "/" && url != at {
+            out.push(Cmd { verb: "expect", args: ["url", url.clone()] })
+        }
+        at = url
+    }
+    out
+}
+
+test "a trace becomes a test with url checks" {
+    let trace = "{\"verb\":\"goto\",\"args\":[\"/login\"],\"ok\":true,\"url\":\"http://h/login\"}\n{\"verb\":\"click\",\"args\":[\"#nope\"],\"ok\":false,\"url\":\"http://h/login\"}\n{\"verb\":\"snapshot\",\"args\":[],\"ok\":true,\"url\":\"http://h/login\"}\n{\"verb\":\"click\",\"args\":[\"text=Log in\"],\"ok\":true,\"url\":\"http://h/account\"}\n"
+    let cmds = from_trace(trace)
+    assert cmds.len() == 3
+    assert cmds[2].args[1] == "/account"
+}

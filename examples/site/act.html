@@ -1,0 +1,14 @@
+<!doctype html><meta charset="utf-8"><title>Actionability</title>
+<style>#slide{margin-left:0;transition:margin .3s linear}#slide.go{margin-left:200px}#cover{position:fixed;inset:0;background:#0006}[hidden]{display:none!important}</style>
+<button id="slide">Slides in</button> <button id="late" disabled>Enabled later</button> <input id="ro" readonly> <button id="under">Under a veil</button>
+<p id="log"></p><button class="twin">One</button><button class="twin">Two</button><div id="cover"></div>
+<script>
+const say = (t) => (document.getElementById('log').textContent += t + ';');
+const slide = document.getElementById('slide');
+slide.onclick = () => say('slide at ' + getComputedStyle(slide).marginLeft);
+document.getElementById('late').onclick = () => say('late');
+document.getElementById('under').onclick = () => say('under');
+setTimeout(() => slide.classList.add('go'), 20);
+setTimeout(() => (document.getElementById('cover').hidden = true), 150);
+setTimeout(() => { document.getElementById('late').disabled = false; document.getElementById('ro').readOnly = false; }, 200);
+</script>

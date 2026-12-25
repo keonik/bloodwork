@@ -195,3 +195,33 @@ priv fn headless_case(cases: Vec<Case>, i: u64, cfg: RunConfig) -> Outcome needs
         Fail { msg } => Outcome { index: i, ms: 0.0, setup_ms: 0.0, error: msg },
     }
 }
+
+/// How one test fared over all the times it ran.
+pub struct Verdict {
+    pub index: u64,
+    pub passed: u64,
+    pub failed: u64,
+    pub ms: f64,
+    pub setup_ms: f64,
+    pub error: str,
+}
+
+/// Folds runs into one verdict per test. `origin[i]` is the test that run `i` of `results` was.
+pub fn tally(mut verdicts: Vec<Verdict>, origin: Vec<u64>, results: Vec<Outcome>) {
+    for r in results {
+        if r.index >= origin.len() { continue }
+        let i = origin[r.index]
+        if r.error.is_empty() {
+            verdicts[i].passed += 1
+            verdicts[i].ms = r.ms
+            verdicts[i].setup_ms = r.setup_ms
+        } else {
+            verdicts[i].failed += 1
+            verdicts[i].error = r.error.clone()
+            if verdicts[i].passed == 0 {
+                verdicts[i].ms = r.ms
+                verdicts[i].setup_ms = r.setup_ms
+            }
+        }
+    }
+}
