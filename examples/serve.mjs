@@ -15,4 +15,4 @@ const server = http.createServer(async (req, res) => {
     res.writeHead(404).end('not found');
   }
 });
-server.listen(Number(process.argv[2] ?? 8765), '127.0.0.1');
+server.listen(Number(process.argv[2] ?? 8765), '127.0.0.1', () => console.log(server.address().port));
