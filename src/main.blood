@@ -228,7 +228,7 @@ priv fn run(a: Args) -> u8 needs { std.sys.Env, Env, std.sys.Unix, std.sys.Signa
         },
         "mcp" => {
             if a.browser == "real" {
-                mcp_real()?
+                mcp_real()
                 return 0
             }
             let found = pick(a.browser)?

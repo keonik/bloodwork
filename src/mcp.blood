@@ -147,16 +147,14 @@ pub fn mcp(url: str, base: str) needs { std.sys.Env, Env, std.sys.Unix } fails {
     let s = if url.is_empty() { Session.headless()? } else { Session.open(url)? }
     let sessions: Vec<Session> = Vec.new_linear()
     sessions.push_linear(move s)
-    errdefer close_sessions(move sessions)
-    serve_mcp(mut sessions, base)?
+    serve_mcp(mut sessions, base)
     close_sessions(move sessions)
 }
 
 /// MCP for the browser the person already uses; it holds no session of its own.
-pub fn mcp_real() needs { std.sys.Env, Env, std.sys.Unix } fails { Fail } {
+pub fn mcp_real() needs { std.sys.Env, Env, std.sys.Unix } {
     let none: Vec<Session> = Vec.new_linear()
-    errdefer close_sessions(move none)
-    serve_mcp(mut none, "")?
+    serve_mcp(mut none, "")
     close_sessions(move none)
 }
 
