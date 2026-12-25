@@ -19,7 +19,7 @@ pub struct RunConfig {
     pub pace_ms: u64,
 }
 
-priv fn run_case(mut page: Page, k: Case, index: u64, cfg: RunConfig) -> Outcome needs { Env } fails { Fail } {
+priv fn run_case(mut page: Page, k: Case, index: u64, total: u64, cfg: RunConfig) -> Outcome needs { Env } fails { Fail } {
     let start = std.sys.Clock.now()
     let setup_ms = 0.0
     let o = Opts { timeout_ms: cfg.timeout_ms }
@@ -28,6 +28,8 @@ priv fn run_case(mut page: Page, k: Case, index: u64, cfg: RunConfig) -> Outcome
         if page.kind == .Cdp {
             page.tabs[0].reset()
             page.tabs[0].open_page()?
+            // Only while there is another case to use it.
+            if index + 1 < total { page.tabs[0].prepare_spare()? }
             if !cfg.shot.is_empty() {
                 page.tabs[0].shot_start("${cfg.shot}/${slug(k.name)}.mp4", cfg.pace_ms)?
             }
@@ -88,7 +90,7 @@ priv fn work(url: str, cases: Vec<Case>, next: std.sync.Atomic<u64>, cfg: RunCon
         loop {
             let i = next.fetch_add(1, .Relaxed)
             if i >= cases.len() { break }
-            let out = run_case(mut page, cases[i], i, cfg)?
+            let out = run_case(mut page, cases[i], i, cases.len(), cfg)?
             done.push(out)
         }
         page.close()
@@ -124,7 +126,7 @@ pub fn run_safari(port: u16, cases: Vec<Case>, cfg: RunConfig) -> Vec<Outcome> n
         try {
             let page = Page { kind: .Safari, tabs: Vec.new_linear(), safari: SafariPage.open(port)? }
             errdefer Page.close(move page)
-            let out = run_case(mut page, cases[i], i, cfg)?
+            let out = run_case(mut page, cases[i], i, cases.len(), cfg)?
             page.safari.close()?
             page.close()
             all.push(out)

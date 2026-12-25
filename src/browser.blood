@@ -87,7 +87,7 @@ pub fn launch(bin: str, headed: bool) -> Browser needs { std.sys.Env, Env, std.t
         "--use-mock-keychain",
         "--mute-audio",
         "--window-size=1280,720",
-        "about:blank",
+        "--no-startup-window",
     ] {
         std.sys.arg(mut cmd, a)
     }

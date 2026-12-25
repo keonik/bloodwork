@@ -1,35 +1,5 @@
 namespace bloodwork
 
-/// A fresh isolated browser context with one page, on `t`'s connection.
-pub fn Tab.open_page(mut t: Tab) needs { Env } fails { Fail } {
-    let made = t.call("Target.createBrowserContext", "{\"disposeOnDetach\":true}")?
-    t.context = jpath(made, "browserContextId")
-    let target = t.call("Target.createTarget", "{\"url\":\"about:blank\",\"browserContextId\":${q(t.context)}}")?
-    t.target = jpath(target, "targetId")
-    t.attach()?
-}
-
-pub fn Tab.attach(mut t: Tab) needs { Env } fails { Fail } {
-    let attached = t.call("Target.attachToTarget", "{\"targetId\":${q(t.target)},\"flatten\":true}")?
-    t.session = jpath(attached, "sessionId")
-    let a = t.send("Page.enable", "{}")?
-    let b = t.send("Runtime.enable", "{}")?
-    let c = t.send("Network.enable", "{}")?
-    let d = t.send("Emulation.setDeviceMetricsOverride", "{\"width\":1280,\"height\":720,\"deviceScaleFactor\":1,\"mobile\":false}")?
-    let _ = t.reply(a, 30000)?
-    let _ = t.reply(b, 30000)?
-    let _ = t.reply(c, 30000)?
-    let _ = t.reply(d, 30000)?
-}
-
-pub fn Tab.close_page(mut t: Tab) needs { Env } fails { Fail } {
-    if t.context.is_empty() { return }
-    t.session = ""
-    let id = t.send("Target.disposeBrowserContext", "{\"browserContextId\":${q(t.context)}}")?
-    t.reply(id, 30000)?
-    t.context = ""
-}
-
 /// Ready for the next test: per-page state is dropped with the context.
 pub fn Tab.reset(mut t: Tab) {
     t.loaded = false

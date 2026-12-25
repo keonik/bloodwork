@@ -1,0 +1,78 @@
+namespace bloodwork
+
+/// The next isolated context, built while the current test runs. Creating one costs tens of
+/// milliseconds, nearly all of it Chrome starting a renderer, so the driver asks early and
+/// collects the answers as it reads other messages.
+pub struct Spare {
+    /// 0 none, 1 context asked for, 2 target asked for, 3 attach asked for, 4 domains being
+    /// enabled, 5 ready.
+    pub stage: u8 = 0,
+    pub id: u64 = 0,
+    /// Replies still due while enabling.
+    pub due: u64 = 0,
+    pub context: str = "",
+    pub target: str = "",
+    pub session: str = "",
+}
+
+pub fn Tab.prepare_spare(mut t: Tab) needs { Env } fails { Fail } {
+    if t.spare.stage != 0 { return }
+    t.spare.id = t.send_to("", "Target.createBrowserContext", "{\"disposeOnDetach\":true}")?
+    t.spare.stage = 1
+}
+
+/// Moves the spare on if `msg` is a reply it is waiting for, and says whether it was.
+pub fn Tab.advance_spare(mut t: Tab, msg: str) -> bool needs { Env } fails { Fail } {
+    if t.spare.stage == 0 || t.spare.stage == 5 { return false }
+    let got = jnum(msg, "id").to_u64()
+    let count: u64 = if t.spare.stage == 4 { 4 } else { 1 }
+    if got < t.spare.id || got >= t.spare.id + count { return false }
+    if msg.contains("\"error\":{") {
+        let why = jpath(msg, "error.message")
+        if !why.is_empty() { fail die("preparing a context: $why") }
+    }
+    if t.spare.stage == 1 {
+        t.spare.context = jpath(msg, "result.browserContextId")
+        t.spare.id = t.send_to("", "Target.createTarget", "{\"url\":\"about:blank\",\"browserContextId\":${q(t.spare.context)}}")?
+        t.spare.stage = 2
+    } else if t.spare.stage == 2 {
+        t.spare.target = jpath(msg, "result.targetId")
+        t.spare.id = t.send_to("", "Target.attachToTarget", "{\"targetId\":${q(t.spare.target)},\"flatten\":true}")?
+        t.spare.stage = 3
+    } else if t.spare.stage == 3 {
+        t.spare.session = jpath(msg, "result.sessionId")
+        let session = t.spare.session.clone()
+        t.spare.id = t.send_to(session, "Page.enable", "{}")?
+        let _ = t.send_to(session, "Runtime.enable", "{}")?
+        let _ = t.send_to(session, "Network.enable", "{}")?
+        let _ = t.send_to(session, "Emulation.setDeviceMetricsOverride", "{\"width\":1280,\"height\":720,\"deviceScaleFactor\":1,\"mobile\":false}")?
+        t.spare.due = 4
+        t.spare.stage = 4
+    } else {
+        t.spare.due -= 1
+        if t.spare.due == 0 { t.spare.stage = 5 }
+    }
+    true
+}
+
+/// A fresh isolated browser context with one page: the spare if one was prepared, else built now.
+pub fn Tab.open_page(mut t: Tab) needs { Env } fails { Fail } {
+    t.prepare_spare()?
+    let deadline = std.sys.Clock.now() + 30000000000
+    while t.spare.stage != 5 {
+        let .Some(msg) = t.read(deadline)? else { fail die("timed out creating a browser context") }
+        if !msg.is_empty() && !msg.starts_with("{\"id\":") { t.event(msg)? }
+    }
+    t.context = t.spare.context.clone()
+    t.target = t.spare.target.clone()
+    t.session = t.spare.session.clone()
+    t.spare = Spare {}
+}
+
+/// Drops the current context without waiting for Chrome to finish tearing it down.
+pub fn Tab.close_page(mut t: Tab) needs { Env } fails { Fail } {
+    if t.context.is_empty() { return }
+    t.session = ""
+    let _ = t.send_to("", "Target.disposeBrowserContext", "{\"browserContextId\":${q(t.context)}}")?
+    t.context = ""
+}
