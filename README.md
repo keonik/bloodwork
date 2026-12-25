@@ -15,7 +15,7 @@ Speed comes first, and every speed claim here has a measured number beside it.
 ```sh
 blood build bloodwork.main -o build/bwork
 node examples/serve.mjs &                        # demo site on 127.0.0.1:8765
-build/bwork serve &                              # optional: a warm browser
+build/bwork serve &                              # optional: warm browsers
 build/bwork test --base http://127.0.0.1:8765 -j 4 examples/smoke.bwork
 build/bwork test --base http://127.0.0.1:8765 --shot build/video examples/smoke.bwork
 build/bwork record http://127.0.0.1:8765 -o mine.bwork
@@ -46,14 +46,59 @@ Selectors are CSS, `text=Visible text`, or `ref=N` from a snapshot. Actions: `go
 ```
 
 - **One shape for an action.** A test line, an RPC call, an MCP tool call and a recorded step are all a `Cmd`, so codegen is just printing the log.
-- **One websocket per worker.** Each parallel worker has its own DevTools connection and a fresh browser context per test, with no shared demultiplexer.
+- **One browser and websocket per worker.** A fresh browser context per test, no shared demultiplexer, and the next context is built while the current test runs.
 - **Waiting happens in the page.** A `MutationObserver` resolves the moment the element or text appears, so there is no polling round trip.
-- **The daemon** (`serve`) keeps a browser warm on a unix socket (mode 0600). `bwork test` asks it for the browser's address and drives the browser directly; other clients send `act {verb, args, base}`, `session.test {name}`, `session.close` or `shutdown` as newline-delimited JSON-RPC 2.0, and each connection gets its own isolated context.
+- **The daemon** (`serve`) keeps browsers warm on a unix socket (mode 0600). `bwork test` asks it for the browsers' addresses and drives them directly; other clients send `act {verb, args, base}`, `session.test {name}`, `session.close` or `shutdown` as newline-delimited JSON-RPC 2.0, and each connection gets its own isolated context.
 - **The seam for Marrow.** Blood traits are pure, so `Page` is a struct tagged by engine and not a trait object. The headless engine adds its state and one `perform(Cmd)`. From Marrow it needs: parse bytes to a document, `querySelector`, text and attribute reads, form-control state, and a role/name walk for `snapshot`. It will not run page scripts.
 
 ## Benchmarks
 
-BENCH_TABLE
+Measured on 25 December 2026: Apple M4 Max (16 cores), macOS 27.3.1, Google Chrome 159, Playwright and Puppeteer current from npm, the same Chrome binary and the same local pages for all three. The machine was also running other work, so each section started only with the 5-minute load average under 6. Medians. `bench/run.sh` reproduces it all, installing the rivals under `/tmp` and removing them.
+
+**Whole runs** (what you wait for)
+
+| | bwork, cold | bwork, warm daemon | Playwright library | `@playwright/test` | Puppeteer |
+|---|---|---|---|---|---|
+| one test, new process | **341 ms** | | 643 ms | | 588 ms |
+| 50 tests, 1 worker | 3.47 s | **3.34 s** | 6.32 s | 7.13 s | 8.37 s |
+| 50 tests, 4 workers | 2.33 s | **1.41 s** | 4.63 s | 3.59 s | 4.32 s |
+
+**Single operations** (inside one process, 50 rounds; launch 5 rounds)
+
+| | bwork | Playwright | Puppeteer |
+|---|---|---|---|
+| cold launch to first page | 281 ms | 272 ms | 298 ms |
+| close a context, open a new one, on demand | 60 ms | 59 ms | 55 ms |
+| the same, prepared ahead by bwork | **under 0.05 ms** | | |
+| navigate and assert on a heading | **4.8 ms** | 11.5 ms | 5.8 ms |
+| click | **0.4 ms** | 33.4 ms | 50.2 ms |
+
+**On Playwright's own headless shell** (what Playwright launches unless told otherwise; `bwork --browser PATH` drives it too)
+
+| | bwork | Playwright |
+|---|---|---|
+| 50 tests, 4 workers, cold | **517 ms** | 1355 ms |
+| cold launch to first page | 84 ms | 82 ms |
+| context on demand | 23 ms | 24 ms |
+| navigate and assert | **2.5 ms** | 8.9 ms |
+| click | **0.3 ms** | 33.2 ms |
+
+Read these with care:
+
+- Launch and context creation are Chrome's cost, and all three tools pay the same. The driver's own CPU time for the 50-test suite is about 0.05 s.
+- The suite wins come from preparing the next context while a test runs, one browser per parallel worker, and less protocol chatter.
+- The click gap is not like for like. Playwright and Puppeteer wait for the element to hold still across animation frames; bwork checks that it is visible, enabled and not covered, then clicks. A moving target can be missed.
+- One Chrome process creates contexts one at a time, so 4 workers sharing one browser were no faster than 1. That is why each worker gets its own, and the daemon keeps `-j` of them (default 4).
+- The first launch of the freshly downloaded headless shell took about 1.2 s.
+
+**Bloodshot's cost** (`--shot`, `--pace 0`, 50 tests)
+
+| | recording off | recording on |
+|---|---|---|
+| 1 worker | 3.55 s | 15.4 s |
+| 4 workers | 2.31 s | about 5.7 s (4 runs) |
+
+That is roughly 240 ms more per test: an ffmpeg process to start, frames to encode, and a second pass to write chapters. Recording is off by default, and with `--pace` above 0 the video is deliberately slower still.
 
 ## What works per browser
 
@@ -83,7 +128,15 @@ Off unless you ask (`--shot DIR`). Screencast frames are piped to ffmpeg (`h264_
 
 ## Rough edges
 
-ROUGH
+- Selectors are CSS, `text=` and `ref=` only. No frames, no shadow DOM piercing, and `text=` picks the best match instead of refusing an ambiguous one.
+- No popups or new tabs, no dialog handling (an `alert` will stall the test), no file upload, no request mocking, no saved login state.
+- `wait networkidle` counts a `fetch` whose body the page never reads as still in flight, because Chrome does.
+- One benchmark run with recording and 4 workers failed during a load spike from other work. Four reruns passed; the cause is not confirmed.
+- Video step times come from when frames arrive, so very quick first steps collapse to 0:00 in the captions.
+- `record` captures clicks, fills, selects and Enter. It misses typed URLs, other keys, uploads, and writes no `expect` lines.
+- A `ref=` from a snapshot is stale after a navigation.
+- The browser is killed, not closed, because a graceful close took 2.2 s. If `bwork` itself is killed with `SIGKILL`, its browsers keep running, and profiles stay under `/tmp/bwork-$USER`.
+- The daemon trusts anyone who can open its socket (mode 0600) and serves 16 connections at once. Agent sessions use its first browser.
 
 ## v1
 
