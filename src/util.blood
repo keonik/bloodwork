@@ -1,0 +1,156 @@
+namespace bloodhound
+
+/// Everything a driver action needs from the machine. Spelled out rather than `std.sys.Host`
+/// so that only shareable services cross into parallel test workers.
+pub bundle Env = { std.sys.SystemFs, std.sys.Clock.Live, std.sys.SystemProcess, std.sys.Net.Live, std.sys.Dns.Live, std.sys.Poll.Live, std.sys.SystemStdio, std.sys.Random.Live, std.sys.TlsRoots.Live, http.DnsLookup }
+
+/// The one failure type of the driver: a message a person can act on.
+@derive(std.Show)
+pub struct Fail {
+    pub msg: str
+}
+
+pub fn die(msg: str) -> Fail { Fail { msg: msg.clone() } }
+
+pub fn now_ns() -> u64 needs { std.sys.Clock } { std.sys.Clock.now() }
+
+/// `s` as a JSON string literal, quotes included.
+pub fn q(s: str) -> str {
+    let w = std.json.Writer.new()
+    w.str(s)
+    w.finish()
+}
+
+pub fn ms_since(start: u64) -> f64 needs { std.sys.Clock } {
+    (std.sys.Clock.now() - start).to_f64() / 1000000.0
+}
+
+pub fn fmt_ms(ms: f64) -> str {
+    let tenths = (ms * 10.0).to_u64()
+    "${tenths / 10}.${tenths % 10}ms"
+}
+
+/// String field of a JSON object, or `""` when absent or not a string.
+pub fn jstr(json: str, key: str) -> str {
+    let b: [u8] = json
+    try {
+        std.json.Cursor.new(b).field(key)?.as_str()?
+    } catch {
+        std.json.Bad { .. } => "",
+    }
+}
+
+/// Raw JSON text at a dotted `path` of object keys, or `""`.
+pub fn jraw(json: str, path: str) -> str {
+    let b: [u8] = json
+    let keys = path.split(".")
+    try {
+        jdig(std.json.Cursor.new(b), keys, 0)?
+    } catch {
+        std.json.Bad { .. } => "",
+        std.Malformed { .. } => "",
+    }
+}
+
+priv fn jdig(cur: std.json.Cursor, keys: Vec<str>, i: u64) -> str fails { std.json.Bad, std.Malformed } {
+    if i == keys.len() { return std.text.from_utf8_slice(cur.raw()?)? }
+    jdig(cur.field(keys[i])?, keys, i + 1)?
+}
+
+/// String at a dotted `path`, unescaped, or `""`.
+pub fn jpath(json: str, path: str) -> str {
+    let raw = jraw(json, path)
+    if raw.starts_with("\"") {
+        let b: [u8] = raw
+        try {
+            std.json.Cursor.new(b).as_str()?
+        } catch {
+            std.json.Bad { .. } => "",
+        }
+    } else {
+        raw
+    }
+}
+
+pub fn jnum(json: str, path: str) -> f64 {
+    let raw = jraw(json, path)
+    try {
+        std.num.parse_f64(raw)?
+    } catch {
+        std.Malformed { .. } => 0.0,
+    }
+}
+
+pub fn parse_u64_or(s: str, fallback: u64) -> u64 {
+    try {
+        std.num.parse_u64(s)?
+    } catch {
+        std.Malformed { .. } => fallback,
+        std.Overflow { .. } => fallback,
+    }
+}
+
+pub fn read_file(path: str) -> str needs { std.sys.Fs } fails { Fail } {
+    try {
+        std.sys.Fs.read_text(path)?
+    } catch {
+        std.sys.IoError { kind, .. } => fail die("cannot read $path: ${kind.message()}"),
+        std.Malformed { .. } => fail die("$path is not UTF-8"),
+    }
+}
+
+pub fn write_file(path: str, move data: Vec<u8>) needs { std.sys.Fs } fails { Fail } {
+    try {
+        std.sys.Fs.write(path, data)?
+    } catch {
+        std.sys.IoError { kind, .. } => fail die("cannot write $path: ${kind.message()}"),
+    }
+}
+
+pub fn write_text(path: str, text: str) needs { std.sys.Fs } fails { Fail } {
+    try {
+        std.sys.write_text(path, text)?
+    } catch {
+        std.sys.IoError { kind, .. } => fail die("cannot write $path: ${kind.message()}"),
+    }
+}
+
+pub fn mkdirs(path: str) needs { std.sys.Fs } fails { Fail } {
+    try {
+        std.sys.Fs.make_dir_all(path)?
+    } catch {
+        std.sys.IoError { kind, .. } => fail die("cannot create $path: ${kind.message()}"),
+    }
+}
+
+pub fn exists(path: str) -> bool needs { std.sys.Fs } {
+    try {
+        std.sys.Fs.exists(path)?
+    } catch {
+        std.sys.IoError { .. } => false,
+    }
+}
+
+pub fn b64(data: str) -> Vec<u8> fails { Fail } {
+    try {
+        std.enc.base64_decode_vec(data, std.enc.Base64.Standard)?
+    } catch {
+        std.Malformed { .. } => fail die("bad base64 from the browser"),
+    }
+}
+
+pub fn say(line: str) needs { std.sys.Stdio } {
+    try {
+        std.sys.Stdio.write_out("$line\n")?
+    } catch {
+        std.sys.IoError { .. } => std.sys.Stdio.eprintln("$CLI: stdout closed"),
+    }
+}
+
+pub fn nap(ms: u64) needs { std.tasks.Tasks } {
+    try {
+        std.tasks.sleep(std.time.millis(ms.to_i64()))?
+    } catch {
+        std.tasks.Cancelled { .. } => return,
+    }
+}

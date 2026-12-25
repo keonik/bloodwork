@@ -1,0 +1,202 @@
+namespace bloodhound
+
+pub const CDP_MAX_MESSAGE: u64 = 268435456
+
+/// One websocket to the browser endpoint, carrying one page session.
+pub linear struct Tab {
+    pub ws: http.WsConn,
+    pub next_id: u64,
+    /// CDP session id of the page, `""` before attach.
+    pub session: str,
+    pub context: str,
+    pub target: str,
+    pub loaded: bool,
+    pub inflight: Set<str>,
+    pub quiet_since: u64,
+    pub console: Vec<str>,
+    pub net: Vec<str>,
+    pub downloads: Vec<str>,
+    pub download_name: str,
+    pub rec: Vec<Rec>,
+    /// Bindings reported by the recorder script injected for `bhound record`.
+    pub actions: Vec<str>,
+    /// The page went away (its window was closed).
+    pub detached: bool,
+}
+
+pub fn dial(url: str) -> Tab needs { Env } fails { Fail } {
+    let cfg = http.WsDialConfig {
+        allow_insecure: true,
+        allow_private_ips: true,
+        connect_timeout_ms: 10000,
+        client: http.WsClientConfig { max_frame_bytes: CDP_MAX_MESSAGE, max_message_bytes: CDP_MAX_MESSAGE },
+    }
+    let ws = try {
+        http.WsConn.connect(url, [], .None, cfg)?
+    } catch {
+        e => fail die("cannot connect to $url: $e"),
+    }
+    Tab {
+        ws,
+        next_id: 0,
+        session: "",
+        context: "",
+        target: "",
+        loaded: false,
+        inflight: Set.new(),
+        quiet_since: std.sys.Clock.now(),
+        console: [],
+        net: [],
+        downloads: [],
+        download_name: "",
+        rec: Vec.new_linear(),
+        actions: [],
+        detached: false,
+    }
+}
+
+pub fn Tab.hangup(move t: Tab) needs { Env } {
+    let Tab { ws, rec, .. } = move t
+    http.WsConn.abort(move ws)
+    Vec.drain_with(move rec) { move r => r.kill() }
+}
+
+/// Sends one command without waiting and returns its id, so callers can pipeline.
+pub fn Tab.send(mut t: Tab, method: str, params: str) -> u64 needs { Env } fails { Fail } {
+    t.next_id += 1
+    let id = t.next_id
+    let msg = "{\"id\":$id,\"method\":\"$method\",\"params\":$params"
+    if !t.session.is_empty() && !method.starts_with("Target.") && !method.starts_with("Browser.") {
+        msg.push(",\"sessionId\":\"")
+        msg.push(t.session)
+        msg.push("\"")
+    }
+    msg.push("}")
+    try {
+        t.ws.send_text(msg, std.sys.Clock.now() + 30000000000)?
+    } catch {
+        e => fail die("browser connection lost: $e"),
+    }
+    id
+}
+
+/// Reads at most one message before `deadline`; `.None` on timeout.
+pub fn Tab.read(mut t: Tab, deadline: u64) -> Option<str> needs { Env } fails { Fail } {
+    let ev = try {
+        t.ws.next_event(deadline)?
+    } catch {
+        e => {
+            if std.sys.Clock.now() >= deadline { return .None }
+            fail die("browser connection lost: $e")
+        }
+    }
+    match move ev {
+        .Some(event) => match move event {
+            .Message(m) => match move m {
+                .Text(s) => .Some(s),
+                .Binary(_) => .Some(""),
+            },
+            .Closed(_) => fail die("browser closed the connection"),
+            _ => .Some(""),
+        },
+        .None => fail die("browser closed the connection"),
+    }
+}
+
+/// Waits for the reply to `id`, handling every event that arrives first.
+pub fn Tab.reply(mut t: Tab, id: u64, timeout_ms: u64) -> str needs { Env } fails { Fail } {
+    let deadline = std.sys.Clock.now() + timeout_ms * 1000000
+    loop {
+        let .Some(msg) = t.read(deadline)? else { fail die("timed out waiting for the browser") }
+        if msg.starts_with("{\"id\":") {
+            let got = jnum(msg, "id").to_u64()
+            if got == id {
+                if msg.contains("\"error\":{") {
+                    let why = jpath(msg, "error.message")
+                    if !why.is_empty() { fail die(why) }
+                }
+                return jraw(msg, "result")
+            }
+        } else if !msg.is_empty() {
+            t.event(msg)?
+        }
+    }
+}
+
+pub fn Tab.call(mut t: Tab, method: str, params: str) -> str needs { Env } fails { Fail } {
+    let id = t.send(method, params)?
+    t.reply(id, 30000)?
+}
+
+/// Handles events for `ms` milliseconds.
+pub fn Tab.pump(mut t: Tab, ms: u64) needs { Env } fails { Fail } {
+    let deadline = std.sys.Clock.now() + ms * 1000000
+    while std.sys.Clock.now() < deadline {
+        let .Some(msg) = t.read(deadline)? else { break }
+        if !msg.is_empty() && !msg.starts_with("{\"id\":") {
+            t.event(msg)?
+        }
+    }
+}
+
+pub fn Tab.event(mut t: Tab, msg: str) needs { Env } fails { Fail } {
+    let method = jstr(msg, "method")
+    if method == "Target.detachedFromTarget" || method == "Inspector.detached" {
+        t.detached = true
+    } else if method == "Page.loadEventFired" {
+        t.loaded = true
+    } else if method == "Network.requestWillBeSent" {
+        let _ = t.inflight.insert(jpath(msg, "params.requestId"))
+        t.quiet_since = std.sys.Clock.now()
+        if t.net.len() < 1000 {
+            t.net.push("${jpath(msg, "params.request.method")} ${jpath(msg, "params.request.url")}")
+        }
+    } else if method == "Network.loadingFinished" || method == "Network.loadingFailed" {
+        let _ = t.inflight.remove(jpath(msg, "params.requestId"))
+        t.quiet_since = std.sys.Clock.now()
+    } else if method == "Network.responseReceived" {
+        if t.net.len() < 1000 {
+            t.net.push("  <- ${jraw(msg, "params.response.status")} ${jpath(msg, "params.response.url")}")
+        }
+    } else if method == "Runtime.consoleAPICalled" {
+        if t.console.len() < 1000 {
+            t.console.push("${jpath(msg, "params.type")}: ${console_text(msg)?}")
+        }
+    } else if method == "Runtime.exceptionThrown" {
+        t.console.push("exception: ${jpath(msg, "params.exceptionDetails.exception.description")}")
+    } else if method == "Runtime.bindingCalled" {
+        t.actions.push(jpath(msg, "params.payload"))
+    } else if method == "Browser.downloadWillBegin" {
+        t.download_name = jpath(msg, "params.suggestedFilename")
+    } else if method == "Browser.downloadProgress" {
+        let state = jpath(msg, "params.state")
+        if state == "completed" {
+            t.downloads.push(jpath(msg, "params.guid"))
+        } else if state == "canceled" {
+            fail die("download was canceled")
+        }
+    } else if method == "Page.screencastFrame" {
+        t.frame(msg)?
+    }
+}
+
+priv fn console_text(msg: str) -> str fails { Fail } {
+    let out = ""
+    let b: [u8] = msg
+    try {
+        let args = std.json.Cursor.new(b).field("params")?.field("args")?
+        loop {
+            let .Some(a) = args.next_elem()? else { break }
+            if !out.is_empty() { out.push(" ") }
+            let v = if a.opt_str("value")? is .Some(x) { Option<str>.Some(x) } else { a.opt_str("description")? }
+            match v {
+                .Some(s) => out.push(s),
+                .None => out.push(std.text.from_utf8_slice(a.raw()?)?),
+            }
+        }
+    } catch {
+        std.json.Bad { .. } => fail die("bad console event"),
+        std.Malformed { .. } => fail die("bad console event"),
+    }
+    out
+}

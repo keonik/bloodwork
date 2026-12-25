@@ -1,0 +1,9 @@
+namespace bloodhound
+
+/// The Blood headless engine's slot. It needs, from `blood-html`: parse bytes into a document,
+/// `querySelector`, text and attribute reads, form-control state, and a walk that yields
+/// role/name pairs for `snapshot`. Scripts need a JS engine Blood does not have, so this
+/// backend will start with server-rendered pages.
+pub fn headless_perform(c: Cmd) -> str fails { Fail } {
+    fail die("headless backend: `${c.verb}` is not built yet (waiting on the blood-html engine)")
+}

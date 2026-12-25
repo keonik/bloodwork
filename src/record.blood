@@ -1,0 +1,185 @@
+namespace bloodhound
+
+priv const FPS: u64 = 30
+
+/// Bloodshot: screencast frames piped to ffmpeg at a constant frame rate as they arrive, and
+/// the step times kept for chapters and captions.
+pub linear struct Rec {
+    pub ffmpeg: std.sys.IoChild,
+    pub out: str,
+    pub started: u64,
+    /// Frames written to ffmpeg so far.
+    pub written: u64,
+    pub last: Vec<u8>,
+    pub received: u64,
+    pub marks: Vec<Mark>,
+    pub pace_ms: u64,
+}
+
+pub struct Mark {
+    pub at_ms: u64,
+    pub label: str,
+}
+
+pub const FFMPEG: str = "/opt/homebrew/bin/ffmpeg"
+
+/// The injected pointer: a red ring that glides to each target and ripples on arrival.
+const CURSOR_JS: str = r##"(()=>{if(window.__shot)return;const boot=()=>{if(!document.documentElement)return;
+const c=document.createElement('div');c.setAttribute('aria-hidden','true');
+c.style.cssText='position:fixed;left:0;top:0;width:22px;height:22px;margin:-11px 0 0 -11px;border-radius:50%;background:rgba(200,16,46,.35);border:2px solid #c8102e;pointer-events:none;z-index:2147483647;transition:transform .22s ease-out;transform:translate(-40px,-40px)';
+document.documentElement.appendChild(c);
+window.__shot=(x,y)=>{if(!c.isConnected)document.documentElement.appendChild(c);c.style.transform=`translate(${x}px,${y}px)`;
+setTimeout(()=>{const r=c.cloneNode();r.style.transition='width .35s,height .35s,margin .35s,opacity .35s';r.style.transform=`translate(${x}px,${y}px)`;document.documentElement.appendChild(r);
+requestAnimationFrame(()=>requestAnimationFrame(()=>{r.style.width=r.style.height='56px';r.style.margin='-28px 0 0 -28px';r.style.opacity='0'}));setTimeout(()=>r.remove(),450)},220)}};
+if(document.documentElement&&document.body)boot();else addEventListener('DOMContentLoaded',boot)})()"##
+
+pub fn Tab.enable_cursor(mut t: Tab) needs { Env } fails { Fail } {
+    let _ = t.call("Page.addScriptToEvaluateOnNewDocument", "{\"source\":${q(CURSOR_JS)}}")?
+    let _ = t.eval(CURSOR_JS, 5000)?
+}
+
+/// Starts recording this page to `out` (MP4). `pace_ms` holds after each pointer move so a
+/// viewer can follow; `0` records at full speed.
+pub fn Tab.shot_start(mut t: Tab, out: str, pace_ms: u64) needs { Env } fails { Fail } {
+    if t.rec.len() > 0 { fail die("already recording") }
+    mkdirs(std.path.parent(out) ?? ".")?
+    let cmd = std.sys.command(FFMPEG)
+    for a in ["-hide_banner", "-loglevel", "error", "-y", "-f", "image2pipe", "-c:v", "mjpeg", "-framerate", "$FPS", "-i", "-", "-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2,format=yuv420p", "-c:v", "h264_videotoolbox", "-b:v", "4M", "-allow_sw", "1", "-movflags", "+faststart", "$out.raw.mp4"] {
+        std.sys.arg(mut cmd, a)
+    }
+    t.enable_cursor()?
+    let ffmpeg = try {
+        std.sys.spawn_io(cmd, std.sys.SpawnOptions {
+            stdin: std.sys.StdinMode.Pipe,
+            stdout: std.sys.Stream.Null,
+            stderr: std.sys.Stream.File { path: "$out.ffmpeg.log" },
+            own_group: false,
+            reset_sigpipe: true,
+        })?
+    } catch {
+        std.sys.IoError { kind, .. } => fail die("cannot start ffmpeg: ${kind.message()}"),
+    }
+    t.rec.push_linear(Rec { ffmpeg, out: out.clone(), started: 0, written: 0, last: [], received: 0, marks: [], pace_ms })
+    let _ = t.call("Page.startScreencast", "{\"format\":\"jpeg\",\"quality\":80,\"everyNthFrame\":1}")?
+}
+
+pub fn Tab.mark(mut t: Tab, label: str) needs { std.sys.Clock } {
+    if t.rec.len() == 0 { return }
+    let started = t.rec[0].started
+    let at = if started == 0 { 0 } else { (std.sys.Clock.now() - started) / 1000000 }
+    t.rec[0].marks.push(Mark { at_ms: at, label: label.clone() })
+}
+
+pub fn Tab.show_cursor(mut t: Tab, x: f64, y: f64) needs { Env } fails { Fail } {
+    if t.rec.len() == 0 { return }
+    let _ = t.eval("window.__shot&&window.__shot($x,$y)", 5000)?
+    let pace = t.rec[0].pace_ms
+    if pace > 0 { t.pump(pace)? }
+}
+
+/// Writes the previous frame until the video is as long as the recording so far.
+priv fn Rec.fill(mut r: Rec, now: u64) fails { Fail } {
+    if r.last.is_empty() { return }
+    let due = (now - r.started) / 1000000 * FPS / 1000
+    while r.written < due {
+        try {
+            r.ffmpeg.write_all(r.last)?
+        } catch {
+            std.sys.IoError { kind, .. } => fail die("ffmpeg stopped taking frames: ${kind.message()}"),
+        }
+        r.written += 1
+    }
+}
+
+pub fn Tab.frame(mut t: Tab, msg: str) needs { Env } fails { Fail } {
+    let ack = jraw(msg, "params.sessionId")
+    let _ = t.send("Page.screencastFrameAck", "{\"sessionId\":$ack}")?
+    if t.rec.len() == 0 { return }
+    let now = std.sys.Clock.now()
+    let frame = b64(jpath(msg, "params.data"))?
+    if t.rec[0].started == 0 {
+        t.rec[0].started = now
+    } else {
+        t.rec[0].fill(now)?
+    }
+    t.rec[0].last = frame
+    t.rec[0].received += 1
+}
+
+/// Stops the screencast, finishes the MP4, and writes chapters into it plus a `.vtt` beside it.
+/// A no-op when not recording.
+pub fn Tab.shot_stop(mut t: Tab) needs { Env } fails { Fail } {
+    if t.rec.len() == 0 { return }
+    let pace = t.rec[0].pace_ms
+    t.pump(if pace > 0 { 800 } else { 50 })?
+    let _ = t.call("Page.stopScreencast", "{}")?
+    // Hold the last frame up to now, plus one.
+    if t.rec[0].started != 0 {
+        let until = std.sys.Clock.now() + 1000000000 / FPS
+        t.rec[0].fill(until)?
+    }
+    let r = try {
+        t.rec.pop_linear()?
+    } catch {
+        std.NotFound { .. } => return,
+    }
+    r.finish()?
+}
+
+priv fn Rec.finish(move r: Rec) needs { Env } fails { Fail } {
+    let now = std.sys.Clock.now()
+    let total = if r.started == 0 { 0 } else { (now - r.started) / 1000000 }
+    let Rec { ffmpeg, out, marks, received, .. } = move r
+    let status = try {
+        std.sys.IoChild.close_exit(move ffmpeg)?
+    } catch {
+        std.sys.IoError { kind, .. } => fail die("ffmpeg: ${kind.message()}"),
+    }
+    if status != (std.sys.Exit.Code { code: 0 }) || received == 0 {
+        fail die("ffmpeg failed ($status, $received frames); see $out.ffmpeg.log")
+    }
+    write_captions(out, marks, total)?
+}
+
+priv fn stamp(ms: u64) -> str {
+    let h = ms / 3600000
+    let m = ms / 60000 % 60
+    let s = ms / 1000 % 60
+    let f = ms % 1000
+    "${h / 10}${h % 10}:${m / 10}${m % 10}:${s / 10}${s % 10}.${f / 100}${f / 10 % 10}${f % 10}"
+}
+
+priv fn write_captions(out: str, marks: Vec<Mark>, total: u64) needs { Env } fails { Fail } {
+    let vtt = "WEBVTT\n"
+    let meta = ";FFMETADATA1\n"
+    for i in 0..marks.len() {
+        let from = marks[i].at_ms
+        let next = if i + 1 < marks.len() { marks[i + 1].at_ms } else { total }
+        let to = std.num.max(next, from + 1)
+        vtt.push("\n${stamp(from)} --> ${stamp(to)}\n${marks[i].label}\n")
+        let title = marks[i].label.replace("\\", "\\\\").replace("=", "\\=").replace(";", "\\;").replace("#", "\\#").replace("\n", " ")
+        meta.push("[CHAPTER]\nTIMEBASE=1/1000\nSTART=$from\nEND=$to\ntitle=$title\n")
+    }
+    write_text("${out}.vtt", vtt)?
+    write_text("$out.meta", meta)?
+    let cmd = std.sys.command(FFMPEG)
+    for a in ["-hide_banner", "-loglevel", "error", "-y", "-i", "$out.raw.mp4", "-i", "$out.meta", "-map_metadata", "1", "-map_chapters", "1", "-c", "copy", "-movflags", "+faststart", out.clone()] {
+        std.sys.arg(mut cmd, a)
+    }
+    try {
+        let res = std.sys.Process.run_status(cmd)?
+        if res.status != (std.sys.Exit.Code { code: 0 }) { fail die("ffmpeg chapters: ${res.stderr}") }
+        std.sys.Fs.remove("$out.raw.mp4")?
+        std.sys.Fs.remove("$out.meta")?
+        std.sys.Fs.remove("$out.ffmpeg.log")?
+    } catch {
+        std.sys.IoError { kind, .. } => fail die("writing chapters: ${kind.message()}"),
+        _ => ?,
+    }
+}
+
+/// Drops a recording whose page is being torn down.
+pub fn Rec.kill(move r: Rec) needs { Env } {
+    let Rec { ffmpeg, .. } = move r
+    std.sys.IoChild.abort(move ffmpeg)
+}

@@ -1,0 +1,61 @@
+namespace bloodhound
+
+/// A long-lived page driven one command at a time (daemon connections and MCP), with the log
+/// of what succeeded for codegen.
+pub linear struct Session {
+    pub page: Page,
+    pub log: Vec<Cmd>,
+}
+
+pub fn Session.open(url: str) -> Session needs { Env } fails { Fail } {
+    let page = Page { kind: .Cdp, tabs: Vec.new_linear(), safari: SafariPage {} }
+    errdefer Page.close(move page)
+    page.tabs.push_linear(dial(url)?)
+    page.tabs[0].open_page()?
+    Session { page, log: [] }
+}
+
+pub fn Session.close(move s: Session) needs { Env } {
+    let Session { page, .. } = move s
+    try {
+        page.tabs[0].shot_stop()?
+        page.tabs[0].close_page()?
+    } catch {
+        Fail { msg } => std.sys.Stdio.eprintln("$CLI: closing the session: $msg"),
+    }
+    page.close()
+}
+
+/// Verbs that only look; they are not replayed by a generated test.
+priv fn observes(verb: str) -> bool {
+    verb == "snapshot" || verb == "console" || verb == "network" || verb == "screenshot" || verb == "eval" || verb == "cursor"
+}
+
+pub fn Session.act(mut s: Session, c: Cmd, o: Opts) -> str needs { Env } fails { Fail } {
+    s.page.tabs[0].mark(line_of(c))
+    let logged = c.clone()
+    if !observes(c.verb) && c.args.len() > 0 && c.args[0].starts_with("ref=") {
+        let found = s.page.tabs[0].on_ref(c.args[0], SELECTOR_JS)?
+        logged.args[0] = jpath("{\"v\":$found}", "v")
+    }
+    let out = s.page.perform(c, o)?
+    if !observes(c.verb) { s.log.push(logged) }
+    out
+}
+
+pub fn test_source(name: str, log: Vec<Cmd>) -> str {
+    let out = "test ${quote_word(name)}\n"
+    for c in log {
+        out.push("  ")
+        out.push(line_of(c))
+        out.push("\n")
+    }
+    out
+}
+
+test "a log becomes a test file that parses back" {
+    let src = test_source("sign in", [Cmd { verb: "goto", args: ["/"] }, Cmd { verb: "click", args: ["text=Sign in"] }])
+    let cases = parse_tests("gen", src)?
+    assert cases[0].name == "sign in"
+    assert cases[0].steps[1].cmd.args[0] == "text=Sign in"
+}

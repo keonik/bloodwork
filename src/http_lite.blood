@@ -1,0 +1,43 @@
+namespace bloodhound
+
+/// Just enough HTTP/1.1 to talk to a WebDriver server on 127.0.0.1: one request per connection.
+pub fn local_http(port: u16, method: str, path: str, body: str) -> (u64, str) needs { Env } fails { Fail } {
+    try {
+        let addr = std.sys.SocketAddr.parse_bytes("127.0.0.1:$port")?
+        let fd = std.sys.Net.connect(addr, .None)?
+        defer std.sys.Net.close(move fd) ?? ()
+        let req = "$method $path HTTP/1.1\r\nHost: localhost:$port\r\nContent-Type: application/json\r\nContent-Length: ${body.len()}\r\nConnection: close\r\n\r\n$body"
+        std.sys.Net.send(fd, req)?
+        let buf = std.bytes.Bytes.new()
+        loop {
+            let text = std.text.from_utf8_lossy(buf.view_of())
+            let head = text.find("\r\n\r\n") ?? 0
+            if head > 0 {
+                let lower = lower_ascii(text[0..head])
+                if (try lower.find("content-length:")) is .Ok(at) {
+                    let rest = lower[at + 15..]
+                    let end = rest.find("\r\n") ?? rest.len()
+                    let want = parse_u64_or(rest[0..end].trim(), 0)
+                    if buf.len() >= head + 4 + want {
+                        return (parse_u64_or(text[9..12], 0), text[head + 4..].clone())
+                    }
+                }
+            }
+            if std.sys.Net.recv_upto(fd, mut buf, 65536)? == 0 {
+                if head > 0 { return (parse_u64_or(text[9..12], 0), text[head + 4..].clone()) }
+                fail die("webdriver closed the connection")
+            }
+        }
+    } catch {
+        std.sys.IoError { kind, .. } => fail die("webdriver on port $port: ${kind.message()}"),
+        std.Malformed { .. } => fail die("bad address"),
+        _ => ?,
+    }
+}
+
+priv fn lower_ascii(s: str) -> str {
+    let out: Vec<u8> = []
+    let b: [u8] = s
+    for c in b { out.push(if c >= 'A' && c <= 'Z' { c + 32 } else { c }) }
+    std.text.from_utf8_lossy(out)
+}

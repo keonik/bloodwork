@@ -1,0 +1,217 @@
+namespace bloodhound
+
+priv struct Args {
+    rest: Vec<str>,
+    browser: str,
+    base: str,
+    out: str,
+    shot: str,
+    artifacts: str,
+    script: str,
+    workers: u64,
+    timeout_ms: u64,
+    pace_ms: u64,
+    seconds: u64,
+    headed: bool,
+    headless: bool,
+    no_daemon: bool,
+}
+
+priv fn parse_args(argv: Vec<str>) -> Args fails { Fail } {
+    let a = Args { rest: [], browser: "auto", base: "", out: "", shot: "", artifacts: "", script: "", workers: 4, timeout_ms: 5000, pace_ms: 300, seconds: 0, headed: false, headless: false, no_daemon: false }
+    let i: u64 = 0
+    while i < argv.len() {
+        let w = argv[i].clone()
+        let next = if i + 1 < argv.len() { argv[i + 1].clone() } else { "" }
+        match w {
+            "--headed" => a.headed = true,
+            "--headless" => a.headless = true,
+            "--no-daemon" => a.no_daemon = true,
+            "--browser" | "--base" | "-o" | "--shot" | "--artifacts" | "--script" | "-j" | "--timeout" | "--pace" | "--seconds" => {
+                if next.is_empty() { fail die("$w needs a value") }
+                match w {
+                    "--browser" => a.browser = next.clone(),
+                    "--base" => a.base = next.clone(),
+                    "-o" => a.out = next.clone(),
+                    "--shot" => a.shot = next.clone(),
+                    "--artifacts" => a.artifacts = next.clone(),
+                    "--script" => a.script = next.clone(),
+                    "-j" => a.workers = parse_u64_or(next, 4),
+                    "--timeout" => a.timeout_ms = parse_u64_or(next, 5000),
+                    "--pace" => a.pace_ms = parse_u64_or(next, 300),
+                    _ => a.seconds = parse_u64_or(next, 0),
+                }
+                i += 1
+            },
+            _ => {
+                if w.starts_with("-") { fail die("unknown flag $w (try `$CLI help`)") }
+                a.rest.push(w.clone())
+            },
+        }
+        i += 1
+    }
+    a
+}
+
+priv fn usage() -> str {
+    let red = "\x1b[38;5;160m"
+    let off = "\x1b[0m"
+    "$red$PRODUCT$off $VERSION: $TAGLINE\n\n  ${red}$CLI browsers$off                 what is installed to drive\n  ${red}$CLI test$off FILE...             run test files\n      -j N  --base URL  --timeout MS  --artifacts DIR  --no-daemon\n      --shot DIR  --pace MS          record each test with $SHOT\n  ${red}$CLI serve$off                    keep a browser warm (unix socket, JSON-RPC)\n  ${red}$CLI stop$off                     stop the daemon and its browser\n  ${red}$CLI mcp$off                      MCP server on stdio, for agents (--base URL)\n  ${red}$CLI record$off URL -o FILE       turn your clicks into a test (--seconds N)\n\n  --browser chrome|edge|brave|chromium|safari|headless|/path   (default: first installed)\n  --headed                        show the window\n"
+}
+
+priv fn load_cases(files: Vec<str>) -> Vec<Case> needs { Env } fails { Fail } {
+    let cases: Vec<Case> = []
+    for f in files {
+        let parsed = parse_tests(f, read_file(f)?)?
+        for k in parsed { cases.push(k.clone()) }
+    }
+    if cases.is_empty() { fail die("no test files given") }
+    cases
+}
+
+priv fn report(cases: Vec<Case>, results: Vec<Outcome>, wall: f64) -> u8 needs { std.sys.Stdio } {
+    let red = "\x1b[38;5;160m"
+    let off = "\x1b[0m"
+    let failed: u64 = 0
+    for r in results {
+        let name = if r.index < cases.len() { cases[r.index].name.clone() } else { "(worker)" }
+        if r.error.is_empty() {
+            say("ok   ${fmt_ms(r.ms)}  (context ${fmt_ms(r.setup_ms)})  $name")
+        } else {
+            failed += 1
+            say("${red}FAIL$off ${fmt_ms(r.ms)}  $name\n     ${r.error}")
+        }
+    }
+    let missing = if cases.len() > results.len() { cases.len() - results.len() } else { 0 }
+    say("${cases.len()} tests, ${failed + missing} failed, ${fmt_ms(wall)} wall")
+    if failed + missing > 0 { 1 } else { 0 }
+}
+
+priv fn cmd_test(a: Args) -> u8 needs { std.sys.Env, Env, std.sys.Unix, std.tasks.Tasks } fails { Fail } {
+    let start = std.sys.Clock.now()
+    let cases = load_cases(a.rest.slice(1, a.rest.len()))?
+    let cfg = RunConfig { base: a.base.clone(), workers: a.workers, timeout_ms: a.timeout_ms, artifacts: a.artifacts.clone(), shot: a.shot.clone(), pace_ms: a.pace_ms }
+    let found = pick(a.browser)?
+    let results: Vec<Outcome> = []
+    match found.kind {
+        .Cdp => {
+            let warm = if a.no_daemon || a.headed || a.browser != "auto" { Option<str>.None } else { daemon_call("browser.info", "{}")? }
+            match warm {
+                .Some(info) => { results = run_cdp(jpath(info, "url"), cases, cfg) },
+                .None => {
+                    let browser = launch(found.path, a.headed)?
+                    results = run_cdp(browser.url, cases, cfg)
+                    browser.stop()
+                },
+            }
+        },
+        .Safari => {
+            let port: u16 = 4475
+            let driver = safari_driver(port)?
+            results = run_safari(port, cases, cfg)
+            std.sys.IoChild.abort(move driver)
+        },
+        .Headless => fail die("the headless Blood engine is not built yet"),
+    }
+    report(cases, results, ms_since(start))
+}
+
+priv fn cmd_record(a: Args) needs { std.sys.Env, Env, std.sys.Signals, std.tasks.Tasks } fails { Fail } {
+    if a.rest.len() < 2 || a.out.is_empty() { fail die("usage: $CLI record URL -o FILE") }
+    let url = a.rest[1].clone()
+    let found = pick(a.browser)?
+    if found.kind != .Cdp { fail die("record needs a Chromium browser") }
+    try {
+        let signals = std.sys.Signals.open([.Int, .Term])?
+        defer signals.close() ?? ()
+        let browser = launch(found.path, !a.headless)?
+        errdefer Browser.stop(move browser)
+        let s = Session.open(browser.url)?
+        errdefer Session.close(move s)
+        s.page.tabs[0].listen()?
+        s.page.tabs[0].goto(url, Opts {})?
+        let log: Vec<Cmd> = [Cmd { verb: "goto", args: [url.clone()] }]
+        if !a.script.is_empty() {
+            let cases = parse_tests(a.script, read_file(a.script)?)?
+            for step in cases[0].steps {
+                let _ = s.page.perform(resolve_cmd(step.cmd, url), Opts {})?
+                s.page.tabs[0].pump(30)?
+            }
+        }
+        std.sys.Stdio.eprintln("$CLI: recording; Ctrl-C or close the window to finish")
+        let start = std.sys.Clock.now()
+        loop {
+            s.page.tabs[0].pump(100)?
+            s.page.tabs[0].take_steps(mut log)?
+            write_text(a.out, test_source("recorded", log))?
+            if s.page.tabs[0].detached || !a.script.is_empty() { break }
+            if std.sys.Signals.try_recv(signals)? is .Some(_) { break }
+            if a.seconds > 0 && ms_since(start) > a.seconds.to_f64() * 1000.0 { break }
+        }
+        s.close()
+        browser.stop()
+        say("wrote ${a.out} (${log.len()} steps)")
+    } catch {
+        std.sys.IoError { kind, .. } => fail die("record: ${kind.message()}"),
+        _ => ?,
+    }
+}
+
+priv fn run(a: Args) -> u8 needs { std.sys.Env, Env, std.sys.Unix, std.sys.Signals, std.tasks.Tasks } fails { Fail } {
+    let verb = if a.rest.is_empty() { "help" } else { a.rest[0].clone() }
+    match verb {
+        "browsers" => {
+            for f in detect() { say("${f.name}\t${f.path}") }
+            0
+        },
+        "test" => cmd_test(a)?,
+        "serve" => {
+            let found = pick(a.browser)?
+            if found.kind != .Cdp { fail die("serve needs a Chromium browser") }
+            serve(found, a.headed)?
+            0
+        },
+        "stop" => {
+            if daemon_call("shutdown", "{}")? is .None { say("no daemon running") }
+            0
+        },
+        "mcp" => {
+            let found = pick(a.browser)?
+            if found.kind != .Cdp { fail die("mcp needs a Chromium browser") }
+            if !a.headed && a.browser == "auto" && daemon_call("browser.info", "{}")? is .Some(info) {
+                mcp(jpath(info, "url"), a.base)?
+            } else {
+                let browser = launch(found.path, a.headed)?
+                try {
+                    mcp(browser.url, a.base)?
+                } catch {
+                    Fail { msg } => std.sys.Stdio.eprintln("$CLI mcp: $msg"),
+                }
+                browser.stop()
+            }
+            0
+        },
+        "record" => {
+            cmd_record(a)?
+            0
+        },
+        "help" => {
+            say(usage())
+            0
+        },
+        _ => fail die("unknown command $verb (try `$CLI help`)"),
+    }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, http.DnsLookup, std.tasks.PoolTasks } {
+        try {
+            run(parse_args(std.os.args())?)?
+        } catch {
+            Fail { msg } => {
+                std.sys.Stdio.eprintln("\x1b[38;5;160m$CLI:\x1b[0m $msg")
+                2
+            },
+        }
+    }
+}

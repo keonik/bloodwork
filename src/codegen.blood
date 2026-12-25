@@ -1,0 +1,46 @@
+namespace bloodhound
+
+/// A JS function from an element to the most stable selector we can give it.
+pub const SELECTOR_JS: str = r##"(e=>{const uniq=s=>{try{return document.querySelectorAll(s).length===1}catch{return false}};
+if(e.id&&uniq('#'+CSS.escape(e.id)))return '#'+CSS.escape(e.id);const tag=e.tagName.toLowerCase();
+for(const a of ['data-testid','data-test','name','aria-label','placeholder']){const v=e.getAttribute(a);if(v){const s=tag+'['+a+'='+JSON.stringify(v)+']';if(uniq(s))return s}}
+const t=(e.textContent||'').trim();if(/^(a|button|summary|label)$/.test(tag)&&t&&t.length<60&&![...document.querySelectorAll(tag)].some(o=>o!==e&&o.textContent.trim().includes(t)))return 'text='+t;
+const path=[];for(let n=e;n&&n.nodeType===1&&n!==document.body;n=n.parentElement){if(n.id){path.unshift('#'+CSS.escape(n.id));return path.join(' > ')}
+let i=1;for(let s=n.previousElementSibling;s;s=s.previousElementSibling)if(s.tagName===n.tagName)i++;path.unshift(n.tagName.toLowerCase()+':nth-of-type('+i+')')}
+return 'body > '+path.join(' > ')})"##
+
+/// Reports a person's clicks, edits and Enter presses through the `__step` binding.
+priv const LISTENER_JS: str = r##"(()=>{if(window.__listening)return;window.__listening=true;const last=new WeakMap();
+const send=(...a)=>window.__step(JSON.stringify(a));const typed=e=>e.matches('textarea,input:not([type]),input[type=text],input[type=email],input[type=password],input[type=search],input[type=url],input[type=tel],input[type=number]')||e.isContentEditable;
+const fill=e=>{const v=e.isContentEditable?e.textContent:e.value;if(last.get(e)!==v){last.set(e,v);send('fill',SEL(e),v)}};
+addEventListener('click',ev=>{if(!ev.detail)return;const e=ev.target.closest('a,button,summary,label,input,[role=button]')||ev.target;if(e.matches&&!typed(e)&&e.tagName!=='SELECT'&&!(e.tagName==='LABEL'&&e.control))send('click',SEL(e))},true);
+addEventListener('change',ev=>{const e=ev.target;if(e.tagName==='SELECT')send('select',SEL(e),e.value);else if(typed(e))fill(e)},true);
+addEventListener('keydown',ev=>{const e=ev.target;if(ev.key==='Enter'&&e.tagName==='INPUT'&&typed(e)){fill(e);send('press','Enter')}},true)})()"##
+
+priv fn step_of(payload: str) -> Cmd fails { Fail } {
+    let b: [u8] = payload
+    let words: Vec<str> = []
+    try {
+        let arr = std.json.Cursor.new(b)
+        loop {
+            let .Some(v) = arr.next_elem()? else { break }
+            words.push(v.as_str()?)
+        }
+    } catch {
+        std.json.Bad { .. } => fail die("bad recorder payload"),
+    }
+    if words.is_empty() { fail die("empty recorder payload") }
+    Cmd { verb: words[0].clone(), args: words.slice(1, words.len()) }
+}
+
+pub fn Tab.listen(mut t: Tab) needs { Env } fails { Fail } {
+    let script = LISTENER_JS.replace("SEL(", "${SELECTOR_JS}(")
+    let _ = t.call("Runtime.addBinding", "{\"name\":\"__step\"}")?
+    let _ = t.call("Page.addScriptToEvaluateOnNewDocument", "{\"source\":${q(script)}}")?
+}
+
+/// Moves the reported actions into `log`.
+pub fn Tab.take_steps(mut t: Tab, mut log: Vec<Cmd>) fails { Fail } {
+    for i in 0..t.actions.len() { log.push(step_of(t.actions[i])?) }
+    t.actions.clear()
+}

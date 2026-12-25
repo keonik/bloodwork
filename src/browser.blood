@@ -1,0 +1,166 @@
+namespace bloodhound
+
+@derive(Copy, Eq)
+pub enum Kind {
+    Cdp
+    Safari
+    Headless
+}
+
+pub struct Found {
+    pub name: str,
+    pub path: str,
+    pub kind: Kind,
+}
+
+priv const CANDIDATES: [(str, str); 6] = [
+    ("chrome", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"),
+    ("edge", "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge"),
+    ("brave", "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser"),
+    ("chromium", "/Applications/Chromium.app/Contents/MacOS/Chromium"),
+    ("chrome-linux", "/usr/bin/google-chrome"),
+    ("safari", "/usr/bin/safaridriver"),
+]
+
+/// Installed browsers, best first. `headless` is always listed and always last.
+pub fn detect() -> Vec<Found> needs { std.sys.Fs } {
+    let out: Vec<Found> = []
+    for c in CANDIDATES {
+        if exists(c.1) {
+            out.push(Found { name: c.0.clone(), path: c.1.clone(), kind: if c.0 == "safari" { .Safari } else { .Cdp } })
+        }
+    }
+    out.push(Found { name: "headless", path: "(blood-html engine, not built yet)", kind: .Headless })
+    out
+}
+
+/// The browser `--browser NAME` asks for; `auto` takes the first detected; an absolute path is
+/// taken as a Chromium binary.
+pub fn pick(name: str) -> Found needs { std.sys.Fs } fails { Fail } {
+    if name.starts_with("/") {
+        return Found { name: "custom", path: name.clone(), kind: .Cdp }
+    }
+    for f in detect() {
+        if f.name == name || (name == "auto" && f.kind == .Cdp) {
+            return Found { name: f.name.clone(), path: f.path.clone(), kind: f.kind }
+        }
+    }
+    fail die("no browser named $name; `$CLI browsers` lists what is installed")
+}
+
+pub fn state_dir() -> str needs { std.sys.Env, std.sys.Fs } fails { Fail } {
+    let dir = std.sys.Env.var("BHOUND_DIR") ?? "/tmp/$CLI-${std.sys.Env.var("USER") ?? "me"}"
+    mkdirs(dir)?
+    dir
+}
+
+/// A Chromium this process started. Only this PID is ever signalled.
+pub linear struct Browser {
+    pub child: std.sys.IoChild,
+    pub url: str,
+    pub profile: str,
+    pub pid: u32,
+}
+
+pub fn launch(bin: str, headed: bool) -> Browser needs { std.sys.Env, Env, std.tasks.Tasks } fails { Fail } {
+    let dir = state_dir()?
+    let profile = "$dir/profile-${std.sys.Process.pid()}-${std.sys.Clock.now()}"
+    mkdirs(profile)?
+    let cmd = std.sys.command(bin)
+    if !headed { std.sys.arg(mut cmd, "--headless=new") }
+    for a in [
+        "--remote-debugging-port=0",
+        "--user-data-dir=$profile",
+        "--no-first-run",
+        "--no-default-browser-check",
+        "--disable-background-networking",
+        "--disable-background-timer-throttling",
+        "--disable-backgrounding-occluded-windows",
+        "--disable-renderer-backgrounding",
+        "--disable-component-update",
+        "--disable-default-apps",
+        "--disable-extensions",
+        "--disable-sync",
+        "--disable-search-engine-choice-screen",
+        "--metrics-recording-only",
+        "--password-store=basic",
+        "--use-mock-keychain",
+        "--mute-audio",
+        "--window-size=1280,720",
+        "about:blank",
+    ] {
+        std.sys.arg(mut cmd, a)
+    }
+    let child = try {
+        std.sys.spawn_io(cmd, std.sys.SpawnOptions {
+            stdin: std.sys.StdinMode.Null,
+            stdout: std.sys.Stream.Null,
+            stderr: std.sys.Stream.File { path: "$profile/browser.log" },
+            own_group: false,
+            reset_sigpipe: true,
+        })?
+    } catch {
+        std.sys.IoError { kind, .. } => fail die("cannot start $bin: ${kind.message()}"),
+    }
+    let pid = std.sys.IoChild.pid(child)
+    let port_file = "$profile/DevToolsActivePort"
+    let deadline = std.sys.Clock.now() + 20000000000
+    loop {
+        if exists(port_file) {
+            let text = try {
+                read_file(port_file)?
+            } catch {
+                Fail { .. } => "",
+            }
+            let parts = text.trim().split("\n")
+            if parts.len() == 2 {
+                return Browser { child, url: "ws://127.0.0.1:${parts[0]}${parts[1]}", profile, pid }
+            }
+        }
+        if std.sys.Clock.now() > deadline {
+            std.sys.IoChild.abort(move child)
+            fail die("$bin did not open a debugging port; see $profile/browser.log")
+        }
+        nap(2)
+    }
+}
+
+/// Asks the browser to exit, kills only its PID if it does not, and removes its profile.
+pub fn Browser.stop(move b: Browser) needs { Env, std.tasks.Tasks } {
+    let Browser { child, url, profile, .. } = move b
+    try {
+        let t = dial(url)?
+        let ignored = try {
+            t.call("Browser.close", "{}")?
+        } catch {
+            Fail { .. } => "",
+        }
+        t.hangup()
+    } catch {
+        Fail { msg } => std.sys.Stdio.eprintln("$CLI: closing the browser: $msg"),
+    }
+    try {
+        if std.sys.IoChild.wait_within(mut child, 3000000000)? is .None {
+            std.sys.Stdio.eprintln("$CLI: browser ignored close; killing it")
+        }
+    } catch {
+        std.sys.IoError { kind, .. } => std.sys.Stdio.eprintln("$CLI: waiting for the browser: ${kind.message()}"),
+    }
+    std.sys.IoChild.abort(move child)
+    remove_tree(profile)
+}
+
+pub fn remove_tree(path: str) needs { Env, std.tasks.Tasks } {
+    let rm = std.sys.command("/bin/rm")
+    std.sys.arg(mut rm, "-rf")
+    std.sys.arg(mut rm, path)
+    for _ in 0..20 {
+        try {
+            let _ = std.sys.Process.run_status(rm)?
+        } catch {
+            std.sys.IoError { kind, .. } => std.sys.Stdio.eprintln("$CLI: removing $path: ${kind.message()}"),
+        }
+        if !exists(path) { return }
+        nap(50)
+    }
+}

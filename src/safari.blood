@@ -1,0 +1,166 @@
+namespace bloodhound
+
+priv const ELEMENT_KEY: str = "element-6066-11e4-a52e-4f735466cecf"
+pub const SAFARI_ENABLE_HINT: str = "Safari automation is off. The owner has to run once, in a terminal: `sudo safaridriver --enable` (or tick Safari > Settings > Developer > Allow Remote Automation)."
+
+/// A WebDriver session. safaridriver allows one at a time, so Safari tests run serially.
+pub struct SafariPage {
+    pub port: u16 = 0,
+    pub session: str = "",
+}
+
+/// Starts safaridriver on `port` as a child of this process.
+pub fn safari_driver(port: u16) -> std.sys.IoChild needs { Env, std.tasks.Tasks } fails { Fail } {
+    let cmd = std.sys.command("/usr/bin/safaridriver")
+    std.sys.arg(mut cmd, "-p")
+    std.sys.arg(mut cmd, "$port")
+    let child = try {
+        std.sys.spawn_io(cmd, std.sys.SpawnOptions {
+            stdin: std.sys.StdinMode.Null,
+            stdout: std.sys.Stream.Null,
+            stderr: std.sys.Stream.Null,
+            own_group: false,
+            reset_sigpipe: true,
+        })?
+    } catch {
+        std.sys.IoError { kind, .. } => fail die("cannot start safaridriver: ${kind.message()}"),
+    }
+    for _ in 0..300 {
+        let up = try {
+            let _ = local_http(port, "GET", "/status", "")?
+            true
+        } catch {
+            Fail { .. } => false,
+        }
+        if up { return child }
+        nap(10)
+    }
+    std.sys.IoChild.abort(move child)
+    fail die("safaridriver did not answer on port $port")
+}
+
+pub fn SafariPage.open(port: u16) -> SafariPage needs { Env } fails { Fail } {
+    let (status, body) = local_http(port, "POST", "/session", "{\"capabilities\":{\"alwaysMatch\":{\"browserName\":\"safari\"}}}")?
+    if status != 200 {
+        let why = jpath(body, "value.message")
+        if why.contains("Allow remote automation") || why.contains("Allow Remote Automation") { fail die(SAFARI_ENABLE_HINT) }
+        fail die("safari session: $why")
+    }
+    let s = SafariPage { port, session: jpath(body, "value.sessionId") }
+    let _ = s.wd("POST", "/timeouts", "{\"script\":30000,\"pageLoad\":30000}")?
+    s
+}
+
+/// One WebDriver command in this session; returns the raw `value`.
+pub fn SafariPage.wd(s: SafariPage, method: str, path: str, body: str) -> str needs { Env } fails { Fail } {
+    let (status, res) = local_http(s.port, method, "/session/${s.session}$path", body)?
+    if status != 200 { fail die(jpath(res, "value.message")) }
+    jraw(res, "value")
+}
+
+pub fn SafariPage.close(mut s: SafariPage) needs { Env } fails { Fail } {
+    if s.session.is_empty() { return }
+    let _ = local_http(s.port, "DELETE", "/session/${s.session}", "")?
+    s.session = ""
+}
+
+priv fn SafariPage.script(s: SafariPage, src: str) -> str needs { Env } fails { Fail } {
+    let body = "const done=arguments[arguments.length-1];Promise.resolve().then(()=>$src).then(v=>done({ok:v===undefined?null:v}),e=>done({err:String(e&&e.message||e)}))"
+    let res = s.wd("POST", "/execute/async", "{\"script\":${q(body)},\"args\":[]}")?
+    let err = jpath(res, "err")
+    if !err.is_empty() { fail die(err) }
+    jraw(res, "ok")
+}
+
+priv fn SafariPage.element(s: SafariPage, sel: str, o: Opts) -> str needs { Env } fails { Fail } {
+    let v = s.script(js("until(()=>find(${q(sel)}),${o.timeout_ms},${q(sel)})"))?
+    let id = jpath(v, ELEMENT_KEY)
+    if id.is_empty() { fail die("no element for $sel") }
+    id
+}
+
+priv fn webdriver_key(name: str) -> str {
+    match name {
+        "Enter" => "\u{E007}",
+        "Tab" => "\u{E004}",
+        "Escape" => "\u{E00C}",
+        "Backspace" => "\u{E003}",
+        "Delete" => "\u{E017}",
+        "ArrowLeft" => "\u{E012}",
+        "ArrowUp" => "\u{E013}",
+        "ArrowRight" => "\u{E014}",
+        "ArrowDown" => "\u{E015}",
+        "Home" => "\u{E011}",
+        "End" => "\u{E010}",
+        "Space" => " ",
+        _ => name.clone(),
+    }
+}
+
+pub fn SafariPage.perform(mut s: SafariPage, c: Cmd, o: Opts) -> str needs { Env } fails { Fail } {
+    match c.verb {
+        "goto" => { let _ = s.wd("POST", "/url", "{\"url\":${q(c.arg(0)?)}}")? },
+        "click" => {
+            let id = s.element(c.arg(0)?, o)?
+            let _ = s.wd("POST", "/element/$id/click", "{}")?
+        },
+        "type" => {
+            let id = s.element(c.arg(0)?, o)?
+            let _ = s.wd("POST", "/element/$id/value", "{\"text\":${q(c.arg(1)?)}}")?
+        },
+        "fill" => {
+            let id = s.element(c.arg(0)?, o)?
+            let _ = s.wd("POST", "/element/$id/clear", "{}")?
+            let _ = s.wd("POST", "/element/$id/value", "{\"text\":${q(c.arg(1)?)}}")?
+        },
+        "press" => {
+            let active = s.wd("GET", "/element/active", "")?
+            let id = jpath(active, ELEMENT_KEY)
+            let _ = s.wd("POST", "/element/$id/value", "{\"text\":${q(webdriver_key(c.arg(0)?))}}")?
+        },
+        "select" => {
+            let then = "e=>{const v=${q(c.arg(1)?)};const o=[...e.options].find(o=>o.value===v||o.label===v);if(!o)return null;e.value=o.value;e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));return true}"
+            let _ = s.script(js("until(()=>{const e=find(${q(c.arg(0)?)});return e?(($then)(e)):null},${o.timeout_ms},'select')"))?
+        },
+        "wait" => {
+            let what = c.arg(0)?
+            if what == "networkidle" { fail die("wait networkidle: WebDriver gives no network events in Safari") }
+            if parse_u64_or(what, 0) > 0 {
+                let _ = s.script("new Promise(r=>setTimeout(r,${parse_u64_or(what, 0)}))")?
+            } else {
+                let _ = s.element(what, o)?
+            }
+        },
+        "expect" => {
+            let what = c.arg(0)?
+            let check = match what {
+                "text" => "(()=>{const e=find(${q(c.arg(1)?)});return !!e&&(e.value!==undefined&&e.value!==''?String(e.value):e.textContent).includes(${q(c.arg(2)?)})})()",
+                "visible" => "!!find(${q(c.arg(1)?)})",
+                "hidden" => "!find(${q(c.arg(1)?)})",
+                "url" => "location.href.includes(${q(c.arg(1)?)})",
+                "title" => "document.title.includes(${q(c.arg(1)?)})",
+                "js" => "!!(${c.arg(1)?})",
+                _ => fail die("expect: unknown assertion $what"),
+            }
+            let _ = s.script(js("until(()=>($check),${o.timeout_ms},${q(line_of(c))})"))?
+        },
+        "eval" => { return s.script(c.arg(0)?)? },
+        "screenshot" => {
+            let sel = c.arg_or(1, "")
+            let at = if sel.is_empty() { "/screenshot" } else { "/element/${s.element(sel, o)?}/screenshot" }
+            let data = s.wd("GET", at, "")?
+            write_file(c.arg(0)?, b64(data.replace("\"", "").replace("\\n", "").replace("\\/", "/"))?)?
+        },
+        "snapshot" => { return jpath("{\"v\":${s.script(DOM_SNAPSHOT)?}}", "v") },
+        _ => fail die("${c.verb}: not available through WebDriver in Safari"),
+    }
+    ""
+}
+
+/// An approximation of an accessibility tree from the DOM, for engines that expose none.
+const DOM_SNAPSHOT: str = r##"(()=>{const roles={A:'link',BUTTON:'button',H1:'heading',H2:'heading',H3:'heading',INPUT:'textbox',SELECT:'combobox',TEXTAREA:'textbox',IMG:'image',NAV:'navigation',MAIN:'main',FORM:'form',LI:'listitem',UL:'list',LABEL:'label',P:'paragraph'};
+const out=[];const walk=(e,d)=>{const s=getComputedStyle(e);if(s.display==='none'||s.visibility==='hidden')return;
+let role=e.getAttribute('role')||roles[e.tagName];if(e.tagName==='INPUT'&&/^(button|submit)$/.test(e.type))role='button';if(e.tagName==='INPUT'&&/^(checkbox|radio)$/.test(e.type))role=e.type;
+if(role){const name=e.getAttribute('aria-label')||(e.labels&&e.labels[0]&&e.labels[0].textContent)||e.getAttribute('alt')||(/^(UL|NAV|MAIN|FORM)$/.test(e.tagName)?'':e.tagName==='INPUT'&&role==='button'?e.value:e.textContent)||e.getAttribute('placeholder')||'';
+out.push('  '.repeat(d)+'- '+role+(name.trim()?' '+JSON.stringify(name.trim().replace(/\s+/g,' ').slice(0,120)):'')+(e.id?' #'+e.id:''));d++}
+for(const c of e.children)walk(c,d)};walk(document.body,0);return out.join('\n')})()"##

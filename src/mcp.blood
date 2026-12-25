@@ -1,0 +1,140 @@
+namespace bloodhound
+
+priv struct Tool {
+    name: str,
+    verb: str,
+    /// Space-separated parameter names, `?` marking optional ones.
+    params: str,
+    about: str,
+}
+
+priv const TOOLS: [(str, str, str, str); 17] = [
+    ("browser_goto", "goto", "url", "Open a URL (relative paths use --base)"),
+    ("browser_snapshot", "snapshot", "", "Accessibility tree of the page. Use ref=N from it as a selector"),
+    ("browser_click", "click", "selector", "Click. Selectors are CSS, text=Visible text, or ref=N"),
+    ("browser_fill", "fill", "selector text", "Replace a field's text"),
+    ("browser_type", "type", "selector text", "Type into a field, keeping what is there"),
+    ("browser_press", "press", "key", "Press a key, e.g. Enter or Meta+a"),
+    ("browser_select", "select", "selector value", "Choose an option by value or label"),
+    ("browser_wait", "wait", "for quiet_ms?", "Wait for a selector, a number of ms, or networkidle"),
+    ("browser_expect", "expect", "what a b?", "Assert: text SEL SUBSTR, visible SEL, hidden SEL, url SUBSTR, title SUBSTR, js EXPR"),
+    ("browser_eval", "eval", "expression", "Evaluate JavaScript and return JSON"),
+    ("browser_screenshot", "screenshot", "selector?", "PNG of the page or one element"),
+    ("browser_download", "download", "selector dir", "Click and save the download into dir"),
+    ("browser_console", "console", "", "Console messages so far"),
+    ("browser_network", "network", "", "Requests and responses so far"),
+    ("browser_save_test", "", "name path", "Write the successful actions so far as a test file"),
+    ("bloodshot_start", "", "path pace_ms?", "Start recording an MP4 with cursor overlay and chapters"),
+    ("bloodshot_stop", "", "", "Finish the recording"),
+]
+
+priv fn tool_list() -> str {
+    let out = "{\"tools\":["
+    for i in 0..TOOLS.len() {
+        let t = TOOLS[i]
+        if i > 0 { out.push(",") }
+        let props = ""
+        let required = ""
+        let names = t.2.split(" ")
+        for n in names {
+            if n.is_empty() { continue }
+            let optional = n.ends_with("?")
+            let key = if optional { n[0..n.len() - 1] } else { n }
+            if !props.is_empty() { props.push(",") }
+            props.push("${q(key)}:{\"type\":\"string\"}")
+            if !optional {
+                if !required.is_empty() { required.push(",") }
+                required.push(q(key))
+            }
+        }
+        out.push("{\"name\":${q(t.0)},\"description\":${q(t.3)},\"inputSchema\":{\"type\":\"object\",\"properties\":{$props},\"required\":[$required]}}")
+    }
+    out.push("]}")
+    out
+}
+
+priv fn text_content(s: str) -> str { "{\"content\":[{\"type\":\"text\",\"text\":${q(s)}}]}" }
+
+priv fn run_tool(mut s: Session, name: str, args: str, base: str) -> str needs { std.sys.Env, Env } fails { Fail } {
+    let found: Option<(str, str)> = .None
+    for i in 0..TOOLS.len() {
+        if TOOLS[i].0 == name { found = .Some((TOOLS[i].1.clone(), TOOLS[i].2.clone())) }
+    }
+    let .Some(tool) = found else { fail die("unknown tool $name") }
+    let verb = tool.0.clone()
+    if name == "browser_save_test" {
+        let path = jpath(args, "path")
+        write_text(path, test_source(jpath(args, "name"), s.log))?
+        return text_content("wrote $path (${s.log.len()} steps)")
+    }
+    if name == "bloodshot_start" {
+        s.page.tabs[0].shot_start(jpath(args, "path"), parse_u64_or(jpath(args, "pace_ms"), 300))?
+        return text_content("recording")
+    }
+    if name == "bloodshot_stop" {
+        s.page.tabs[0].shot_stop()?
+        return text_content("recording saved")
+    }
+    let words: Vec<str> = []
+    let params = tool.1.split(" ")
+    for p in params {
+        if p.is_empty() { continue }
+        let key = p.replace("?", "")
+        let v = jpath(args, key)
+        if !v.is_empty() || (!p.ends_with("?") && key == "text") {
+            words.push(v)
+        }
+    }
+    if verb == "screenshot" {
+        let shot = "${state_dir()?}/mcp-${std.sys.Process.pid()}.png"
+        let cmd_args: Vec<str> = [shot.clone()]
+        if words.len() > 0 { cmd_args.push(words[0].clone()) }
+        let _ = s.act(Cmd { verb: "screenshot", args: cmd_args }, Opts {})?
+        let data = try {
+            std.sys.Fs.read(shot)?
+        } catch {
+            std.sys.IoError { kind, .. } => fail die("reading the screenshot: ${kind.message()}"),
+        }
+        return "{\"content\":[{\"type\":\"image\",\"mimeType\":\"image/png\",\"data\":${q(std.enc.base64_str(data, std.enc.Base64.Standard))}}]}"
+    }
+    let out = s.act(resolve_cmd(Cmd { verb, args: words }, base), Opts {})?
+    text_content(if out.is_empty() { "ok" } else { out })
+}
+
+/// Serves the Model Context Protocol on stdio with one page that lives as long as the client.
+pub fn mcp(url: str, base: str) needs { std.sys.Env, Env } fails { Fail } {
+    let s = Session.open(url)?
+    let buf = LineBuf.new()
+    try {
+        loop {
+            let .Some(line) = buf.take_line() else {
+                if std.sys.Stdio.read_in(mut buf.bytes)? == 0 { break }
+                continue
+            }
+            if line.trim().is_empty() { continue }
+            let method = jpath(line, "method")
+            let id = jraw(line, "id")
+            if id.is_empty() { continue }
+            let result = match method {
+                "initialize" => "{\"protocolVersion\":${q(jpath(line, "params.protocolVersion"))},\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":${q(PRODUCT)},\"version\":${q(VERSION)}}}",
+                "ping" => "{}",
+                "tools/list" => tool_list(),
+                "tools/call" => try {
+                    run_tool(mut s, jpath(line, "params.name"), jraw(line, "params.arguments"), base)?
+                } catch {
+                    Fail { msg } => "{\"content\":[{\"type\":\"text\",\"text\":${q(msg)}}],\"isError\":true}",
+                },
+                _ => "",
+            }
+            let reply = if result.is_empty() {
+                "{\"jsonrpc\":\"2.0\",\"id\":$id,\"error\":{\"code\":-32601,\"message\":\"method not found\"}}\n"
+            } else {
+                "{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":$result}\n"
+            }
+            std.sys.Stdio.write_out(reply)?
+        }
+    } catch {
+        std.sys.IoError { kind, .. } => std.sys.Stdio.eprintln("$CLI mcp: ${kind.message()}"),
+    }
+    s.close()
+}

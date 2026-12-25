@@ -1,0 +1,136 @@
+namespace bloodhound
+
+pub struct Outcome {
+    pub index: u64,
+    pub ms: f64,
+    pub setup_ms: f64,
+    /// `""` when the case passed.
+    pub error: str,
+}
+
+pub struct RunConfig {
+    pub base: str,
+    pub workers: u64,
+    pub timeout_ms: u64,
+    /// Directory for failure screenshots, or `""`.
+    pub artifacts: str,
+    /// Directory for one Bloodshot video per case, or `""`.
+    pub shot: str,
+    pub pace_ms: u64,
+}
+
+priv fn run_case(mut page: Page, k: Case, index: u64, cfg: RunConfig) -> Outcome needs { Env } fails { Fail } {
+    let start = std.sys.Clock.now()
+    let setup_ms = 0.0
+    let o = Opts { timeout_ms: cfg.timeout_ms }
+    let error = ""
+    try {
+        if page.kind == .Cdp {
+            page.tabs[0].reset()
+            page.tabs[0].open_page()?
+            if !cfg.shot.is_empty() {
+                page.tabs[0].shot_start("${cfg.shot}/${slug(k.name)}.mp4", cfg.pace_ms)?
+            }
+        }
+        setup_ms = ms_since(start)
+        for step in k.steps {
+            let cmd = resolve_cmd(step.cmd, cfg.base)
+            if page.kind == .Cdp { page.tabs[0].mark(line_of(step.cmd)) }
+            try {
+                let _ = page.perform(cmd, o)?
+            } catch {
+                Fail { msg } => fail die("${k.file}:${step.line}: ${line_of(step.cmd)}: $msg"),
+            }
+        }
+    } catch {
+        Fail { msg } => {
+            error = msg.clone()
+            if !cfg.artifacts.is_empty() {
+                try {
+                    mkdirs(cfg.artifacts)?
+                    let _ = page.perform(Cmd { verb: "screenshot", args: ["${cfg.artifacts}/${slug(k.name)}.png"] }, o)?
+                } catch {
+                    Fail { .. } => error.push(" (no failure screenshot)"),
+                }
+            }
+        },
+    }
+    if page.kind == .Cdp {
+        try {
+            page.tabs[0].shot_stop()?
+            page.tabs[0].close_page()?
+        } catch {
+            Fail { msg } => {
+                if error.is_empty() { error = msg.clone() }
+            },
+        }
+    }
+    Outcome { index, ms: ms_since(start), setup_ms, error }
+}
+
+pub fn slug(s: str) -> str {
+    let out: Vec<u8> = []
+    let b: [u8] = s
+    for c in b {
+        let ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-'
+        out.push(if ok { c } else { '-' })
+    }
+    std.text.from_utf8_lossy(out)
+}
+
+/// One worker: its own websocket, a fresh browser context per case.
+priv fn work(url: str, cases: Vec<Case>, next: std.sync.Atomic<u64>, cfg: RunConfig) -> Vec<Outcome> needs { Env } {
+    let done: Vec<Outcome> = []
+    try {
+        let page = Page { kind: .Cdp, tabs: Vec.new_linear(), safari: SafariPage {} }
+        errdefer Page.close(move page)
+        page.tabs.push_linear(dial(url)?)
+        loop {
+            let i = next.fetch_add(1, .Relaxed)
+            if i >= cases.len() { break }
+            let out = run_case(mut page, cases[i], i, cfg)?
+            done.push(out)
+        }
+        page.close()
+    } catch {
+        Fail { msg } => done.push(Outcome { index: cases.len(), ms: 0.0, setup_ms: 0.0, error: msg }),
+    }
+    done
+}
+
+pub fn Page.close(move p: Page) needs { Env } {
+    let Page { tabs, .. } = move p
+    Vec.drain_with(move tabs) { move t => t.hangup() }
+}
+
+/// Runs `cases` across `cfg.workers` parallel contexts of the browser at `url`.
+pub fn run_cdp(url: str, cases: Vec<Case>, cfg: RunConfig) -> Vec<Outcome> needs { Env, std.tasks.Tasks } {
+    let next: std.sync.Atomic<u64> = std.sync.Atomic.new(0)
+    let n = std.num.min(std.num.max(cfg.workers, 1), cases.len())
+    let ids: Vec<u64> = []
+    for i in 0..n { ids.push(i) }
+    let parts = std.tasks.for_n_bounded(n, n) { _ => work(url, cases, next, cfg) }
+    let all: Vec<Outcome> = []
+    for part in parts {
+        for o in part { all.push(Outcome { index: o.index, ms: o.ms, setup_ms: o.setup_ms, error: o.error.clone() }) }
+    }
+    all.sort_by { a, b => a.index.cmp(b.index) }
+    all
+}
+
+pub fn run_safari(port: u16, cases: Vec<Case>, cfg: RunConfig) -> Vec<Outcome> needs { Env } {
+    let all: Vec<Outcome> = []
+    for i in 0..cases.len() {
+        try {
+            let page = Page { kind: .Safari, tabs: Vec.new_linear(), safari: SafariPage.open(port)? }
+            errdefer Page.close(move page)
+            let out = run_case(mut page, cases[i], i, cfg)?
+            page.safari.close()?
+            page.close()
+            all.push(out)
+        } catch {
+            Fail { msg } => all.push(Outcome { index: i, ms: 0.0, setup_ms: 0.0, error: msg }),
+        }
+    }
+    all
+}

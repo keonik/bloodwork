@@ -1,0 +1,384 @@
+namespace bloodhound
+
+/// A fresh isolated browser context with one page, on `t`'s connection.
+pub fn Tab.open_page(mut t: Tab) needs { Env } fails { Fail } {
+    let made = t.call("Target.createBrowserContext", "{\"disposeOnDetach\":true}")?
+    t.context = jpath(made, "browserContextId")
+    let target = t.call("Target.createTarget", "{\"url\":\"about:blank\",\"browserContextId\":${q(t.context)}}")?
+    t.target = jpath(target, "targetId")
+    t.attach()?
+}
+
+pub fn Tab.attach(mut t: Tab) needs { Env } fails { Fail } {
+    let attached = t.call("Target.attachToTarget", "{\"targetId\":${q(t.target)},\"flatten\":true}")?
+    t.session = jpath(attached, "sessionId")
+    let a = t.send("Page.enable", "{}")?
+    let b = t.send("Runtime.enable", "{}")?
+    let c = t.send("Network.enable", "{}")?
+    let _ = t.reply(a, 30000)?
+    let _ = t.reply(b, 30000)?
+    let _ = t.reply(c, 30000)?
+}
+
+pub fn Tab.close_page(mut t: Tab) needs { Env } fails { Fail } {
+    if t.context.is_empty() { return }
+    t.session = ""
+    let id = t.send("Target.disposeBrowserContext", "{\"browserContextId\":${q(t.context)}}")?
+    t.reply(id, 30000)?
+    t.context = ""
+}
+
+/// Ready for the next test: per-page state is dropped with the context.
+pub fn Tab.reset(mut t: Tab) {
+    t.loaded = false
+    t.inflight = Set.new()
+    t.console.clear()
+    t.net.clear()
+    t.downloads.clear()
+    t.actions.clear()
+}
+
+/// Evaluates `expr`, awaiting a promise, and returns the value as JSON text.
+pub fn Tab.eval(mut t: Tab, expr: str, timeout_ms: u64) -> str needs { Env } fails { Fail } {
+    let id = t.send("Runtime.evaluate", "{\"expression\":${q(expr)},\"awaitPromise\":true,\"returnByValue\":true,\"userGesture\":true}")?
+    let res = t.reply(id, timeout_ms + 2000)?
+    if !jraw(res, "exceptionDetails").is_empty() {
+        let why = jpath(res, "exceptionDetails.exception.description")
+        fail die(if why.is_empty() { jpath(res, "exceptionDetails.text") } else { why })
+    }
+    jraw(res, "result.value")
+}
+
+/// Runs `body` (a JS expression yielding a promise) and retries while a navigation tears the
+/// page's execution context down underneath it.
+pub fn Tab.eval_stable(mut t: Tab, body: str, timeout_ms: u64) -> str needs { Env } fails { Fail } {
+    let deadline = std.sys.Clock.now() + timeout_ms * 1000000
+    loop {
+        let out = try {
+            Result<str, Fail>.Ok(t.eval(body, timeout_ms)?)
+        } catch {
+            e => Result<str, Fail>.Err(e),
+        }
+        match move out {
+            .Ok(v) => return v,
+            .Err(e) => {
+                let navigating = e.msg.contains("context was destroyed") || e.msg.contains("navigated or closed") || e.msg.contains("Cannot find context") || e.msg.contains("Cannot find default execution context")
+                if !navigating || std.sys.Clock.now() > deadline { fail e }
+                t.pump(5)?
+            },
+        }
+    }
+}
+
+/// Page-side helpers: element lookup (CSS or `text=`), visibility, and waiting without polling.
+const JS_LIB: str = r##"const vis=e=>{const r=e.getBoundingClientRect();if(!r.width&&!r.height)return false;const s=getComputedStyle(e);return s.visibility!=='hidden'&&s.display!=='none'};
+const find=sel=>{if(!sel.startsWith('text=')){const all=document.querySelectorAll(sel);for(const e of all)if(vis(e))return e;return null}
+const t=sel.slice(5);let exact=null,part=null;const w=document.createTreeWalker(document.documentElement,1);
+for(let e=w.nextNode();e;e=w.nextNode()){if(/^(SCRIPT|STYLE|HEAD|TITLE)$/.test(e.tagName))continue;
+const s=(e.tagName==='INPUT'&&/^(button|submit|reset)$/.test(e.type)?e.value:e.textContent||'').trim();
+if(s===t){if((!exact||exact.contains(e))&&vis(e))exact=e}else if(s.includes(t)){if((!part||part.contains(e))&&vis(e))part=e}}
+return exact||part};
+const until=(f,ms,what)=>new Promise((ok,no)=>{const r=f();if(r)return ok(r);let done=false;
+const check=()=>{if(done)return;const r=f();if(r){done=true;mo.disconnect();clearTimeout(to);clearInterval(iv);ok(r)}};
+const mo=new MutationObserver(check);mo.observe(document,{subtree:true,childList:true,attributes:true,characterData:true});
+const iv=setInterval(check,16);const to=setTimeout(()=>{done=true;mo.disconnect();clearInterval(iv);no(new Error('timed out waiting for '+what))},ms)});
+const point=e=>{if(e.disabled)return null;e.scrollIntoView({block:'center',inline:'center',behavior:'instant'});const r=e.getBoundingClientRect();
+if(!r.width&&!r.height)return null;const x=r.left+r.width/2,y=r.top+r.height/2;const h=document.elementFromPoint(x,y);
+if(h&&h!==e&&!e.contains(h)&&!(e.labels&&[...e.labels].some(l=>l.contains(h)))&&!(h.shadowRoot))return null;return [x,y]};
+"##
+
+pub fn js(body: str) -> str { "(()=>{${JS_LIB}return ($body)})()" }
+
+/// Waits for `sel` and runs `then` (a JS function of the element) on it.
+pub fn Tab.on_element(mut t: Tab, sel: str, then: str, o: Opts) -> str needs { Env } fails { Fail } {
+    if sel.starts_with("ref=") { return t.on_ref(sel, then)? }
+    let body = "until(()=>{const e=find(${q(sel)});return e?(($then)(e)):null},${o.timeout_ms},${q(sel)})"
+    t.eval_stable(js(body), o.timeout_ms)?
+}
+
+/// Runs `then` on the node an accessibility snapshot named `ref=N`.
+pub fn Tab.on_ref(mut t: Tab, sel: str, then: str) -> str needs { Env } fails { Fail } {
+    let node = parse_u64_or(sel[4..], 0)
+    let resolved = t.call("DOM.resolveNode", "{\"backendNodeId\":$node}")?
+    let object = jpath(resolved, "object.objectId")
+    let fun = "function(){${JS_LIB}const e=this.nodeType===3?this.parentElement:this;return ($then)(e)}"
+    let res = t.call("Runtime.callFunctionOn", "{\"functionDeclaration\":${q(fun)},\"objectId\":${q(object)},\"awaitPromise\":true,\"returnByValue\":true}")?
+    if !jraw(res, "exceptionDetails").is_empty() { fail die(jpath(res, "exceptionDetails.exception.description")) }
+    let value = jraw(res, "result.value")
+    if value == "null" { fail die("$sel is not actionable") }
+    value
+}
+
+pub fn Tab.goto(mut t: Tab, url: str, o: Opts) needs { Env } fails { Fail } {
+    t.loaded = false
+    let res = t.call("Page.navigate", "{\"url\":${q(url)}}")?
+    let err = jpath(res, "errorText")
+    if !err.is_empty() { fail die("navigation to $url failed: $err") }
+    if jraw(res, "loaderId").is_empty() { return }
+    let deadline = std.sys.Clock.now() + o.timeout_ms * 1000000
+    while !t.loaded {
+        let .Some(msg) = t.read(deadline)? else { fail die("timed out loading $url") }
+        if !msg.is_empty() && !msg.starts_with("{\"id\":") { t.event(msg)? }
+    }
+}
+
+/// No request in flight for `quiet_ms`.
+pub fn Tab.wait_idle(mut t: Tab, quiet_ms: u64, o: Opts) needs { Env } fails { Fail } {
+    let deadline = std.sys.Clock.now() + o.timeout_ms * 1000000
+    t.quiet_since = std.sys.Clock.now()
+    loop {
+        let now = std.sys.Clock.now()
+        if t.inflight.len() == 0 && now >= t.quiet_since + quiet_ms * 1000000 { return }
+        if now > deadline { fail die("network never went idle (${t.inflight.len()} requests in flight)") }
+        let next = if t.inflight.len() == 0 { t.quiet_since + quiet_ms * 1000000 } else { deadline }
+        if t.read(next)? is .Some(msg) {
+            if !msg.is_empty() && !msg.starts_with("{\"id\":") { t.event(msg)? }
+        }
+    }
+}
+
+pub fn Tab.mouse(mut t: Tab, kind: str, x: f64, y: f64) -> u64 needs { Env } fails { Fail } {
+    t.send("Input.dispatchMouseEvent", "{\"type\":\"$kind\",\"x\":$x,\"y\":$y,\"button\":\"${if kind == "mouseMoved" { "none" } else { "left" }}\",\"clickCount\":1}")?
+}
+
+pub fn Tab.click(mut t: Tab, sel: str, o: Opts) needs { Env } fails { Fail } {
+    let at = t.on_element(sel, "point", o)?
+    let x = jnum("{\"p\":${at.replace("[", "{\"x\":").replace(",", ",\"y\":").replace("]", "}")}}", "p.x")
+    let y = jnum("{\"p\":${at.replace("[", "{\"x\":").replace(",", ",\"y\":").replace("]", "}")}}", "p.y")
+    t.show_cursor(x, y)?
+    let a = t.mouse("mouseMoved", x, y)?
+    let b = t.mouse("mousePressed", x, y)?
+    let c = t.mouse("mouseReleased", x, y)?
+    let _ = t.reply(a, o.timeout_ms)?
+    let _ = t.reply(b, o.timeout_ms)?
+    let _ = t.reply(c, o.timeout_ms)?
+}
+
+pub fn Tab.fill(mut t: Tab, sel: str, text: str, replace: bool, o: Opts) needs { Env } fails { Fail } {
+    let then = if replace {
+        "e=>{e.scrollIntoView({block:'center'});e.focus();if(e.select)e.select();else if(e.isContentEditable)document.getSelection().selectAllChildren(e);return !e.disabled}"
+    } else {
+        "e=>{e.scrollIntoView({block:'center'});e.focus();return !e.disabled}"
+    }
+    let _ = t.on_element(sel, then, o)?
+    if t.rec.len() > 0 {
+        let at = t.on_element(sel, "e=>{const r=e.getBoundingClientRect();return r.left+Math.min(20,r.width/2)+' '+(r.top+r.height/2)}", o)?
+        let parts = at.replace("\"", "").split(" ")
+        if parts.len() == 2 { t.show_cursor(f64_or_zero(parts[0]), f64_or_zero(parts[1]))? }
+    }
+    if text.is_empty() && replace {
+        t.press("Delete")?
+    } else {
+        let _ = t.call("Input.insertText", "{\"text\":${q(text)}}")?
+    }
+}
+
+pub fn f64_or_zero(s: str) -> f64 {
+    try {
+        std.num.parse_f64(s)?
+    } catch {
+        std.Malformed { .. } => 0.0,
+    }
+}
+
+priv fn key_code(key: str) -> u64 {
+    match key {
+        "Enter" => 13,
+        "Tab" => 9,
+        "Escape" => 27,
+        "Backspace" => 8,
+        "Delete" => 46,
+        "ArrowLeft" => 37,
+        "ArrowUp" => 38,
+        "ArrowRight" => 39,
+        "ArrowDown" => 40,
+        "Home" => 36,
+        "End" => 35,
+        "PageUp" => 33,
+        "PageDown" => 34,
+        "Space" => 32,
+        _ => {
+            if key.len() != 1 { return 0 }
+            let c = key.byte(0)
+            if c >= 'a' && c <= 'z' { (c - 32).to_u64() } else { c.to_u64() }
+        },
+    }
+}
+
+/// Presses a key or a chord such as `Meta+a`.
+pub fn Tab.press(mut t: Tab, chord: str) needs { Env } fails { Fail } {
+    let parts = chord.split("+")
+    let mods: u64 = 0
+    for i in 0..parts.len() - 1 {
+        match parts[i] {
+            "Alt" => mods |= 1,
+            "Control" => mods |= 2,
+            "Meta" => mods |= 4,
+            "Shift" => mods |= 8,
+            _ => fail die("unknown modifier ${parts[i]}"),
+        }
+    }
+    let key = parts[parts.len() - 1].clone()
+    if key_code(key) == 0 { fail die("unknown key $key") }
+    let text = if key == "Enter" { "\r" } else if key == "Space" { " " } else if key.len() == 1 && mods & 7 == 0 { key.clone() } else { "" }
+    let name = if key == "Space" { " " } else { key.clone() }
+    let cmds = if (mods & 6) != 0 && (key == "a" || key == "A") { ",\"commands\":[\"selectAll\"]" } else { "" }
+    let body = "\"key\":${q(name)},\"modifiers\":$mods,\"windowsVirtualKeyCode\":${key_code(key)},\"nativeVirtualKeyCode\":${key_code(key)}"
+    let down = if text.is_empty() {
+        "{\"type\":\"rawKeyDown\",$body$cmds}"
+    } else {
+        "{\"type\":\"keyDown\",$body,\"text\":${q(text)}}"
+    }
+    let a = t.send("Input.dispatchKeyEvent", down)?
+    let b = t.send("Input.dispatchKeyEvent", "{\"type\":\"keyUp\",$body}")?
+    let _ = t.reply(a, 30000)?
+    let _ = t.reply(b, 30000)?
+}
+
+pub fn Tab.screenshot(mut t: Tab, path: str, sel: str, o: Opts) needs { Env } fails { Fail } {
+    let clip = ""
+    if !sel.is_empty() {
+        let r = t.on_element(sel, "e=>{e.scrollIntoView({block:'center'});const r=e.getBoundingClientRect();return {x:r.left+scrollX,y:r.top+scrollY,width:r.width,height:r.height,scale:1}}", o)?
+        clip = ",\"clip\":$r,\"captureBeyondViewport\":true"
+    }
+    let format = if path.ends_with(".jpg") || path.ends_with(".jpeg") { "jpeg" } else { "png" }
+    let res = t.call("Page.captureScreenshot", "{\"format\":\"$format\",\"optimizeForSpeed\":true$clip}")?
+    write_file(path, b64(jpath(res, "data"))?)?
+}
+
+pub fn Tab.download(mut t: Tab, sel: str, dir: str, o: Opts) -> str needs { Env } fails { Fail } {
+    mkdirs(dir)?
+    let abs = absolute(dir)?
+    t.call("Browser.setDownloadBehavior", "{\"behavior\":\"allowAndName\",\"browserContextId\":${q(t.context)},\"downloadPath\":${q(abs)},\"eventsEnabled\":true}")?
+    let had = t.downloads.len()
+    t.click(sel, o)?
+    let deadline = std.sys.Clock.now() + o.timeout_ms * 1000000
+    while t.downloads.len() == had {
+        let .Some(msg) = t.read(deadline)? else { fail die("no download finished after clicking $sel") }
+        if !msg.is_empty() && !msg.starts_with("{\"id\":") { t.event(msg)? }
+    }
+    let guid = t.downloads[t.downloads.len() - 1].clone()
+    let name = if t.download_name.is_empty() || t.download_name.contains("/") || t.download_name == ".." || t.download_name == "." { guid.clone() } else { t.download_name.clone() }
+    let out = std.path.join(abs, name)
+    try {
+        std.sys.Fs.rename(std.path.join(abs, guid), out)?
+    } catch {
+        std.sys.IoError { kind, .. } => fail die("download rename failed: ${kind.message()}"),
+    }
+    out
+}
+
+pub fn absolute(path: str) -> str needs { std.sys.Fs } fails { Fail } {
+    try {
+        std.path.resolve(path)?
+    } catch {
+        std.sys.IoError { kind, .. } => fail die("$path: ${kind.message()}"),
+    }
+}
+
+/// The accessibility tree as indented `role "name" [ref=N]` lines.
+pub fn Tab.snapshot(mut t: Tab) -> str needs { Env } fails { Fail } {
+    let res = t.call("Accessibility.getFullAXTree", "{}")?
+    render_ax(res)?
+}
+
+pub fn render_ax(res: str) -> str fails { Fail } {
+    let b: [u8] = res
+    let out = ""
+    let depth: Map<str, u64> = Map.new()
+    try {
+        let nodes = std.json.Cursor.new(b).field("nodes")?
+        loop {
+            let .Some(n) = nodes.next_elem()? else { break }
+            let id = n.field("nodeId")?.as_str()?
+            let parent = n.opt_str("parentId")? ?? ""
+            let d: u64 = depth.lookup(parent) ?? 0
+            let ignored = n.opt_bool("ignored")? ?? false
+            let role = ""
+            let name = ""
+            if n.opt_field("role")? is .Some(r) { role = r.opt_str("value")? ?? "" }
+            if n.opt_field("name")? is .Some(v) { name = v.opt_str("value")? ?? "" }
+            let shown = !ignored && role != "none" && role != "generic" && role != "InlineTextBox" && !(role == "StaticText" && name.trim().is_empty())
+            depth.insert(id, if shown { d + 1 } else { d })
+            if !shown { continue }
+            for _ in 0..d { out.push("  ") }
+            out.push("- ")
+            out.push(role)
+            if !name.is_empty() {
+                out.push(" ")
+                out.push(q(name))
+            }
+            if n.opt_field("value")? is .Some(v) {
+                if v.opt_str("value")? is .Some(val) {
+                    out.push(" value=")
+                    out.push(q(val))
+                }
+            }
+            if n.opt_u64("backendDOMNodeId")? is .Some(ref) { out.push(" [ref=$ref]") }
+            out.push("\n")
+        }
+    } catch {
+        std.json.Bad { .. } => fail die("unreadable accessibility tree"),
+    }
+    out
+}
+
+priv fn lines(xs: Vec<str>) -> str {
+    std.text.join(xs, "\n")
+}
+
+/// `expect` assertions retry until they hold or the timeout passes.
+pub fn Tab.expect(mut t: Tab, c: Cmd, o: Opts) needs { Env } fails { Fail } {
+    let what = c.arg(0)?
+    let check = match what {
+        "text" => "(()=>{const e=find(${q(c.arg(1)?)});return !!e&&(e.value!==undefined&&e.value!==''?String(e.value):e.textContent).includes(${q(c.arg(2)?)})})()",
+        "visible" => "!!find(${q(c.arg(1)?)})",
+        "hidden" => "!find(${q(c.arg(1)?)})",
+        "url" => "location.href.includes(${q(c.arg(1)?)})",
+        "title" => "document.title.includes(${q(c.arg(1)?)})",
+        "js" => "!!(${c.arg(1)?})",
+        _ => fail die("expect: unknown assertion $what"),
+    }
+    let body = "until(()=>($check),${o.timeout_ms},${q("expect ${line_of(Cmd { verb: what, args: c.args.slice(1, c.args.len()) })}")})"
+    let _ = t.eval_stable(js(body), o.timeout_ms)?
+}
+
+pub fn Tab.perform(mut b: Tab, c: Cmd, o: Opts) -> str needs { Env } fails { Fail } {
+        match c.verb {
+            "goto" => { b.goto(c.arg(0)?, o)? },
+            "click" => { b.click(c.arg(0)?, o)? },
+            "type" => { b.fill(c.arg(0)?, c.arg(1)?, false, o)? },
+            "fill" => { b.fill(c.arg(0)?, c.arg(1)?, true, o)? },
+            "press" => { b.press(c.arg(0)?)? },
+            "select" => {
+                let then = "e=>{const v=${q(c.arg(1)?)};const o=[...e.options].find(o=>o.value===v||o.label===v);if(!o)return null;e.value=o.value;e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));return true}"
+                let _ = b.on_element(c.arg(0)?, then, o)?
+            },
+            "wait" => {
+                let what = c.arg(0)?
+                if what == "networkidle" {
+                    b.wait_idle(parse_u64_or(c.arg_or(1, "500"), 500), o)?
+                } else if parse_u64_or(what, 0) > 0 {
+                    b.pump(parse_u64_or(what, 0))?
+                } else {
+                    let _ = b.on_element(what, "e=>true", o)?
+                }
+            },
+            "expect" => { b.expect(c, o)? },
+            "eval" => { return b.eval_stable(c.arg(0)?, o.timeout_ms)? },
+            "screenshot" => { b.screenshot(c.arg(0)?, c.arg_or(1, ""), o)? },
+            "snapshot" => { return b.snapshot()? },
+            "console" => {
+                b.pump(1)?
+                return lines(b.console)
+            },
+            "network" => {
+                b.pump(1)?
+                return lines(b.net)
+            },
+            "download" => { return b.download(c.arg(0)?, c.arg(1)?, o)? },
+            "cursor" => { b.enable_cursor()? },
+            _ => fail die("unknown action ${c.verb}"),
+        }
+        ""
+    }

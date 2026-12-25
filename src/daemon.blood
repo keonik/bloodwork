@@ -1,0 +1,225 @@
+namespace bloodhound
+
+priv const ACCEPTORS: u64 = 16
+
+pub fn socket_path() -> str needs { std.sys.Env, std.sys.Fs } fails { Fail } {
+    "${state_dir()?}/daemon.sock"
+}
+
+/// Newline-framed reads from a socket or stdin.
+pub struct LineBuf {
+    pub bytes: std.bytes.Bytes,
+    pub start: u64,
+}
+
+pub fn LineBuf.new() -> LineBuf { LineBuf { bytes: std.bytes.Bytes.new(), start: 0 } }
+
+pub fn LineBuf.take_line(mut b: LineBuf) -> Option<str> {
+    let v: [u8] = b.bytes.view_of()
+    for i in b.start..v.len() {
+        if v[i] == '\n' {
+            let line = std.text.from_utf8_lossy(v[b.start..i])
+            b.start = i + 1
+            return .Some(line)
+        }
+    }
+    if b.start > 0 {
+        let rest: Vec<u8> = []
+        rest.push_bytes(v[b.start..v.len()])
+        b.bytes = std.bytes.Bytes.from_vec(move rest)
+        b.start = 0
+    }
+    .None
+}
+
+priv fn send_line(fd: std.os.Fd, line: str) needs { Env } fails { Fail } {
+    try {
+        std.sys.Net.send(fd, "$line\n")?
+    } catch {
+        std.sys.IoError { kind, .. } => fail die("socket write: ${kind.message()}"),
+    }
+}
+
+priv fn recv_line(fd: std.os.Fd, mut b: LineBuf) -> Option<str> needs { Env } fails { Fail } {
+    loop {
+        if b.take_line() is .Some(l) { return .Some(l) }
+        let n = try {
+            std.sys.Net.recv_upto(fd, mut b.bytes, 65536)?
+        } catch {
+            std.sys.IoError { .. } => 0,
+        }
+        if n == 0 { return .None }
+    }
+}
+
+/// One JSON-RPC call to a running daemon; `.None` when none is listening.
+pub fn daemon_call(method: str, params: str) -> Option<str> needs { std.sys.Env, Env, std.sys.Unix } fails { Fail } {
+    let path = socket_path()?
+    if !exists(path) { return .None }
+    let opened = try {
+        Result<std.os.Fd, std.sys.IoError>.Ok(std.sys.Unix.connect(path)?)
+    } catch {
+        e => Result<std.os.Fd, std.sys.IoError>.Err(e),
+    }
+    match move opened {
+        .Err(_) => .None,
+        .Ok(fd) => {
+            defer std.sys.Net.close(move fd) ?? ()
+            send_line(fd, "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":${q(method)},\"params\":$params}")?
+            let buf = LineBuf.new()
+            let .Some(reply) = recv_line(fd, mut buf)? else { fail die("daemon hung up") }
+            let err = jpath(reply, "error.message")
+            if !err.is_empty() { fail die(err) }
+            .Some(jraw(reply, "result"))
+        },
+    }
+}
+
+/// `{"args":[...]}` as strings.
+pub fn str_list(json: str, key: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let b: [u8] = json
+    try {
+        if std.json.Cursor.new(b).opt_field(key)? is .Some(found) {
+            let arr = found
+            loop {
+                let .Some(v) = arr.next_elem()? else { break }
+                out.push(v.as_str()?)
+            }
+        }
+    } catch {
+        std.json.Bad { .. } => out.clear(),
+    }
+    out
+}
+
+priv struct Served {
+    url: str,
+    browser: str,
+    pid: u32,
+}
+
+priv fn dispatch(mut sessions: Vec<Session>, method: str, params: str, info: Served, stop: std.sync.Atomic<u64>) -> str needs { Env } fails { Fail } {
+    match method {
+        "browser.info" => "{\"url\":${q(info.url)},\"browser\":${q(info.browser)},\"pid\":${info.pid}}",
+        "act" => {
+            if sessions.is_empty() { sessions.push_linear(Session.open(info.url)?) }
+            let c = Cmd { verb: jpath(params, "verb"), args: str_list(params, "args") }
+            let o = Opts { timeout_ms: parse_u64_or(jraw(params, "timeout_ms"), 5000) }
+            let start = std.sys.Clock.now()
+            let out = sessions[0].act(resolve_cmd(c, jpath(params, "base")), o)?
+            "{\"output\":${q(out)},\"ms\":${ms_since(start)}}"
+        },
+        "session.test" => {
+            let log: Vec<Cmd> = if sessions.is_empty() { [] } else { sessions[0].log.clone() }
+            "{\"source\":${q(test_source(jpath(params, "name"), log))}}"
+        },
+        "session.close" => {
+            close_all(mut sessions)
+            "{}"
+        },
+        "shutdown" => {
+            stop.store(1, .Release)
+            "{}"
+        },
+        _ => fail die("unknown method $method"),
+    }
+}
+
+priv fn close_all(mut sessions: Vec<Session>) needs { Env } {
+    while sessions.len() > 0 {
+        try {
+            sessions.pop_linear()?.close()
+        } catch {
+            std.NotFound { .. } => return,
+        }
+    }
+}
+
+priv fn serve_conn(fd: std.os.Fd, info: Served, stop: std.sync.Atomic<u64>) needs { Env } {
+    let sessions: Vec<Session> = Vec.new_linear()
+    let buf = LineBuf.new()
+    try {
+        loop {
+            let .Some(line) = recv_line(fd, mut buf)? else { break }
+            let msg = try {
+                jsonrpc.parse_message(line)?
+            } catch {
+                jsonrpc.Error { .. } => fail die("not a JSON-RPC message"),
+            }
+            if msg is .Request(req) {
+                let out = std.bytes.Bytes.new()
+                try {
+                    let res = dispatch(mut sessions, req.method, req.params ?? "{}", info, stop)?
+                    jsonrpc.encode_result_raw_into(req.id, res, mut out)?
+                } catch {
+                    Fail { msg } => jsonrpc.encode_error_into(req.id, jsonrpc.RpcError.new(-32000, msg.clone()), mut out),
+                    jsonrpc.Error { .. } => jsonrpc.encode_error_into(req.id, jsonrpc.RpcError.new(-32603, "unencodable result"), mut out),
+                }
+                send_line(fd, std.text.from_utf8_lossy(out.view_of()))?
+            }
+        }
+    } catch {
+        Fail { msg } => std.sys.Stdio.eprintln("$CLI: client: $msg"),
+    }
+    close_all(mut sessions)
+    Vec.drain_with(move sessions) { move s => s.close() }
+}
+
+priv fn accept_loop(listener: std.os.Fd, info: Served, stop: std.sync.Atomic<u64>) needs { Env, std.sys.Unix } {
+    loop {
+        let got = try {
+            Result<std.os.Fd, std.sys.IoError>.Ok(std.sys.Unix.accept(listener)?)
+        } catch {
+            e => Result<std.os.Fd, std.sys.IoError>.Err(e),
+        }
+        match move got {
+            .Ok(fd) => {
+                serve_conn(fd, info, stop)
+                std.sys.Net.close(move fd) ?? ()
+            },
+            .Err(_) => return,
+        }
+    }
+}
+
+/// Keeps one browser warm and serves fresh contexts over a unix socket until `shutdown`,
+/// SIGINT or SIGTERM.
+pub fn serve(found: Found, headed: bool) needs { std.sys.Env, Env, std.sys.Unix, std.sys.Signals, std.tasks.Tasks } fails { Fail } {
+    if daemon_call("browser.info", "{}")? is .Some(_) { fail die("a daemon is already running") }
+    let path = socket_path()?
+    try {
+        let signals = std.sys.Signals.open([.Int, .Term, .Hup])?
+        defer signals.close() ?? ()
+        if exists(path) { std.sys.Fs.remove(path)? }
+        let listener = std.sys.Unix.listen_with_mode(path, 64, 0o600)?
+        defer std.sys.Net.close(move listener) ?? ()
+        let browser = launch(found.path, headed)?
+        let info = Served { url: browser.url.clone(), browser: found.name.clone(), pid: browser.pid }
+        let stop: std.sync.Atomic<u64> = std.sync.Atomic.new(0)
+        std.sys.Stdio.eprintln("$CLI: ${found.name} (pid ${browser.pid}) is warm; listening on $path")
+        scope {
+            let workers = Vec.new_linear()
+            for _ in 0..ACCEPTORS { workers.push_linear(fork { accept_loop(listener, info, stop) }) }
+            while stop.load(.Acquire) == 0 {
+                if signalled(signals) { break }
+            }
+            browser.stop()
+            std.sys.Fs.remove(path) ?? ()
+            std.sys.Process.exit(0)
+            Vec.drain_with(move workers) { move w => std.tasks.Task.cancel(move w) }
+        }
+    } catch {
+        std.sys.IoError { kind, path } => fail die("daemon: ${kind.message()} $path"),
+        _ => ?,
+    }
+}
+
+/// Waits up to 50ms for a stop signal; a broken watcher counts as one, so the browser is stopped.
+priv fn signalled(w: std.sys.SignalWatcher) -> bool needs { std.sys.Signals } {
+    try {
+        std.sys.Signals.wait(w, .Some(50000000))? is .Some(_)
+    } catch {
+        std.sys.IoError { .. } => true,
+    }
+}

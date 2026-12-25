@@ -1,0 +1,29 @@
+# Steps above the first `test` run before every test.
+goto /
+
+test "sign in shows a welcome"
+  fill #email ada@example.com
+  select #plan Pro
+  click "text=Sign in"
+  expect text #welcome "Welcome ada@example.com (pro)"
+  wait networkidle 100
+  console
+
+test "keyboard submit"
+  type #email bob@example.com
+  press Enter
+  expect text #welcome bob@
+  expect visible #welcome
+  expect js "document.getElementById('email').value === 'bob@example.com'"
+
+test "link, title and url"
+  click "text=Next page"
+  expect title Next
+  expect url next.html
+  expect text h1 "Second page"
+
+test "screenshots and download"
+  screenshot /tmp/bhound-out/page.png
+  screenshot /tmp/bhound-out/button.png button
+  download #dl /tmp/bhound-out/dl
+  snapshot

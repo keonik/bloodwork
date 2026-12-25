@@ -1,0 +1,60 @@
+namespace bloodhound
+
+pub struct Step {
+    pub line: u64,
+    pub cmd: Cmd,
+}
+
+pub struct Case {
+    pub file: str,
+    pub name: str,
+    pub steps: Vec<Step>,
+}
+
+/// Parses a test file. `test "name"` starts a case; steps above the first `test` run before
+/// every case in the file.
+pub fn parse_tests(file: str, text: str) -> Vec<Case> fails { Fail } {
+    let out: Vec<Case> = []
+    let setup: Vec<Step> = []
+    let line: u64 = 0
+    let lines = text.split("\n")
+    for raw in lines {
+        line += 1
+        let w = words(raw.trim())?
+        if w.is_empty() { continue }
+        if w[0] == "test" {
+            if w.len() != 2 { fail die("$file:$line: write `test \"name\"`") }
+            out.push(Case { file: file.clone(), name: w[1].clone(), steps: setup.clone() })
+        } else {
+            let step = Step { line, cmd: Cmd { verb: w[0].clone(), args: w.slice(1, w.len()) } }
+            if out.is_empty() {
+                setup.push(step)
+            } else {
+                out[out.len() - 1].steps.push(step)
+            }
+        }
+    }
+    if out.is_empty() { fail die("$file: no `test` in the file") }
+    out
+}
+
+/// Relative `goto` targets are taken against `base`.
+pub fn resolve_cmd(c: Cmd, base: str) -> Cmd {
+    if c.verb == "goto" && c.args.len() == 1 && c.args[0].starts_with("/") && !base.is_empty() {
+        let root = if base.ends_with("/") { base[0..base.len() - 1].clone() } else { base.clone() }
+        return Cmd { verb: "goto", args: ["$root${c.args[0]}"] }
+    }
+    c.clone()
+}
+
+test "setup steps are copied into every case" {
+    let cases = parse_tests("t", "goto /\ntest \"a\"\n  click #x\ntest \"b\"\n")?
+    assert cases.len() == 2
+    assert cases[0].steps.len() == 2
+    assert cases[1].steps.len() == 1
+}
+
+test "a relative goto takes the base" {
+    let c = resolve_cmd(Cmd { verb: "goto", args: ["/x"] }, "http://h:1/")
+    assert c.args[0] == "http://h:1/x"
+}
