@@ -2,7 +2,7 @@ namespace bloodwork
 
 priv const FPS: u64 = 30
 
-/// Bloodshot: screencast frames piped to ffmpeg at a constant frame rate as they arrive, and
+/// Blood Record: screencast frames piped to ffmpeg at a constant frame rate as they arrive, and
 /// the step times kept for chapters and captions.
 pub linear struct Rec {
     pub ffmpeg: std.sys.IoChild,

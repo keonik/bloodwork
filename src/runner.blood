@@ -14,7 +14,7 @@ pub struct RunConfig {
     pub timeout_ms: u64,
     /// Directory for failure screenshots, or `""`.
     pub artifacts: str,
-    /// Directory for one Bloodshot video per case, or `""`.
+    /// Directory for one Blood Record video per case, or `""`.
     pub shot: str,
     pub pace_ms: u64,
 }

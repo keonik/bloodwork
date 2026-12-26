@@ -83,7 +83,7 @@ printf 'bwork cold suite, headless shell, 4 workers      '; median 3 "$repo/buil
 printf 'playwright library, headless shell, 4 workers    '; PLAYWRIGHT_BROWSERS_PATH="$work/browsers" median 3 node baseline.mjs playwright suite $base 4 bundled
 
 for j in 1 4; do
-  calm; echo "== Bloodshot overhead, 50 tests, $j workers, pace 0"
+  calm; echo "== Blood Record overhead, 50 tests, $j workers, pace 0"
   printf 'recording off   '; median 3 "$repo/build/bwork" test --no-daemon -j $j --base $base "$repo/bench/suite50.bwork"
   printf 'recording on    '; median 3 "$repo/build/bwork" test --no-daemon -j $j --shot "$work/video" --pace 0 --base $base "$repo/bench/suite50.bwork"
 done

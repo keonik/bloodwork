@@ -24,8 +24,8 @@ priv const TOOLS: [(str, str, str, str); 17] = [
     ("browser_console", "console", "", "Console messages so far"),
     ("browser_network", "network", "", "Requests and responses so far"),
     ("browser_save_test", "", "name path", "Write the successful actions so far as a test file"),
-    ("bloodshot_start", "", "path pace_ms?", "Start recording an MP4 with cursor overlay and chapters"),
-    ("bloodshot_stop", "", "", "Finish the recording"),
+    ("brecord_start", "", "path pace_ms?", "Start recording an MP4 with cursor overlay and chapters"),
+    ("brecord_stop", "", "", "Finish the recording"),
 ]
 
 priv fn tool_entry(name: str, params: str, about: str, mut out: str) {
@@ -104,12 +104,12 @@ priv fn run_tool(mut s: Session, name: str, args: str, base: str) -> str needs {
         write_text(path, test_source(jpath(args, "name"), s.log))?
         return text_content("wrote $path (${s.log.len()} steps)")
     }
-    if name == "bloodshot_start" {
+    if name == "brecord_start" {
         if s.page.kind != .Cdp { fail die("recording needs a Chromium browser") }
         s.page.tabs[0].shot_start(jpath(args, "path"), parse_u64_or(jpath(args, "pace_ms"), 300))?
         return text_content("recording")
     }
-    if name == "bloodshot_stop" {
+    if name == "brecord_stop" {
         if s.page.kind != .Cdp { fail die("recording needs a Chromium browser") }
         s.page.tabs[0].shot_stop()?
         return text_content("recording saved")

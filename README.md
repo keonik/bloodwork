@@ -6,7 +6,7 @@ A browser test driver written in [Blood](https://github.com/anomalyco/blood). On
 
 ## Vision
 
-Run browser tests near instantly, using whatever browser is already on the machine. When there is none, fetch one with `bwork install`, or run server-rendered pages on the built-in headless engine (HTTP and the [Marrow](https://github.com/keonik/marrow) HTML parser and DOM). Let an agent drive it and write the tests. Record what happened well enough to show a person, with Bloodshot.
+Run browser tests near instantly, using whatever browser is already on the machine. When there is none, fetch one with `bwork install`, or run server-rendered pages on the built-in headless engine (HTTP and the [Marrow](https://github.com/keonik/marrow) HTML parser and DOM). Let an agent drive it and write the tests. Record what happened well enough to show a person, with Blood Record.
 
 Speed comes first, and every speed claim here has a measured number beside it.
 
@@ -116,7 +116,7 @@ Read these with care:
 - One Chrome process creates contexts one at a time, so 4 workers sharing one browser were no faster than 1. That is why each worker gets its own, and the daemon keeps `-j` of them (default 4).
 - The first launch of a freshly downloaded headless shell took about 1.2 s.
 
-**Bloodshot's cost** (`--shot`, `--pace 0`, 50 tests)
+**Blood Record's cost** (`--shot`, `--pace 0`, 50 tests)
 
 | | recording off | recording on |
 |---|---|---|
@@ -176,7 +176,7 @@ The pages are tiny, and headless fetches no stylesheets or images and lays nothi
 | console, network, networkidle, download | yes | expected | no (WebDriver has none) | `network` and `download` (links) |
 | parallel tests (`-j`) | yes | expected | no: one session at a time | yes |
 | warm daemon, MCP, bench | yes | expected | `bench` only | MCP and `bench` (no daemon needed) |
-| record, Bloodshot video | yes | expected | no | no |
+| record, Blood Record video | yes | expected | no | no |
 
 To enable Safari, run once: `sudo safaridriver --enable`.
 
@@ -199,7 +199,7 @@ To enable Safari, run once: `sudo safaridriver --enable`.
 
 ## Agents
 
-`bwork mcp` speaks MCP on stdio: `browser_goto`, `browser_snapshot`, `browser_click`, `browser_fill` and the rest, plus `browser_save_test`, `bloodshot_start` and `bloodshot_stop`. It uses the daemon's browser when one is running. A click on `ref=N` is saved to the test file as a stable selector.
+`bwork mcp` speaks MCP on stdio: `browser_goto`, `browser_snapshot`, `browser_click`, `browser_fill` and the rest, plus `browser_save_test`, `brecord_start` and `brecord_stop`. It uses the daemon's browser when one is running. A click on `ref=N` is saved to the test file as a stable selector.
 
 **Small models.** `bwork mcp --small` serves six tools, a page as short lines with stable refs, and answers every action with the page it left: 825 tokens of tool definitions against 1,897, and 358 against 2,031 for one page. `bwork agent` with `bwork do` or `bwork ext` offers the same from a shell or a Blood Lite extension. Measurements and the eval: [docs/agent-eval.md](docs/agent-eval.md).
 
@@ -209,7 +209,9 @@ To enable Safari, run once: `sudo safaridriver --enable`.
 
 `bwork mcp --browser real` drives the Chrome you already use, with your sign-ins, through a small extension. Off until you switch it on, limited to the sites you list, in its own window. Setup and the security model: [docs/real-browser.md](docs/real-browser.md).
 
-## Bloodshot (recording)
+## Blood Record (recording)
+
+Short name `brecord`. Not to be confused with `bwork record`, which writes a test from your clicks.
 
 Off unless you ask (`--shot DIR`). Screencast frames are piped to ffmpeg (`h264_videotoolbox`) at a constant 30 fps as they arrive. The pointer is a red ring drawn in the page, so it is in the frames; `--pace` (default 300 ms) holds after each move so a viewer can follow. Each step becomes an MP4 chapter and a line in a `.vtt` beside the video.
 
@@ -227,6 +229,12 @@ Off unless you ask (`--shot DIR`). Screencast frames are piped to ffmpeg (`h264_
 - On Safari, `bwork` has no `serve` or `mcp` support, and a `bwork` killed mid-run can leave safaridriver running with its session held.
 - The browser is killed, not closed, because a graceful close took 2.2 s. If `bwork` is killed, which is how some MCP clients end a server, a small `/bin/sh` watchdog per browser kills that browser and removes its profile within about a second.
 - The daemon trusts anyone who can open its socket (mode 0600) and serves 16 connections at once. Agent sessions use its first browser.
+
+## Changelog
+
+Unreleased
+
+- **Breaking:** the recording layer is now called Blood Record (it was Bloodshot), and its MCP tools are renamed: `bloodshot_start` is `brecord_start`, and `bloodshot_stop` is `brecord_stop`. The old names are gone. The `--shot` and `--pace` flags have not changed.
 
 ## v1
 
