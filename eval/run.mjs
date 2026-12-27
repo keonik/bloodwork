@@ -2,6 +2,7 @@
 //   node eval/run.mjs claude haiku|sonnet|... [--only id,id]
 //   node eval/run.mjs claude-full haiku        (the ordinary `bwork mcp` surface, to compare)
 //   BLOOD_LITE_BASE_URL=... BLOOD_LITE_API_KEY=... node eval/run.mjs lite MODEL [--only id,id]
+// SIGTERM stops it cleanly; the task it was on leaves nothing behind, so --only can redo it.
 // Writes eval/traces/<model>/<task>.jsonl (a summary line, then one line per tool call).
 import { spawn } from 'node:child_process';
 import http from 'node:http';
@@ -26,11 +27,22 @@ const MAX_TURNS = 20;
 const system = 'You operate a web browser with the tools given. Start with goto /. Every action returns the page as it is afterwards; elements have refs like e3. Do exactly what the task asks and no more. When done, reply with the answer or a one-line confirmation.';
 const names = full ? ['browser_goto', 'browser_snapshot', 'browser_click', 'browser_fill', 'browser_type', 'browser_press', 'browser_select', 'browser_wait'] : ['look', 'goto', 'click', 'fill', 'select', 'press'];
 const fullSystem = 'You operate a web browser with the tools given. Start with browser_goto /. browser_snapshot shows the page; elements have refs, used as the selector ref=N. Do exactly what the task asks and no more. When done, reply with the answer or a one-line confirmation.';
+// Stopped from outside: take the children down too and leave no trace for the unfinished task.
+const children = new Set();
+let current = null;
+for (const signal of ['SIGTERM', 'SIGINT']) {
+  process.on(signal, () => {
+    for (const child of children) child.kill();
+    if (current) rmSync(current, { recursive: true, force: true });
+    process.exit(75);
+  });
+}
+const track = (child) => { children.add(child); child.on('close', () => children.delete(child)); return child; };
 const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
 
 function run(cmd, args, env, cwd) {
   return new Promise((ok) => {
-    const child = spawn(cmd, args, { env, cwd, stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = track(spawn(cmd, args, { env, cwd, stdio: ['ignore', 'pipe', 'pipe'] }));
     let stdout = '', stderr = '';
     const timer = setTimeout(() => child.kill(), TIMEOUT);
     child.stdout.on('data', (d) => (stdout += d));
@@ -89,7 +101,7 @@ async function bloodLite(prompt, base, trace, work) {
   writeFileSync(path.join(guard, 'extension.json'), JSON.stringify({ command: [process.execPath, path.join(repo, 'eval/guard.mjs')], events: ['tool_call'] }));
   const env = { ...process.env, HOME: home, BWORK_AGENT: path.join(work, 'agent.sock'), BWORK_BROWSERS: process.env.BWORK_BROWSERS ?? path.join(os.homedir(), '.cache/bwork/browsers') };
   const { BLOOD_LITE_API_KEY, ...quiet } = env;
-  const agent = spawn(bwork, ['agent', '--browser', browser, '--base', base, '--trace', trace], { env: quiet, stdio: 'ignore' });
+  const agent = track(spawn(bwork, ['agent', '--browser', browser, '--base', base, '--trace', trace], { env: quiet, stdio: 'ignore' }));
   while (!existsSync(env.BWORK_AGENT)) await sleep(20);
   const proxy = await meter(process.env.BLOOD_LITE_BASE_URL);
   const r = await run(lite, ['-p', `${system}\n\nTask: ${prompt}`, '--model', model, '--mode', 'json', '--max-turns', String(MAX_TURNS), '--no-context-files', '--skills', 'off', '--permissions', 'auto'], { ...env, BLOOD_LITE_BASE_URL: proxy.url }, work);
@@ -109,6 +121,7 @@ for (const [id, prompt, score] of tasks) {
   await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
   const base = `http://127.0.0.1:${server.address().port}`;
   const work = mkdtempSync('/tmp/bwork-eval.');
+  current = work;
   const trace = path.join(work, 'trace.jsonl');
   const start = performance.now();
   const r = await (runner.startsWith('claude') ? claude : bloodLite)(prompt, base, trace, work);

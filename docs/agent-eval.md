@@ -19,18 +19,28 @@ BLOOD_LITE_BASE_URL=... BLOOD_LITE_API_KEY=... node eval/run.mjs lite MODEL   # 
 
 ## Results
 
-25 December 2026, Claude Code 2.1.358, headless shell, Apple M4 Max, one run per task. Tokens are all input tokens the model was sent, cached or not, summed over a task's turns. Time is wall clock for the whole agent process.
+Claude Code 2.1.358, headless shell, Apple M4 Max, one run per task. Tokens are all input tokens the model was sent, cached or not, summed over a task's turns. Time is wall clock for the whole agent process. `node eval/report.mjs` recomputes the table from the traces.
 
 | model, tools | passed | tool calls, mean (median) | input tokens, mean (median) | output tokens, mean | seconds, mean (median) |
 |---|---|---|---|---|---|
 | `claude-sonnet-5-6`, compact | 25/25 | 5.0 (4) | 9,973 (8,159) | 355 | 5.2 (4.8) |
 | `claude-haiku-5-5`, compact | 25/25 | 5.1 (4) | 12,522 (10,320) | 384 | 4.3 (3.8) |
 | `claude-haiku-5-5`, ordinary `bwork mcp` | 25/25 | 9.9 (8) | 27,470 (23,917) | 705 | 5.1 (4.3) |
-| local models through Blood Lite | **not run, waiting on key approval** | | | | |
+| `Qwen4-35B-A3B-oQ4e-mtp`, compact, local | 25/25 | 5.1 (4) | 10,157 (7,976) | 194 | 4.7 (3.7) |
+| `local/chat`, compact, local | 25/25 | 5.4 (5) | 11,441 (9,640) | 200 | 4.1 (3.8) |
+
+The Claude rows are from 25 December 2026, the local ones from 27 December. The local models ran through Blood Lite on the same Mac, one task at a time. `local/chat` is a gateway alias; which model stood behind it was not recorded.
 
 One scoring bug was found and fixed during the Haiku compact run: a correct answer that also named the runner-up was marked wrong. That task was run again; the table counts the rerun.
 
-**What this does not show.** Every run passed and no tool call failed, so these tasks are too easy to rank Claude models, and one run each says nothing about reliability. They are sized for models that are much weaker. The pages are small and made for the test.
+The local runs shared the machine with other work. A task was stopped and started over when another request reached the model server: once for Qwen, five times for `local/chat`. Stopped attempts are not in the table or the traces, and none was dropped for its result.
+
+**What this does not show.**
+
+- Every run passed and no browser action failed, local models included, so the tasks are too easy to rank any of these models. One run each says nothing about reliability.
+- Token counts are not comparable to the last digit: each model has its own tokenizer, and Blood Lite sends its own system prompt and four built-in tool definitions, which the hook then refuses to run.
+- The first Qwen task took 12.0 s against a median of 3.7 s, probably because the model was still loading.
+- The pages are small and made for the test. Real sites are longer and messier.
 
 ## What the compact tools are
 
@@ -57,17 +67,19 @@ Measured with `claude-haiku-5-5`, as the difference in input tokens with and wit
 
 ## What would help a small model most
 
-From the compact and ordinary runs of the same model:
+From the compact and ordinary runs of the same model (Haiku; the local models have only been run with the compact tools):
 
 1. **Answer every action with the page.** With the ordinary tools a click returns `ok` and the model must ask for a snapshot, so it makes about twice the calls (9.9 against 5.1). Each extra call resends the conversation.
-2. **A short page.** 358 tokens against 2,031 for the same page. This matters more for a local model, where the context is smaller and reading it is the slow part.
+2. **A short page.** 358 tokens against 2,031 for the same page. This should matter more for a local model, where the context is smaller.
 3. **Few tools.** Less to read and fewer wrong choices.
 
-Still to find out, and only a local run can: which mistakes weak models make here (wrong ref, stopping early, claiming success without doing the thing). The traces record each of them.
+With those in place, both local models used about as many calls and input tokens as the Claude models. These tasks exposed no weakness to fix, so the next step is a harder eval: longer pages, ambiguous controls, errors to recover from, and several runs per task.
 
 ## Is fine-tuning worth it?
 
-Not decided, because no local model has been run. What exists so far: 75 traces of about 500 tool calls, all from Claude and all successful. That is far too little to train on, and it shows no recovery from mistakes. It would become worth a try if a local model fails often on the tool protocol itself (bad refs, missing arguments, not looking at the result) rather than on reasoning; generating more tasks and traces is cheap (about 5 s each).
+Not on this evidence. Both local models passed all 25 tasks, and none of their 263 tool calls failed, so there is nothing here for training to improve. The existing traces would not help either: 125 easy successes with no recovery from a mistake.
+
+It becomes worth another look if a harder eval, or a much smaller model, fails on the tool protocol itself (bad refs, missing arguments, ignoring the returned page) and not on reasoning. Those failures would also be the training data.
 
 ## Traces
 
