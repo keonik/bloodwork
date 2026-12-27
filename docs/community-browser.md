@@ -2,7 +2,7 @@
 
 > A real browser, no Chrome, stupidly small.
 
-Written 27 December 2026. Nothing here is built.
+Written 27 December 2026, before the build. It was approved and built the same day, pinned to 0.1.9 rather than the 0.1.6 assessed here; the [README](../README.md#blood-browser-experimental) says what it does now and has the current numbers.
 
 ## The short answer
 

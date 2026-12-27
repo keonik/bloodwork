@@ -42,24 +42,51 @@ pub fn detect() -> Vec<Found> needs { std.sys.Fs, std.sys.Env } {
             Fail { .. } => continue,
         }
     }
+    if blood_browser(dir) is .Some(path) { out.push(Found { name: BLOOD_BROWSER, path, kind: .Cdp }) }
     out.push(Found { name: "headless", path: "(built in: HTTP and Marrow, no JavaScript)", kind: .Headless })
     out
 }
 
-/// The browser `--browser NAME` asks for; `auto` takes the first Chromium, else headless; an absolute path is
-/// taken as a Chromium binary.
+/// What `bwork install` fetched, else `~/.local/bin`, else `PATH`.
+priv fn blood_browser(dir: str) -> Option<str> needs { std.sys.Fs, std.sys.Env } {
+    let at = installed_path(dir, BLOOD_BROWSER)
+    if exists(at) {
+        try {
+            let path = read_file(at)?.trim().clone()
+            if exists(path) { return .Some(path) }
+        } catch {
+            Fail { .. } => {},
+        }
+    }
+    let dirs: Vec<str> = ["${std.sys.Env.var("HOME") ?? ""}/.local/bin"]
+    for d in (std.sys.Env.var("PATH") ?? "").split(":") { dirs.push(d.clone()) }
+    for d in dirs {
+        // A relative entry would run whatever the current directory holds.
+        if !d.starts_with("/") { continue }
+        let path = "$d/$BLOOD_BROWSER"
+        if exists(path) { return .Some(path) }
+    }
+    .None
+}
+
+/// The first of `installed` that `name` asks for. `auto` takes the first Chromium, else the
+/// built-in engine; Safari and Blood Browser are only by name.
+pub fn choose(installed: Vec<Found>, name: str) -> Option<Found> {
+    let chromium = installed.filter { f => f.kind == .Cdp && f.name != BLOOD_BROWSER }.len() > 0
+    for f in installed {
+        let auto = name == "auto" && f.name != BLOOD_BROWSER && (f.kind == .Cdp || (!chromium && f.kind == .Headless))
+        if f.name == name || auto { return .Some(Found { name: f.name.clone(), path: f.path.clone(), kind: f.kind }) }
+    }
+    .None
+}
+
+/// The browser `--browser NAME` asks for; an absolute path is taken as a Chromium binary.
 pub fn pick(name: str) -> Found needs { std.sys.Fs, std.sys.Env } fails { Fail } {
     if name.starts_with("/") {
         return Found { name: "custom", path: name.clone(), kind: .Cdp }
     }
-    let installed = detect()
-    let chromium = installed.filter { f => f.kind == .Cdp }.len() > 0
-    for f in installed {
-        // Without a Chromium, `auto` falls back to the built-in engine; Safari is only by name.
-        if f.name == name || (name == "auto" && (f.kind == .Cdp || (!chromium && f.kind == .Headless))) {
-            return Found { name: f.name.clone(), path: f.path.clone(), kind: f.kind }
-        }
-    }
+    if choose(detect(), name) is .Some(found) { return found }
+    if name == BLOOD_BROWSER { fail die("$BLOOD_BROWSER is not installed. `$CLI install $BLOOD_BROWSER` (13 MB. no Chrome harmed.)") }
     fail die("no browser named $name; `$CLI browsers` lists what is installed")
 }
 
@@ -183,4 +210,23 @@ pub fn remove_tree(path: str) needs { Env, std.tasks.Tasks } {
         if !exists(path) { return }
         nap(50)
     }
+}
+
+priv fn fake(name: str, kind: Kind) -> Found { Found { name: name.clone(), path: "/x", kind } }
+
+priv fn picked(installed: Vec<Found>, name: str) -> str {
+    match choose(installed, name) {
+        .Some(f) => f.name.clone(),
+        .None => "",
+    }
+}
+
+test "blood-browser is picked by name and never by auto" {
+    let both: Vec<Found> = [fake("chrome", .Cdp), fake(BLOOD_BROWSER, .Cdp), fake("headless", .Headless)]
+    assert picked(both, "auto") == "chrome"
+    assert picked(both, BLOOD_BROWSER) == BLOOD_BROWSER
+    let no_chrome: Vec<Found> = [fake(BLOOD_BROWSER, .Cdp), fake("headless", .Headless)]
+    assert picked(no_chrome, "auto") == "headless"
+    let without: Vec<Found> = [fake("headless", .Headless)]
+    assert choose(without, BLOOD_BROWSER) is .None
 }

@@ -41,10 +41,14 @@ priv fn platform() -> str needs { std.sys.Process } fails { Fail } {
 /// Downloads Google's "Chrome for Testing" build (`chromium`) or its smaller headless-only
 /// shell (`headless-shell`) with the system's `curl`, which verifies the TLS certificate.
 pub fn install(name: str) needs { Env, std.sys.Env } fails { Fail } {
+    if name == BLOOD_BROWSER {
+        install_blood_browser()?
+        return
+    }
     let key = match name {
         "chromium" => "chrome",
         "headless-shell" => "chrome-headless-shell",
-        _ => fail die("usage: $CLI install chromium|headless-shell"),
+        _ => fail die("usage: $CLI install chromium|headless-shell|$BLOOD_BROWSER"),
     }
     let start = std.sys.Clock.now()
     let dir = browsers_dir()
@@ -77,6 +81,43 @@ pub fn install(name: str) needs { Env, std.sys.Env } fails { Fail } {
     if !exists(bin) { fail die("$bin is not in the download") }
     write_text(installed_path(dir, name), bin)?
     say("$name $version ready: $CLI test --browser $name FILE")
+}
+
+/// Pinned here, checksums included, so that a moved or replaced release asset is refused.
+/// Changing the version means changing all three.
+priv const BB_VERSION: str = "0.1.9"
+priv const BB_RELEASES: str = "https://github.com/context-dot-dev/blood-browser/releases/download"
+
+priv fn install_blood_browser() needs { Env, std.sys.Env } fails { Fail } {
+    let (asset, sha, hasher) = match system_tool("/usr/bin/uname", ["-sm"])?.trim() {
+        "Darwin arm64" => ("macos-arm64", "3a8ed4794f0c86d65b046833ace289c33ee20fd72f6d35f6d63e524955721fd8", "/usr/bin/shasum"),
+        "Linux x86_64" => ("linux-x64", "a4aca7aed1f77ed6265aa50c7f36ed12b0102c3cbc45577a9b458fac29a42299", "/usr/bin/sha256sum"),
+        "Linux aarch64" => ("linux-arm64", "ca937ad07f1257a19f5ae2473a200d83d4dcd09d34b8beeadb8d9347a6970041", "/usr/bin/sha256sum"),
+        other => fail die("no $BLOOD_BROWSER build for $other"),
+    }
+    let dir = browsers_dir()
+    let target = "$dir/$BLOOD_BROWSER-$BB_VERSION"
+    let bin = "$target/$BLOOD_BROWSER"
+    if !exists(bin) {
+        mkdirs(target)?
+        let part = "$bin.part"
+        let gz = "$part.gz"
+        let url = "$BB_RELEASES/v$BB_VERSION/$BLOOD_BROWSER-$asset.gz"
+        say("downloading $url")
+        let _ = system_tool("/usr/bin/curl", ["-fsSL", "--proto", "=https", "-o", gz.clone(), url.clone()])?
+        let args: Vec<str> = if hasher.ends_with("shasum") { ["-a", "256", gz.clone()] } else { [gz.clone()] }
+        let got = system_tool(hasher, args)?
+        if !got.starts_with(sha) {
+            let _ = system_tool("/bin/rm", ["-f", gz.clone()])?
+            fail die("$url does not match its pinned SHA-256; nothing installed")
+        }
+        // Unpacked and made executable under another name, so that `bin` is never half there.
+        let _ = system_tool("/usr/bin/gunzip", ["-f", gz.clone()])?
+        let _ = system_tool("/bin/chmod", ["755", part.clone()])?
+        let _ = system_tool("/bin/mv", ["-f", part.clone(), bin.clone()])?
+    }
+    write_text(installed_path(dir, BLOOD_BROWSER), bin)?
+    say("$BLOOD_BROWSER $BB_VERSION ready (experimental): $CLI test --browser $BLOOD_BROWSER FILE")
 }
 
 priv fn file_size(path: str) -> u64 needs { std.sys.Fs } {

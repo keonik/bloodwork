@@ -5,6 +5,8 @@ namespace bloodwork
 pub const PRODUCT: str = "Bloodwork"
 pub const CLI: str = "bwork"
 /// The recording and presentation layer.
+/// The one engine that is somebody else's: https://github.com/context-dot-dev/blood-browser
+pub const BLOOD_BROWSER: str = "blood-browser"
 pub const SHOT: str = "Blood Record"
 pub const VERSION: str = "0.1.0"
 pub const TAGLINE: str = "A stupidly fast way to find out your website is broken."

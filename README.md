@@ -24,6 +24,8 @@ build/bwork record http://127.0.0.1:8765 -o mine.bwork
 build/bwork mcp --base http://127.0.0.1:8765     # for agents
 build/bwork install chromium                     # no Chrome? fetch one (or headless-shell)
 build/bwork test --browser headless --base http://127.0.0.1:8765 examples/static.bwork
+build/bwork install blood-browser                # experimental, only used when asked for
+build/bwork test --browser blood-browser --base http://127.0.0.1:8765 examples/smoke.bwork
 build/bwork stop
 ```
 
@@ -163,20 +165,44 @@ The pages are tiny, and headless fetches no stylesheets or images and lays nothi
 | navigate and assert | 4.6 ms | 4.0 ms | 2.6 ms |
 | click | 32.7 ms | 34.1 ms | 33.6 ms |
 
+## Blood Browser (experimental)
+
+[Blood Browser](https://github.com/context-dot-dev/blood-browser) is a headless browser written in Blood by Context.dev (MIT): its own JavaScript engine, layout and rasterizer, one 25 MB binary, driven over the DevTools Protocol. Chrome stays the default. `bwork` runs Blood Browser only for `--browser blood-browser` (or a path to it), and `auto` never picks it, even with nothing else installed.
+
+`bwork install blood-browser` downloads the pinned release, 0.1.9, and checks it against a SHA-256 built into `bwork` (macOS arm64, Linux x64 and arm64; only macOS arm64 has been run). Without that, `bwork` takes `~/.local/bin/blood-browser` or the first on `PATH`, whatever its version. `test`, `mcp`, `agent`, `serve`, `bench` and `--shot` work; `record` and `--headed` are refused, as it has no window. A daemon serving it is used only when `--browser blood-browser` is given.
+
+**A pass on it is not a pass on Chrome**, and each test run says so. It is days old, moving fast and unaudited, its TLS included. Why it was added, and what was measured before: [docs/community-browser.md](docs/community-browser.md).
+
+`bench/blood-browser.sh` runs the example suites and the 50 and 100-test suites on Chrome, the headless shell and Blood Browser, then measures. All of them pass on all three, `--shot` included (27 December 2026, Apple M4 Max, Blood Browser 0.1.9, Google Chrome 159 headless, `headless-shell` 159.0.8154.112, loopback, medians, each timing started with the 5-minute load under 6):
+
+| | Blood Browser | headless shell | Google Chrome, headless |
+|---|---|---|---|
+| one static test, new process (n=9) | **65 ms**, 45 MB | 165 ms, 241 MB | 363 ms, 671 MB |
+| 50 static tests, 1 worker (n=5) | **2.19 s**, 63 MB | 3.29 s, 316 MB | 5.85 s, 1.2 GB |
+| 50 static tests, 4 workers (n=5) | **0.62 s**, 239 MB | 1.00 s, 1.2 GB | 2.75 s, 4.4 GB |
+| 100-test app suite, 1 worker (n=5) | **21.0 s**, 109 MB | 24.1 s, 326 MB | 28.3 s, 1.2 GB |
+| 100-test app suite, 4 workers (n=5) | **5.15 s**, 330 MB | 6.07 s, 1.3 GB | 8.03 s, 4.6 GB |
+| cold launch to first page | **14 ms** | 84 ms | 237 ms |
+| context on demand | **0.2 ms** | 22 ms | 53 ms |
+| navigate and assert | **0.8 ms** | 2.6 ms | 4.0 ms |
+| click (with the stability wait) | 33.3 ms | 33.5 ms | 33.3 ms |
+
+Times are wall clock for the whole command; memory is peak resident memory summed over the process tree, which counts shared pages more than once. These are small local pages: nothing here says how it does on a heavy site. Where no JavaScript is needed, `headless` is still far ahead (4 ms, 4 MB for one test).
+
 ## What works per browser
 
-| | Chrome, downloaded `chromium` and `headless-shell` | Edge, Brave, Chromium | Safari | headless |
-|---|---|---|---|---|
-| Status | tested | same code path, not installed here, untested | tested on a **locked screen**, see below | tested, pages without JavaScript |
-| Isolation per test | browser context | browser context | new WebDriver session, serial only | new document and cookie jar |
-| goto, select, expect, eval | yes | expected | yes | yes, except `eval` and `expect js` |
-| click, fill, type, press | yes | expected | yes, scripted while the window is hidden (not `isTrusted`); native path untested | links, forms and controls; `press` only Enter and Space |
-| screenshot (page, element) | yes | expected | runs, but **black** while the screen is locked | no |
-| snapshot | real accessibility tree with `ref=N` | expected | yes: DOM approximation, no refs | DOM roles with `ref=N` |
-| console, network, networkidle, download | yes | expected | no (WebDriver has none) | `network` and `download` (links) |
-| parallel tests (`-j`) | yes | expected | no: one session at a time | yes |
-| warm daemon, MCP, bench | yes | expected | `bench` only | MCP and `bench` (no daemon needed) |
-| record, Blood Record video | yes | expected | no | no |
+| | Chrome, downloaded `chromium` and `headless-shell` | Edge, Brave, Chromium | Safari | headless | Blood Browser |
+|---|---|---|---|---|---|
+| Status | tested | same code path, not installed here, untested | tested on a **locked screen**, see below | tested, pages without JavaScript | experimental, macOS arm64 only |
+| Isolation per test | browser context | browser context | new WebDriver session, serial only | new document and cookie jar | browser context |
+| goto, select, expect, eval | yes | expected | yes | yes, except `eval` and `expect js` | yes |
+| click, fill, type, press | yes | expected | yes, scripted while the window is hidden (not `isTrusted`); native path untested | links, forms and controls; `press` only Enter and Space | yes |
+| screenshot (page, element) | yes | expected | runs, but **black** while the screen is locked | no | yes, its own rendering |
+| snapshot | real accessibility tree with `ref=N` | expected | yes: DOM approximation, no refs | DOM roles with `ref=N` | accessibility tree with `ref=N` |
+| console, network, networkidle, download | yes | expected | no (WebDriver has none) | `network` and `download` (links) | yes |
+| parallel tests (`-j`) | yes | expected | no: one session at a time | yes | yes |
+| warm daemon, MCP, bench | yes | expected | `bench` only | MCP and `bench` (no daemon needed) | yes |
+| record, Blood Record video | yes | expected | no | no | `--shot` only; no `record` |
 
 To enable Safari, run once: `sudo safaridriver --enable`.
 
@@ -234,6 +260,7 @@ Off unless you ask (`--shot DIR`). Screencast frames are piped to ffmpeg (`h264_
 
 Unreleased
 
+- Added: `--browser blood-browser`, an experimental engine that is used only when asked for, and `bwork install blood-browser`.
 - **Breaking:** the recording layer is now called Blood Record (it was Bloodshot), and its MCP tools are renamed: `bloodshot_start` is `brecord_start`, and `bloodshot_stop` is `brecord_stop`. The old names are gone. The `--shot` and `--pace` flags have not changed.
 - Fixed: `bwork` killed while its browser was starting left that browser running.
 
