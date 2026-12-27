@@ -37,11 +37,12 @@ curl -fsSL https://code.ionicframework.com/ionicons/2.0.1/fonts/ionicons.ttf -o 
 
 # The specs Playwright runs: upstream's, with four edits so the two tools face the same test.
 rm -rf e2e && cp -R realworld/specs/e2e e2e
-# 1. the one hard-coded public URL.  2. every explicit wait limit is bwork's one limit, 5 s.
-# 3. unique users and tags when workers run in parallel.
+# 1. the hard-coded public API URLs.  2. every explicit wait limit is bwork's one limit, 5 s.
+# 3. unique users, titles and tags when workers run in parallel.
 sed -i.bak "s#'https://api.realworld.show/api/tags'#\`\${process.env.API_BASE}/tags\`#" e2e/health.spec.ts
+sed -i.bak "s#^const API_BASE = 'https://api.realworld.show/api';#const API_BASE = process.env.API_BASE;#" e2e/error-handling.spec.ts e2e/user-fetch-errors.spec.ts
 sed -i.bak -E 's/timeout: [0-9]+ \}/timeout: 5000 }/g' e2e/*.spec.ts e2e/helpers/*.ts
-sed -i.bak 's/const timestamp = Date.now();/const timestamp = `${Date.now()}${process.env.TEST_WORKER_INDEX}`;/' e2e/helpers/auth.ts
+sed -i.bak 's/const timestamp = Date.now();/const timestamp = `${Date.now()}${process.env.TEST_WORKER_INDEX}`;/' e2e/helpers/auth.ts e2e/helpers/articles.ts
 sed -i.bak 's/`pag${Date.now()}`/`pag${Date.now()}${process.env.TEST_WORKER_INDEX}`/' e2e/*.spec.ts
 # 4. one assertion matches two links and fails under strict mode on every run; take the first.
 sed -i.bak "s#expect(page2.locator('a\[href=\"/login\"\]')).toBeVisible()#expect(page2.locator('a[href=\"/login\"]').first()).toBeVisible()#" e2e/comments.spec.ts

@@ -4,7 +4,7 @@
 // --work holds an @playwright/test install for suite100 (node_modules), or setup-app.sh's output for app.
 import { spawn, execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync, appendFileSync, readdirSync, rmSync, mkdirSync, copyFileSync, existsSync } from 'node:fs';
-import { createConnection } from 'node:net';
+import { createConnection, createServer } from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -18,7 +18,7 @@ const jobs = Number(args.jobs), reps = Number(args.reps), video = args.video ===
 const scratch = path.join(work, 'scratch');
 mkdirSync(scratch, { recursive: true });
 
-const freePort = () => 20000 + Math.floor(Math.random() * 20000);
+const freePort = () => new Promise((ok) => { const s = createServer().listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => ok(port)); }); });
 const listening = (port) => new Promise((ok, no) => {
   const end = Date.now() + 20000;
   const go = () => { const c = createConnection(port, '127.0.0.1', () => { c.end(); ok(); }); c.on('error', () => (Date.now() > end ? no(new Error(`nothing on ${port}`)) : setTimeout(go, 50))); };
@@ -30,12 +30,12 @@ const stop = (child) => new Promise((ok) => { if (child.exitCode !== null) retur
 // The server, brought up fresh for every run: the app starts each one from the same seeded database.
 let port, servers = [], appDir;
 async function up() {
-  port = freePort();
+  port = await freePort();
   if (suite === 'suite100') {
     servers = [start('node', [path.join(repo, 'examples/serve.mjs'), String(port)])];
     return listening(port);
   }
-  const api = port + 1, db = path.join(scratch, 'run.db'), seeded = path.join(work, 'seeded.db');
+  const api = await freePort(), db = path.join(scratch, 'run.db'), seeded = path.join(work, 'seeded.db');
   const backend = (file) => start('bun', [path.join(work, 'back/.output/server/index.mjs')], { cwd: path.join(work, 'back'), env: { ...process.env, PORT: String(api), HOST: '127.0.0.1', NITRO_PORT: String(api), NITRO_HOST: '127.0.0.1', JWT_SECRET: 'bench', DATABASE_URL: `file:${file}` } });
   if (!existsSync(seeded)) {
     copyFileSync(path.join(work, 'empty.db'), db);
@@ -168,7 +168,7 @@ const arms = video
 if (suite === 'suite100') execFileSync('node', [path.join(repo, 'bench/gen-suite100.mjs'), work]);
 else execFileSync('node', [path.join(here, 'port.mjs'), path.join(work, 'ported.bwork')]);
 
-const names = Object.keys(arms);
+const names = args.only ? [args.only] : Object.keys(arms);
 // Rep -1 warms the disk cache and is not recorded. The order rotates so drift hits every arm.
 for (let rep = -1; rep < reps; rep++) {
   for (let k = 0; k < names.length; k++) {

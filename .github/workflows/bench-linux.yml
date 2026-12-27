@@ -15,8 +15,13 @@ on:
 permissions:
   contents: read
 
+# pipefail: a crashed run must fail its job, not hide behind `tee`.
+defaults:
+  run:
+    shell: bash
+
 env:
-  REPS: ${{ inputs.reps || '2' }}
+  REPS: ${{ inputs.reps || '20' }}
   BLOOD_VERSION: 0.0.22
   PLAYWRIGHT_VERSION: 1.66.1
 
@@ -81,6 +86,8 @@ jobs:
           fi
           # Both tools run the browser sandboxed; Ubuntu needs this for a downloaded build.
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          # One settings test points at an image on a public host: fail it fast, the same for both.
+          echo '127.0.0.1 api.realworld.io' | sudo tee -a /etc/hosts >/dev/null
 
       - name: Record versions and the machine
         run: |

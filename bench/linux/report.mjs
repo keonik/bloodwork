@@ -17,14 +17,15 @@ function verdict(a, b) {
 }
 
 const out = [], detail = [];
-out.push('| suite | browser | workers | video | tool | runs | wall s, median (range) | peak memory MB (PSS), median (range) | runs with a failure | failed / executed | flaky tests | always failing |');
-out.push('|---|---|---|---|---|---|---|---|---|---|---|---|');
+out.push('| suite | browser | workers | video | tool | runs | wall s, median (range) | wall s, runs with no failure only | peak memory MB (PSS), median (range) | runs with a failure | failed / executed | flaky tests | always failing |');
+out.push('|---|---|---|---|---|---|---|---|---|---|---|---|---|');
 const verdicts = ['| suite | browser | workers | video | against | wall time | peak memory |', '|---|---|---|---|---|---|---|'];
 for (const [cell, all] of [...group(rows, (r) => [r.suite, r.browser, r.jobs, r.video].join('|'))].sort()) {
   const tools = group(all, (r) => r.tool);
   for (const [tool, runs] of [...tools].sort()) {
     const seen = new Map();
     let executed = 0, failed = 0, bad = 0;
+    const clean = [];
     // A test missing from a run (the run died) counts as failed.
     const names = new Set(runs.flatMap((r) => Object.keys(r.tests)));
     for (const r of runs) {
@@ -36,10 +37,11 @@ for (const [cell, all] of [...group(rows, (r) => [r.suite, r.browser, r.jobs, r.
         seen.set(t, [...(seen.get(t) ?? []), ok]);
       }
       if (here || r.exit !== 0) bad++;
+      else clean.push(r.wall_ms);
     }
     const flaky = [...seen].filter(([, v]) => v.includes(true) && v.includes(false));
     const broken = [...seen].filter(([, v]) => !v.includes(true));
-    out.push(`| ${cell.replaceAll('|', ' | ')} | ${tool} | ${runs.length} | ${spread(runs.map((r) => r.wall_ms), secs)} | ${spread(runs.map((r) => r.peak_pss_mb), mb)} | ${bad}/${runs.length} | ${failed}/${executed} (${(100 * failed / executed).toFixed(2)}%) | ${flaky.length} of ${names.size} | ${broken.length} |`);
+    out.push(`| ${cell.replaceAll('|', ' | ')} | ${tool} | ${runs.length} | ${spread(runs.map((r) => r.wall_ms), secs)} | ${clean.length ? `${spread(clean, secs)}, n=${clean.length}` : 'none'} | ${spread(runs.map((r) => r.peak_pss_mb), mb)} | ${bad}/${runs.length} | ${failed}/${executed} (${(100 * failed / executed).toFixed(2)}%) | ${flaky.length} of ${names.size} | ${broken.length} |`);
     for (const [t, v] of [...flaky, ...broken]) {
       const why = runs.map((r) => r.errors[t]).find(Boolean) ?? '';
       detail.push(`| ${cell.replaceAll('|', ' | ')} | ${tool} | ${t.replaceAll('|', '\\|')} | ${v.filter((ok) => !ok).length}/${v.length} | ${why.replace(/\s+/g, ' ').replaceAll('|', '\\|').slice(0, 160)} |`);
