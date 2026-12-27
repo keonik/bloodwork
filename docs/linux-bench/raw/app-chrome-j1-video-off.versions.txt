@@ -1,0 +1,13 @@
+runner image: ubuntu26 20261214.36.1
+Linux 7.0.0-1021-aws x86_64
+Ubuntu 26.04.1 LTS
+Model name:                              Intel(R) Xeon(R) 6975P-C
+cpus: 4
+               total        used        free      shared  buff/cache   available
+Mem:            15Gi       1.6Gi       9.8Gi        47Mi       4.3Gi        13Gi
+browser: Google Chrome 159.0.8154.58 
+browser path: /opt/google/chrome/chrome
+node v24.24.0, bun 1.5.0
+playwright 1.66.1
+blood 0.0.22 (#22a8a91f, store vintage #97d9c993)
+commit 4330bd0e09237d4f54265d94d8b909fe9bda1b95

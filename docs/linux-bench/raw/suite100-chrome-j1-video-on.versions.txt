@@ -1,0 +1,14 @@
+runner image: ubuntu26 20261214.36.1
+Linux 7.0.0-1024-azure x86_64
+Ubuntu 26.04.1 LTS
+Model name:                              AMD EPYC 7763 64-Core Processor
+cpus: 4
+               total        used        free      shared  buff/cache   available
+Mem:            15Gi       1.5Gi        10Gi        47Mi       3.6Gi        14Gi
+browser: Google Chrome 159.0.8154.58 
+browser path: /opt/google/chrome/chrome
+node v24.24.0, bun 1.5.0
+playwright 1.66.1
+blood 0.0.22 (#22a8a91f, store vintage #97d9c993)
+commit 4330bd0e09237d4f54265d94d8b909fe9bda1b95
+ffmpeg version 8.0.1-3ubuntu2 Copyright (c) 2000-2025 the FFmpeg developers
