@@ -75,35 +75,18 @@ pub linear struct Browser {
     pub url: str,
     pub profile: str,
     pub pid: u32,
-    pub watch: std.sys.IoChild,
 }
 
 /// A killed `bwork` cannot stop its browser, and clients do kill: an MCP host ends its server
-/// with a signal. So a shell outlives it, watching both, and takes the browser and its profile
-/// down if `bwork` goes first. In its own process group, so a signal to the group misses it.
-priv fn watchdog(pid: u32, profile: str) -> std.sys.IoChild needs { Env } fails { Fail } {
-    let cmd = std.sys.command("/bin/sh")
-    for a in [
-        "-c",
-        "while kill -0 $1 2>/dev/null; do kill -0 $0 2>/dev/null || { kill $1; sleep 1; rm -rf \"$2\"; break; }; sleep 1; done",
-        "${std.sys.Process.pid()}",
-        "$pid",
-        profile.clone(),
-    ] {
-        std.sys.arg(mut cmd, a)
-    }
-    try {
-        std.sys.spawn_io(cmd, std.sys.SpawnOptions {
-            stdin: std.sys.StdinMode.Null,
-            stdout: std.sys.Stream.Null,
-            stderr: std.sys.Stream.Null,
-            own_group: true,
-            reset_sigpipe: true,
-        })?
-    } catch {
-        std.sys.IoError { kind, .. } => fail die("cannot start /bin/sh: ${kind.message()}"),
-    }
-}
+/// with a signal. So the browser is started by a shell that first leaves a watcher behind, then
+/// becomes the browser (`exec`, same PID). There is no moment when the browser runs unwatched.
+/// The watcher kills the browser and removes its profile if `bwork` goes first, ignores signals
+/// meant for the group, and ends within a second of the browser.
+/// Arguments: this process's PID as `$0`, the profile, then the browser's command line.
+priv const WATCHED: str = r##"b=$$ p=$1; shift
+(trap '' HUP INT TERM
+while kill -0 $b; do kill -0 $0 || { kill $b; sleep 1; rm -rf "$p"; break; }; sleep 1; done) >/dev/null 2>&1 &
+exec "$@""##
 
 pub fn launch(bin: str, headed: bool) -> Browser needs { std.sys.Env, Env, std.tasks.Tasks } fails { Fail } {
     launch_in(state_dir()?, bin, headed)?
@@ -112,9 +95,14 @@ pub fn launch(bin: str, headed: bool) -> Browser needs { std.sys.Env, Env, std.t
 /// `launch` with the state directory already known, for workers, which cannot read the
 /// environment.
 pub fn launch_in(dir: str, bin: str, headed: bool) -> Browser needs { Env, std.tasks.Tasks } fails { Fail } {
+    // The shell would only report a missing browser to the log.
+    if !exists(bin) { fail die("cannot start $bin: no such file") }
     let profile = "$dir/profile-${std.sys.Process.pid()}-${std.sys.Clock.now()}"
     mkdirs(profile)?
-    let cmd = std.sys.command(bin)
+    let cmd = std.sys.command("/bin/sh")
+    for a in ["-c", WATCHED, "${std.sys.Process.pid()}", profile.clone(), bin.clone()] {
+        std.sys.arg(mut cmd, a)
+    }
     if !headed { std.sys.arg(mut cmd, "--headless=new") }
     for a in [
         "--remote-debugging-port=0",
@@ -162,15 +150,7 @@ pub fn launch_in(dir: str, bin: str, headed: bool) -> Browser needs { Env, std.t
             }
             let parts = text.trim().split("\n")
             if parts.len() == 2 {
-                let watch = try {
-                    watchdog(pid, profile.clone())?
-                } catch {
-                    Fail { msg } => {
-                        std.sys.IoChild.abort(move child)
-                        fail die(msg)
-                    }
-                }
-                return Browser { child, url: "ws://127.0.0.1:${parts[0]}${parts[1]}", profile, pid, watch }
+                return Browser { child, url: "ws://127.0.0.1:${parts[0]}${parts[1]}", profile, pid }
             }
         }
         if std.sys.Clock.now() > deadline {
@@ -185,8 +165,7 @@ pub fn launch_in(dir: str, bin: str, headed: bool) -> Browser needs { Env, std.t
 /// two seconds and the profile is thrown away, so there is nothing to save; Chrome's helper
 /// processes exit on their own when the parent goes.
 pub fn Browser.stop(move b: Browser) needs { Env, std.tasks.Tasks } {
-    let Browser { child, profile, watch, .. } = move b
-    std.sys.IoChild.abort(move watch)
+    let Browser { child, profile, .. } = move b
     std.sys.IoChild.abort(move child)
     remove_tree(profile)
 }

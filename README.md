@@ -227,7 +227,7 @@ Off unless you ask (`--shot DIR`). Screencast frames are piped to ffmpeg (`h264_
 - `record` captures clicks, fills, selects and Enter. It misses typed URLs, other keys, uploads, and writes no `expect` lines.
 - A `ref=` from a snapshot is stale after a navigation.
 - On Safari, `bwork` has no `serve` or `mcp` support, and a `bwork` killed mid-run can leave safaridriver running with its session held.
-- The browser is killed, not closed, because a graceful close took 2.2 s. If `bwork` is killed, which is how some MCP clients end a server, a small `/bin/sh` watchdog per browser kills that browser and removes its profile within about a second.
+- The browser is killed, not closed, because a graceful close took 2.2 s. If `bwork` is killed, which is how some MCP clients end a server, a small `/bin/sh` watchdog per browser kills that browser and removes its profile within about a second. It is in place before the browser starts, and costs about 2 ms per launch (one test on the headless shell: 102.4 ms without it in the launch path, 104.6 ms with it, medians of 60). `node bench/orphan-test.mjs` kills `bwork` at 14 points, most of them during start-up, and checks.
 - The daemon trusts anyone who can open its socket (mode 0600) and serves 16 connections at once. Agent sessions use its first browser.
 
 ## Changelog
@@ -235,6 +235,7 @@ Off unless you ask (`--shot DIR`). Screencast frames are piped to ffmpeg (`h264_
 Unreleased
 
 - **Breaking:** the recording layer is now called Blood Record (it was Bloodshot), and its MCP tools are renamed: `bloodshot_start` is `brecord_start`, and `bloodshot_stop` is `brecord_stop`. The old names are gone. The `--shot` and `--pace` flags have not changed.
+- Fixed: `bwork` killed while its browser was starting left that browser running.
 
 ## v1
 
