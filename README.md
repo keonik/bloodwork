@@ -6,7 +6,7 @@ A browser test driver written in [Blood](https://github.com/anomalyco/blood). On
 
 ## Vision
 
-Run browser tests near instantly, using whatever browser is already on the machine. When there is none, fetch one with `bwork install`, or run server-rendered pages on the built-in headless engine (HTTP and the [Marrow](https://github.com/keonik/marrow) HTML parser and DOM). Let an agent drive it and write the tests. Record what happened well enough to show a person, with Blood Record.
+Run browser tests near instantly, using whatever browser is already on the machine. When there is none, fetch one with `bwork install`, or run server-rendered pages on the built-in headless engine (HTTP and the [Fibrin](https://github.com/keonik/fibrin) HTML parser and DOM). Let an agent drive it and write the tests. Record what happened well enough to show a person, with Blood Record.
 
 Speed comes first, and every speed claim here has a measured number beside it.
 
@@ -69,14 +69,14 @@ Most of each test is the app's own delays and animations, which neither tool can
  test file ─┐
  JSON-RPC  ─┤→ Cmd {verb, args} → Page.perform ─┬─ Chrome/Edge/Brave/Chromium: DevTools over one websocket
  MCP tool  ─┤      (backend.blood)              ├─ Safari: WebDriver via safaridriver
- recording ─┘                                   └─ headless: HTTP, cookies, forms, Marrow DOM
+ recording ─┘                                   └─ headless: HTTP, cookies, forms, Fibrin DOM
 ```
 
 - **One shape for an action.** A test line, an RPC call, an MCP tool call and a recorded step are all a `Cmd`, so codegen is just printing the log.
 - **One browser and websocket per worker.** A fresh browser context per test, no shared demultiplexer, and the next context is built while the current test runs.
 - **Waiting happens in the page.** A `MutationObserver` resolves the moment the element or text appears, so there is no polling round trip.
 - **The daemon** (`serve`) keeps browsers warm on a unix socket (mode 0600). `bwork test` asks it for the browsers' addresses and drives them directly; other clients send `act {verb, args, base}`, `session.test {name}`, `session.close` or `shutdown` as newline-delimited JSON-RPC 2.0, and each connection gets its own isolated context.
-- **The seam for Marrow.** Blood traits are pure, so `Page` is a struct tagged by engine and not a trait object. The headless engine adds its state and one `perform(Cmd)`. From Marrow it needs: parse bytes to a document, `querySelector`, text and attribute reads, form-control state, and a role/name walk for `snapshot`. It will not run page scripts.
+- **The seam for Fibrin.** Blood traits are pure, so `Page` is a struct tagged by engine and not a trait object. The headless engine adds its state and one `perform(Cmd)`. From Fibrin it needs: parse bytes to a document, `querySelector`, text and attribute reads, form-control state, and a role/name walk for `snapshot`. It will not run page scripts. Fibrin was called Marrow until v0.2.0; `package.blood` pins a revision from before the rename, so the dependency and its namespace are still `marrow`.
 
 ## Benchmarks
 
@@ -129,7 +129,7 @@ That is roughly 220 ms more per test: an ffmpeg process to start, frames to enco
 
 ## Headless engine
 
-`--browser headless`, and what `--browser auto` picks when no Chromium-family browser is found. No browser process: `bwork` sends the HTTP requests itself (cookies, redirects, TLS), parses with Marrow and acts on the DOM. A click follows a link, submits a form or toggles a control; `fill`, `type`, `select` and `press Enter` edit the form that gets sent. Each test has its own cookie jar and tests run in parallel. `--artifacts` saves the page's HTML on failure.
+`--browser headless`, and what `--browser auto` picks when no Chromium-family browser is found. No browser process: `bwork` sends the HTTP requests itself (cookies, redirects, TLS), parses with Fibrin and acts on the DOM. A click follows a link, submits a form or toggles a control; `fill`, `type`, `select` and `press Enter` edit the form that gets sent. Each test has its own cookie jar and tests run in parallel. `--artifacts` saves the page's HTML on failure.
 
 It runs no JavaScript. Where only a script could act, the action fails and says so (`use --browser chrome`), as do `eval`, `expect js` and `screenshot`. Also missing: stylesheets (only `hidden` and inline `style` hide an element), recording, file upload and multipart forms, `meta` refresh, web storage, form validation beyond `required` and a missing `@`. It dials IPv4 only, opens a new connection per request, and its HTTPS is Blood's own TLS, which has not been audited.
 
