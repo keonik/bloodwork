@@ -34,7 +34,7 @@ Playwright's 53 app failures, all at 4 workers, are two tests that depend on wha
 
 ## The real app
 
-[RealWorld "Conduit"](https://github.com/realworld-apps/realworld): the [Angular front end](https://github.com/realworld-apps/angular-realworld-example-app) (`a7a19c5`) and the [Nitro, Prisma and SQLite backend](https://github.com/realworld-apps/nitro-prisma-zod-realworld-example-app) (`80a168e`), both on the runner, with the database reset to the same seed before every run. Its e2e specs have 140 tests.
+[RealWorld "Conduit"](https://github.com/realworld-apps/realworld): the [Angular front end](https://github.com/realworld-apps/angular-realworld-example-app) (`a7a19c5`) and the [Nitro, Prisma and SQLite backend](https://github.com/realworld-apps/nitro-prisma-zod-realworld-example-app) (`80a168e`), both on the runner, with the database reset to the same seed before every run. For both tools, the icon font is served locally, the web fonts are dropped and `api.realworld.io` resolves to the runner itself, so one test image never loads. Its e2e specs have 140 tests.
 
 | tests | count |
 |---|---|
@@ -127,7 +127,7 @@ A cell is one job on one machine, with the tools taking turns. Under 10% apart i
 | suite100 | headless-shell | 4 | playwright | 100 | 153.2 | vp9,1280,720,25/1,1.400000 |
 | suite100 | headless-shell | 4 | playwright-default-size | 100 | 148.64999999999998 | vp9,800,450,25/1,1.280000 |
 
-Both wrote 100 files per run. bwork's are about a quarter to a third as long: Playwright's clips carry a tail of about a second, and bwork ran with `--pace 0`. One bwork clip was checked by eye on a Mac and showed the whole flow; they were not compared frame by frame.
+Both wrote 100 files per run. bwork's are a fifth to two fifths as long: Playwright's clips carry a tail of about a second, and bwork ran with `--pace 0`. One bwork clip was checked by eye on a Mac and showed the whole flow; they were not compared frame by frame.
 
 ## Setup
 
