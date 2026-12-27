@@ -9,7 +9,7 @@ on:
         description: Recorded runs per tool per cell
         default: "20"
   push:
-    branches: [keonik/barramundi]
+    branches: [keonik/linux-bwork-playwright-benchmark]
     paths: [.github/workflows/bench-linux.yml, bench/**, src/**]
 
 permissions:
