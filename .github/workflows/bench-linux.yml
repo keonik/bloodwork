@@ -1,0 +1,140 @@
+name: bench-linux
+
+# bwork against @playwright/test on GitHub-hosted runners. Shared runners are noisy: every cell
+# alternates the tools on one machine, and results are read with their spread.
+on:
+  workflow_dispatch:
+    inputs:
+      reps:
+        description: Recorded runs per tool per cell
+        default: "20"
+  push:
+    branches: [keonik/barramundi]
+    paths: [.github/workflows/bench-linux.yml, bench/**, src/**]
+
+permissions:
+  contents: read
+
+env:
+  REPS: ${{ inputs.reps || '2' }}
+  BLOOD_VERSION: 0.0.22
+  PLAYWRIGHT_VERSION: 1.66.1
+
+jobs:
+  bench:
+    name: ${{ matrix.suite }} ${{ matrix.browser }} j${{ matrix.jobs }} video-${{ matrix.video }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [suite100, app]
+        browser: [chrome, headless-shell]
+        jobs: [1, 4]
+        video: ["off", "on"]
+        exclude:
+          - suite: app
+            video: "on"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.5.0
+
+      - name: Build bwork
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/blood" && cd "$RUNNER_TEMP/blood"
+          tar=blood-$BLOOD_VERSION-linux-x86_64.tar.gz
+          gh release download "v$BLOOD_VERSION" -R anomalyco/blood -p "$tar" -p SHA256SUMS.txt
+          sha256sum -c SHA256SUMS.txt --ignore-missing
+          tar xzf "$tar"
+          cd "$GITHUB_WORKSPACE"
+          "$RUNNER_TEMP/blood/blood" pkg fetch
+          "$RUNNER_TEMP/blood/blood" build bloodwork.main -o build/bwork
+
+      - name: Install the suite and browser
+        run: |
+          work=$RUNNER_TEMP/work
+          if [ "${{ matrix.suite }}" = app ]; then
+            bench/linux/setup-app.sh "$work" "$PLAYWRIGHT_VERSION"
+            pw=$work/front
+          else
+            mkdir -p "$work" && (cd "$work" && npm init -y >/dev/null && npm install --silent --no-audit --no-fund "@playwright/test@$PLAYWRIGHT_VERSION")
+            pw=$work
+          fi
+          (cd "$pw" && npx playwright install --with-deps chromium-headless-shell)
+          if [ "${{ matrix.browser }}" = chrome ]; then
+            exe=/opt/google/chrome/chrome
+          else
+            exe=$(find ~/.cache/ms-playwright -type f -name chrome-headless-shell | head -1)
+          fi
+          echo "EXE=$exe" >> "$GITHUB_ENV"
+          echo "WORK=$work" >> "$GITHUB_ENV"
+          if [ "${{ matrix.video }}" = on ]; then
+            sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null
+            echo "$GITHUB_WORKSPACE/bench/linux/shim" >> "$GITHUB_PATH"
+          fi
+          # Both tools run the browser sandboxed; Ubuntu needs this for a downloaded build.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
+      - name: Record versions and the machine
+        run: |
+          {
+            echo "runner image: $ImageOS $ImageVersion"
+            uname -srm
+            . /etc/os-release && echo "$PRETTY_NAME"
+            lscpu | grep 'Model name'
+            echo "cpus: $(nproc)"
+            free -h | head -2
+            echo "browser: $("$EXE" --version 2>/dev/null || echo "$EXE")"
+            echo "browser path: $EXE"
+            echo "node $(node -v), bun $(bun -v)"
+            echo "playwright $PLAYWRIGHT_VERSION"
+            "$RUNNER_TEMP/blood/blood" --version
+            echo "commit $GITHUB_SHA"
+            [ "${{ matrix.video }}" = on ] && /usr/bin/ffmpeg -version | head -1
+            true
+          } | tee versions.txt
+
+      - name: Run
+        run: |
+          id=${{ matrix.suite }}-${{ matrix.browser }}-j${{ matrix.jobs }}-video-${{ matrix.video }}
+          echo "ID=$id" >> "$GITHUB_ENV"
+          mkdir -p results && cp versions.txt "results/$id.versions.txt"
+          # One full run of upstream's own test:e2e first, so the ported subset has a reference.
+          if [ "${{ matrix.suite }}" = app ] && [ "${{ matrix.jobs }}" = 1 ]; then
+            node bench/linux/run.mjs --suite app --work "$WORK" --bwork build/bwork --exe "$EXE" --browser ${{ matrix.browser }} \
+              --jobs 1 --video off --reps 1 --all 1 --out "$RUNNER_TEMP/full.jsonl" | tee "results/$id.full.log"
+          fi
+          node bench/linux/run.mjs --suite ${{ matrix.suite }} --work "$WORK" --bwork build/bwork --exe "$EXE" --browser ${{ matrix.browser }} \
+            --jobs ${{ matrix.jobs }} --video ${{ matrix.video }} --reps "$REPS" --out "results/$id.jsonl" | tee "results/$id.log"
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: results-${{ env.ID }}
+          path: results
+
+  report:
+    needs: bench
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: results-*
+          path: results
+          merge-multiple: true
+      - run: |
+          node bench/linux/report.mjs results/*.jsonl | tee results/report.md
+          cat results/report.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: report
+          path: results
