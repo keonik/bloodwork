@@ -1,6 +1,14 @@
 Lock {
   deps: [
     LockedDep {
+      name: "fibrin"
+      url: "https://github.com/keonik/fibrin.git"
+      version: "0.2.1"
+      ref: "refs/tags/v0.2.1"
+      commit: "867ede7316ef5d79691e1f8aab04326f5c105a03"
+      hash: "blake3:5693a3b509d877c041925a3020c291a4c62f5ca5c730524cc1d8efefa9dd9b87"
+    }
+    LockedDep {
       name: "http"
       url: "https://github.com/anomalyco/blood.git"
       version: "0.1.0"
@@ -19,13 +27,6 @@ Lock {
       commit: "0d07ddcf89721ce27cff19f8a346029fc0f28937"
       hash: "blake3:41d94d17797aa70591255e8350522f6fee84d15800afbc9c3104dd71a4692001"
       path: "pkg/jsonrpc"
-    }
-    LockedDep {
-      name: "marrow"
-      url: "https://github.com/keonik/marrow.git"
-      version: "0.1.0"
-      commit: "0cd62cf819747094a65bfa3a9f1fa939038395d8"
-      hash: "blake3:e300ffeb5fc979c749451982827cf1eb6ea790c65c75034334c620b89746ffd7"
     }
     LockedDep {
       name: "schedule"
