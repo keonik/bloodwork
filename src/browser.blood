@@ -43,7 +43,7 @@ pub fn detect() -> Vec<Found> needs { std.sys.Fs, std.sys.Env } {
         }
     }
     if blood_browser(dir) is .Some(path) { out.push(Found { name: BLOOD_BROWSER, path, kind: .Cdp }) }
-    out.push(Found { name: "headless", path: "(built in: HTTP and Marrow, no JavaScript)", kind: .Headless })
+    out.push(Found { name: "headless", path: "(built in: HTTP and Fibrin, no JavaScript)", kind: .Headless })
     out
 }
 

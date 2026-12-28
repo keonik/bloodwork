@@ -7,7 +7,7 @@ Written 27 December 2026, before the build. It was approved and built the same d
 ## The short answer
 
 - **Package:** [Blood Browser](https://github.com/context-dot-dev/blood-browser) by Context.dev, v0.1.6.
-- **Support it now?** Yes, as an opt-in, experimental backend: `--browser blood-browser`. Not in `auto`, and not as a replacement for Marrow.
+- **Support it now?** Yes, as an opt-in, experimental backend: `--browser blood-browser`. Not in `auto`, and not as a replacement for Marrow (now Fibrin).
 - **Why it is cheap:** it speaks the Chrome DevTools Protocol and writes `DevToolsActivePort`. The unmodified `bwork` already drives it with `--browser /path/to/blood-browser`.
 
 ## Which package

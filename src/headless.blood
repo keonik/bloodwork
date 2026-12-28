@@ -2,7 +2,7 @@ namespace bloodwork
 
 priv const MAX_HOPS: u64 = 20
 
-/// The Blood headless engine: HTTP, cookies, redirects and forms over Marrow's DOM. No scripts,
+/// The Blood headless engine: HTTP, cookies, redirects and forms over Fibrin's DOM. No scripts,
 /// no layout and no pixels. One `Web` is one isolated context.
 pub struct Web {
     pub doc: marrow.Document,
