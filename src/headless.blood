@@ -5,7 +5,7 @@ priv const MAX_HOPS: u64 = 20
 /// The Blood headless engine: HTTP, cookies, redirects and forms over Fibrin's DOM. No scripts,
 /// no layout and no pixels. One `Web` is one isolated context.
 pub struct Web {
-    pub doc: marrow.Document,
+    pub doc: fibrin.Document,
     /// `""` until the first `goto`.
     pub url: str,
     pub jar: http.CookieJar,
@@ -20,7 +20,7 @@ pub fn Web.new() -> Web needs { std.sys.Random } fails { Fail } {
     } catch {
         std.sys.IoError { kind, .. } => fail die("no randomness for the cookie jar: ${kind.message()}"),
     }
-    Web { doc: marrow.Document.new(), url: "", jar, focus: 0, net: [] }
+    Web { doc: fibrin.Document.new(), url: "", jar, focus: 0, net: [] }
 }
 
 priv struct Fetched {
@@ -124,7 +124,7 @@ priv fn resolve(base: str, href: str) -> str fails { Fail } {
 
 priv fn Web.load(mut w: Web, method: str, url: str, form: str) needs { Env } fails { Fail } {
     let got = w.request(method, url, form)?
-    w.doc = marrow.parse(got.body)
+    w.doc = fibrin.parse(got.body)
     w.url = got.url.clone()
     w.focus = 0
 }
@@ -266,9 +266,9 @@ priv fn Web.find(w: Web, sel: str) -> Option<u32> fails { Fail } {
     }
     if !sel.starts_with("text=") {
         let compiled = try {
-            marrow.compile(sel)?
+            fibrin.compile(sel)?
         } catch {
-            marrow.SelectorError { at } => fail die("bad selector $sel at byte $at"),
+            fibrin.SelectorError { at } => fail die("bad selector $sel at byte $at"),
         }
         for n in compiled.select_all(w.doc, w.doc.root()) {
             if w.visible(n) { return .Some(n) }
@@ -299,9 +299,9 @@ priv fn Web.find(w: Web, sel: str) -> Option<u32> fails { Fail } {
 /// Every element a CSS selector matches, shown or not.
 priv fn Web.matches(w: Web, sel: str) -> Vec<u32> fails { Fail } {
     let compiled = try {
-        marrow.compile(sel)?
+        fibrin.compile(sel)?
     } catch {
-        marrow.SelectorError { at } => fail die("bad selector $sel at byte $at"),
+        fibrin.SelectorError { at } => fail die("bad selector $sel at byte $at"),
     }
     compiled.select_all(w.doc, w.doc.root())
 }
@@ -806,7 +806,7 @@ pub fn Web.perform(mut w: Web, c: Cmd, o: Opts) -> str needs { Env } fails { Fai
         "goto" => {
             let to = c.arg(0)?
             if to == "about:blank" {
-                w.doc = marrow.Document.new()
+                w.doc = fibrin.Document.new()
                 w.url = to
                 w.focus = 0
             } else {
@@ -857,7 +857,7 @@ test "links resolve against the page" {
 test "find and snapshot read what HTML shows" {
     provide { std.sys.Host } {
         let w = Web.new()?
-        w.doc = marrow.parse("<title>T</title><p hidden id=h>no</p><a href=/x><b>Go</b></a><p>Go away</p>")
+        w.doc = fibrin.parse("<title>T</title><p hidden id=h>no</p><a href=/x><b>Go</b></a><p>Go away</p>")
         w.url = "http://h/"
         assert w.find("#h")?.is_none()
         let hit = w.need("text=Go")?

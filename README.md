@@ -76,7 +76,7 @@ Most of each test is the app's own delays and animations, which neither tool can
 - **One browser and websocket per worker.** A fresh browser context per test, no shared demultiplexer, and the next context is built while the current test runs.
 - **Waiting happens in the page.** A `MutationObserver` resolves the moment the element or text appears, so there is no polling round trip.
 - **The daemon** (`serve`) keeps browsers warm on a unix socket (mode 0600). `bwork test` asks it for the browsers' addresses and drives them directly; other clients send `act {verb, args, base}`, `session.test {name}`, `session.close` or `shutdown` as newline-delimited JSON-RPC 2.0, and each connection gets its own isolated context.
-- **The seam for Fibrin.** Blood traits are pure, so `Page` is a struct tagged by engine and not a trait object. The headless engine adds its state and one `perform(Cmd)`. From Fibrin it needs: parse bytes to a document, `querySelector`, text and attribute reads, form-control state, and a role/name walk for `snapshot`. It will not run page scripts. Fibrin was called Marrow until v0.2.0; `package.blood` pins a revision from before the rename, so the dependency and its namespace are still `marrow`.
+- **The seam for Fibrin.** Blood traits are pure, so `Page` is a struct tagged by engine and not a trait object. The headless engine adds its state and one `perform(Cmd)`. From Fibrin it needs: parse bytes to a document, `querySelector`, text and attribute reads, form-control state, and a role/name walk for `snapshot`. It will not run page scripts.
 
 ## Benchmarks
 
