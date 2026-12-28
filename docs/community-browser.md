@@ -7,7 +7,7 @@ Written 27 December 2026, before the build. It was approved and built the same d
 ## The short answer
 
 - **Package:** [Blood Browser](https://github.com/context-dot-dev/blood-browser) by Context.dev, v0.1.6.
-- **Support it now?** Yes, as an opt-in, experimental backend: `--browser blood-browser`. Not in `auto`, and not as a replacement for Marrow (now Fibrin).
+- **Support it now?** Yes, as an opt-in, experimental backend: `--browser blood-browser`. Not in `auto`, and not as a replacement for Marrow (now aloha-html).
 - **Why it is cheap:** it speaks the Chrome DevTools Protocol and writes `DevToolsActivePort`. The unmodified `bwork` already drives it with `--browser /path/to/blood-browser`.
 
 ## Which package
@@ -97,7 +97,7 @@ Google Chrome took 8.2 s and 4.6 GB for the suite with 4 workers. Headless (Marr
 
 ### Parser speed
 
-Not re-run. Fibrin (Marrow's new name) measured these on 26 December over 22 real pages ([RESULTS.md](https://github.com/keonik/fibrin/blob/main/bench/RESULTS.md#against-the-other-new-parsers-blood-0023)), parsing only, on Blood 0.0.23, against Blood Browser at `7930f96`:
+Not re-run. aloha-html (Marrow then, Fibrin after that) measured these on 26 December over 22 real pages ([RESULTS.md](https://github.com/keonik/aloha-html/blob/main/bench/RESULTS.md#against-the-other-new-parsers-blood-0023)), parsing only, on Blood 0.0.23, against Blood Browser at `7930f96`:
 
 | parser | MB/s | peak memory, 16 MB spec | same output as Marrow |
 |---|---|---|---|
