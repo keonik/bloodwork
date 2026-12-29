@@ -5,8 +5,8 @@ Lock {
       url: "https://github.com/keonik/aloha-html.git"
       version: "0.3.0"
       ref: "refs/tags/v0.3.0"
-      commit: "98ff2b474266883c1e34bdad370d8e73d49d759d"
-      hash: "blake3:62eb7a601427a767152fa5eacf4dce15b66e094bc28101bcae0d8dc73edb58c3"
+      commit: "37440517de6df5d74eae6cbcbcc756962e478ff4"
+      hash: "blake3:c1a7e65b6ac2257b079507afe0c883b608c487cea05062b35f6df740601f99b7"
     }
     LockedDep {
       name: "http"
