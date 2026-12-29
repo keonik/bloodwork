@@ -5,7 +5,7 @@
 <h1>Bloodwork bridge</h1>
 <div id="status"></div>
 <label><input type="checkbox" id="enabled"> Let a local agent drive this browser</label>
-<label>Sites it may open, read and click, one per line<textarea id="sites" rows="5" placeholder="example.com"></textarea></label>
+<label>Sites it may open, read and click, one per line<textarea id="sites" rows="5" placeholder="example.com"></textarea><small>Without a port, only the usual web ports (80 and 443). Write any other, as in 127.0.0.1:8765.</small></label>
 <label><input type="checkbox" id="useMyTabs"> Also let it use my own tabs on those sites<small>Protection is weaker in your own tabs. Leave this off unless you need it.</small></label>
 <button id="save">Save</button>
 <script src="popup.js"></script>

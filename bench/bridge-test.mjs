@@ -150,6 +150,30 @@ try {
   }
   console.log('median of 20, one bwork process each:', JSON.stringify(times));
 
+  // An entry without a port is the usual web ports, not every service on the host.
+  const source = readFileSync(path.join(repo, 'extension/background.js'), 'utf8');
+  const allowed = new Function(`${source.match(/^function allowed[\s\S]*?^}/m)[0]}; return allowed;`)();
+  for (const [entry, url, want] of [
+    ['example.com', 'http://example.com/', true], ['example.com', 'https://example.com/', true], ['example.com', 'https://a.example.com/', true],
+    ['example.com', 'http://example.com:8080/', false], ['example.com', 'https://a.example.com:8443/', false], ['example.com', 'http://example.com:443/', false],
+    ['127.0.0.1', 'http://127.0.0.1:9000/', false], ['localhost', 'http://localhost:3000/', false], ['localhost', 'http://localhost/', true],
+    ['127.0.0.1:8765', 'http://127.0.0.1:8765/', true], ['127.0.0.1:8765', 'http://127.0.0.1:8766/', false], ['127.0.0.1:8765', 'http://127.0.0.1/', false],
+    ['example.com:443', 'https://example.com/', true], ['example.com:443', 'http://example.com/', false], ['example.com:80', 'http://example.com/', true],
+    ['[::1]', 'http://[::1]/', true], ['[::1]', 'http://[::1]:3000/', false], ['[::1]:3000', 'http://[::1]:3000/', true],
+  ]) check(allowed(url, [entry]) === want, `"${entry}" ${want ? 'allows' : 'refuses'} ${url}`);
+  const elsewhere = `127.0.0.1:${port} is not on the allow list`;
+  await save(true, '127.0.0.1', false);
+  says(call('tab_open', { url: `${base}/login` }), false, elsewhere, 'a host without a port does not open another port, and the refusal says which');
+  says(call('tab_read', { tab: s }), false, elsewhere, 'nor read a tab on one');
+  check((await popup(`document.body.textContent`)).includes('80 and 443'), 'the popup says what a missing port means');
+  // A list saved by an earlier version: the same strings, read by the new rule.
+  await popup(`chrome.storage.local.set({ sites: ['127.0.0.1', 'localhost:${port}'] })`);
+  const reopened = await open('chrome-extension://jajjpklmcabeffnboiefoloohcfflmbp/popup.html');
+  check((await reopened(`document.getElementById('sites').value`)) === `127.0.0.1\nlocalhost:${port}`, 'a saved list still loads');
+  says(call('tab_open', { url: `http://localhost:${port}/login` }), true, 'Log in', 'its entry with a port still opens');
+  await save(true, `127.0.0.1:${port}`, true);
+  says(call('tab_read', { tab: s }), true, '', 'writing the port allows it again');
+
   speaks(['--browser', 'real'], 13, 'tabs_list', {}, 'agent', '--browser real');
   speaks(['--browser', 'headless'], 17, 'browser_goto', { url: `${base}/login` }, 'ok', 'default');
   speaks(['--browser', 'chromium', '--small'], 6, 'goto', { url: `${base}/login` }, 'login', '--small');
@@ -168,6 +192,7 @@ try {
     const run = async (expression) => (await cdp('Runtime.evaluate', { expression, returnByValue: true }, sessionId)).result?.result?.value;
     return {
       run,
+      sessionId,
       go: async (to) => {
         await cdp('Page.navigate', { url: to }, sessionId);
         await until(async () => (await run(`location.href === ${JSON.stringify(to)} && document.readyState === 'complete'`)) === true);
@@ -189,6 +214,25 @@ try {
   check(!(await page.marked()), 'no border on a page that is off the list');
   await page.go(`${base}/search`);
   check(await until(page.marked, 3000), 'the border returns on the next allowed page');
+  // A frame of the page's own site: nothing targets it, by selector or by a ref that reaches inside.
+  await page.go(`${base}/search?framed`);
+  await page.run(`document.body.innerHTML = '<iframe id="frame" srcdoc="<select id=pick><option>a</option><option>b</option></select>"></iframe>'`);
+  await sleep(300);
+  const inside = (node) => (node.attributes?.includes('pick') ? node : [...(node.children ?? []), ...(node.contentDocument ? [node.contentDocument] : [])].map(inside).find(Boolean));
+  const ref = `ref=${inside((await cdp('DOM.getDocument', { depth: -1, pierce: true }, page.sessionId)).result.root).backendNodeId}`;
+  for (const target of ['#frame', ref]) {
+    for (const [tool, args] of [['tab_select', { value: 'b' }], ['tab_wait', {}]]) {
+      says(call(tool, { tab: driven, target, ...args }), false, 'frames are not driven', `${tool} ${target === ref ? 'by a ref inside a frame' : 'on a frame'} is refused`);
+    }
+  }
+  check((await page.run(`document.getElementById('frame').contentDocument.getElementById('pick').value`)) === 'a', 'the select in the frame is untouched');
+
+  await save(true, '127.0.0.1', false);
+  await page.go(`${base}/next.html`);
+  await sleep(1000);
+  check(!(await page.marked()), 'no border on a port that was not written');
+  await save(true, `127.0.0.1:${port}`, false);
+  await page.go(`${base}/search`);
 
   // Leaving the list by input: the call that did it says so, and tells nothing about where it got to.
   for (const [what, act] of [['click', () => call('tab_click', { tab: driven, target: 'text=Courier' })], ['key press', () => call('tab_press', { tab: driven, key: 'Enter' })]]) {

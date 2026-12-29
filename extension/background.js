@@ -7,13 +7,23 @@ const attached = new Set();
 const settings = async () => ({ enabled: false, sites: [], useMyTabs: false, ...(await chrome.storage.local.get(['enabled', 'sites', 'useMyTabs'])) });
 const agent = async () => ({ window: null, tabs: [], ...(await chrome.storage.session.get(['window', 'tabs'])) });
 
+// Also sent into pages as source, so it uses nothing from outside itself.
 function allowed(url, sites) {
   let u;
   try { u = new URL(url); } catch { return false; }
   if (u.protocol !== 'http:' && u.protocol !== 'https:') return false;
-  return sites.some((s) => (s.includes(':') ? u.host === s : u.hostname === s || u.hostname.endsWith('.' + s)));
+  // The address drops a default port (`u.port` is then empty), so it is put back to compare with a written one.
+  // An entry without a port means the default ones only, and covers subdomains.
+  const written = `${u.hostname}:${u.port || (u.protocol === 'https:' ? '443' : '80')}`;
+  return sites.some((s) => (/:\d+$/.test(s) ? written === s : u.port === '' && (u.hostname === s || u.hostname.endsWith('.' + s))));
 }
-const hostOf = (url) => { try { return new URL(url).host || url; } catch { return url; } };
+/** Host and port, which is what to add to the list. */
+const hostOf = (url) => {
+  try {
+    const u = new URL(url);
+    return u.hostname ? `${u.hostname}:${u.port || (u.protocol === 'https:' ? '443' : '80')}` : url;
+  } catch { return url; }
+};
 const blocked = (url) => new Error(`${hostOf(url)} is not on the allow list; the person at this browser can add it in the Bloodwork popup`);
 
 async function badge() {
@@ -191,6 +201,12 @@ async function input(tabId, s, doc, send) {
 const FRAMES = ['IFRAME', 'FRAME', 'OBJECT', 'EMBED', 'FENCEDFRAME'];
 const inFrame = () => new Error('that is inside a frame, and frames are not driven');
 
+/** Refuses a target that is a frame, or is inside one. */
+async function outsideFrames(tabId, objectId) {
+  const framed = await on(tabId, objectId, `function(){const w=(this.ownerDocument??this).defaultView;return !!w&&w!==w.top||${JSON.stringify(FRAMES)}.includes(this.nodeName)}`);
+  if (framed) throw inFrame();
+}
+
 /** Refuses if what is under the pointer is a frame, shadow roots included. */
 async function clearOfFrames(tabId, doc, [x, y]) {
   const hit = await cdp(tabId, 'DOM.getNodeForLocation', { x: Math.round(x), y: Math.round(y) });
@@ -293,6 +309,8 @@ async function element(tabId, s, sel) {
       throw /node/i.test(e.message) ? notATarget(sel, 'nothing is at') : e;
     });
     await same(tabId, s, doc);
+    // A ref can name a node inside a frame of the same site; a selector cannot reach one.
+    await outsideFrames(tabId, node.object.objectId);
     return { objectId: node.object.objectId, doc };
   }
   const end = Date.now() + 5000;
@@ -302,7 +320,10 @@ async function element(tabId, s, sel) {
       const r = await script(tabId, s, doc, `${LIB}return find(${JSON.stringify(sel)})`, false);
       if (r.exceptionDetails?.exception?.description?.startsWith('SyntaxError')) throw notATarget(sel, 'cannot read the target');
       if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text);
-      if (r.result.objectId) return { objectId: r.result.objectId, doc };
+      if (r.result.objectId) {
+        await outsideFrames(tabId, r.result.objectId);
+        return { objectId: r.result.objectId, doc };
+      }
     } catch (e) {
       // Only a document that went away is worth another look; an unlisted one is refused by the next.
       if ((await approved(tabId, s)).loaderId === doc.loaderId) throw e;
