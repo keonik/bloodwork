@@ -19,7 +19,7 @@ To remove it: switch it off, delete the extension, and run `bwork bridge uninsta
 ## What protects you
 
 - **Opt-in.** Nothing connects until you tick the box. Unticking it detaches from every tab.
-- **Allow list, enforced in the extension.** `bwork` only relays requests. The extension checks the tab's address before every tool; a page that redirects elsewhere can be neither read nor touched. The redirected page itself still loads, with your cookies, as it would if you had clicked the link.
+- **Allow list, enforced in the extension.** `bwork` only relays requests. The extension checks the tab's address before every tool. A click, key press or redirect that leaves the list still loads the page, with your cookies, as it would if you had done it yourself, but the agent cannot read or use it: `tab_click` and `tab_press` answer with the refusal, naming the host and nothing from the page.
 - **Its own window.** The agent opens tabs in a separate window, in a red tab group named `bwork`. It cannot see or use your other tabs unless you tick that as well, and even then only those on listed sites.
 - **You can see it.** The toolbar badge reads `BOT`, driven pages get a red border and a "bwork is driving" label (put back when a new page loads), and Chrome shows its own "started debugging this browser" bar. **Cancel on that bar switches the bridge off.**
 - **No raw DevTools.** The agent cannot run scripts, read cookies or storage, or send protocol commands; it has the tools above.
@@ -39,6 +39,6 @@ Not built. A Safari Web Extension has no `debugger` API, so input would be synth
 
 ## Tested, and not
 
-`node bench/bridge-test.mjs` runs 48 checks in a throwaway profile of the downloaded Chromium, headless: the popup, the tools, the refusals, the tool lists over MCP (`--browser real`, default and `--small`), the border across page loads, and the host exiting after a quit and after a kill. Median time for one `bwork bridge` call (n=20, a new process each): read 2.1 ms, snapshot 3.2 ms, screenshot 44 ms, click 100 ms (50 ms of that is a deliberate wait to see whether the click navigates, and much of the rest is waiting two animation frames for the element to hold still).
+`node bench/bridge-test.mjs` runs 50 checks in a throwaway profile of the downloaded Chromium, headless: the popup, the tools, the refusals, the tool lists over MCP (`--browser real`, default and `--small`), the border across page loads, and the host exiting after a quit and after a kill. Median time for one `bwork bridge` call (n=20, a new process each): read 2.1 ms, snapshot 3.2 ms, screenshot 44 ms, click 100 ms (50 ms of that is a deliberate wait to see whether the click navigates, and much of the rest is waiting two animation frames for the element to hold still).
 
 Not run: branded Google Chrome with a visible window and a real profile, the Cancel button, Edge and Brave, Linux, and screenshots while the screen is locked. Frames inside the page are not read or driven.

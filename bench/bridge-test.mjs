@@ -190,6 +190,15 @@ try {
   await page.go(`${base}/search`);
   check(await until(page.marked, 3000), 'the border returns on the next allowed page');
 
+  // Leaving the list by input: the call that did it says so, and tells nothing about where it got to.
+  for (const [what, act] of [['click', () => call('tab_click', { tab: driven, target: 'text=Courier' })], ['key press', () => call('tab_press', { tab: driven, key: 'Enter' })]]) {
+    await page.go(`${base}/search?${what.replace(' ', '')}`);
+    await page.run(`document.body.innerHTML = '<a href="/away">Courier</a>'; document.querySelector('a').focus()`);
+    const r = act();
+    check(!r.ok && r.text.includes('localhost') && r.text.includes('not on the allow list') && !/Log in|\/login|Password/.test(r.text), `a ${what} that leaves the list is refused by that call, without the title or text`, r.text.trim().slice(0, 300));
+  }
+  await page.go(`${base}/search`);
+
   says(call('tab_close', { tab: s }), true, 'closed', 'closes its own tab');
   await save(false, `127.0.0.1:${port}`, true);
   says(call('tabs_list'), false, '', 'switching it off cuts the agent off');

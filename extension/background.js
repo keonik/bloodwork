@@ -128,6 +128,13 @@ async function loaded(tabId, ms = 15000) {
   }
 }
 
+/** After input: if it took the tab off the list, this call says so, naming only the host. */
+async function stayed(tabId, s) {
+  const tab = await loaded(tabId);
+  const url = tab.pendingUrl || tab.url;
+  if (!allowed(url, s.sites)) throw blocked(url);
+}
+
 async function arrived(tabId, s) {
   const tab = await loaded(tabId);
   if (!allowed(tab.url, s.sites)) throw blocked(tab.url);
@@ -272,7 +279,7 @@ const TOOLS = {
     for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) {
       await cdp(tab.id, 'Input.dispatchMouseEvent', { type, x: at[0], y: at[1], button: type === 'mouseMoved' ? 'none' : 'left', clickCount: 1 });
     }
-    await loaded(tab.id);
+    await stayed(tab.id, s);
     return 'clicked';
   },
   async tab_type(args, s) {
@@ -301,7 +308,7 @@ const TOOLS = {
     const text = key === 'Enter' ? '\r' : key === 'Space' ? ' ' : key.length === 1 ? key : '';
     await cdp(tab.id, 'Input.dispatchKeyEvent', text ? { type: 'keyDown', ...base, text } : { type: 'rawKeyDown', ...base });
     await cdp(tab.id, 'Input.dispatchKeyEvent', { type: 'keyUp', ...base });
-    await loaded(tab.id);
+    await stayed(tab.id, s);
     return 'pressed';
   },
   async tab_scroll(args, s) {
