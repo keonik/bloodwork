@@ -78,7 +78,6 @@ priv fn real_list() -> str {
         let t = REAL_TOOLS[i]
         tool_entry(t.0, t.1, t.2, mut out)
     }
-    if !out.is_empty() { out.push(",") }
     tool_entry("tab_close", "tab", "Close one of your tabs", mut out)
     "{\"tools\":[$out]}"
 }

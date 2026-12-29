@@ -1,7 +1,7 @@
 // End to end: the extension, the native host and the agent tools, in a throwaway profile of a
 // downloaded Chromium (branded Chrome no longer loads unpacked extensions from the command line).
 // Needs `blood build`, `build/bwork install chromium`, and Node 22+. Run from the repo root.
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, existsSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -25,13 +25,39 @@ const call = (tool, args = {}, out) => {
 };
 const says = (r, ok, part, what) => check(r.ok === ok && r.text.includes(part), what, r.text.trim().slice(0, 300));
 
+// Through the MCP server, as an agent sees it: every line it writes has to parse.
+const mcp = (flags, name, args) => {
+  const asked = [
+    { id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18' } },
+    { id: 2, method: 'tools/list' },
+    { id: 3, method: 'tools/call', params: { name, arguments: args } },
+  ].map((m) => JSON.stringify({ jsonrpc: '2.0', ...m }) + '\n').join('');
+  const said = spawnSync(bwork, ['mcp', ...flags], { env, input: asked, encoding: 'utf8', timeout: 60000 }).stdout ?? '';
+  const replies = {};
+  let broken = '';
+  for (const line of said.split('\n').filter(Boolean)) {
+    try { const d = JSON.parse(line); replies[d.id] = d.result; } catch (e) { broken = `${e.message}: ${line.slice(0, 120)}`; }
+  }
+  return { replies, broken };
+};
+const speaks = (flags, count, name, args, part, what) => {
+  const { replies, broken } = mcp(flags, name, args);
+  const tools = replies[2]?.tools ?? [];
+  check(replies[1]?.serverInfo, `mcp ${what}: initialize`, broken);
+  check(tools.length === count && tools.every((t) => t.name && t.inputSchema), `mcp ${what}: tools/list is JSON with ${count} tools`, broken || `${tools.length} tools`);
+  check(!replies[3]?.isError && replies[3]?.content?.[0]?.text?.includes(part), `mcp ${what}: a ${name} call`, JSON.stringify(replies[3] ?? broken).slice(0, 300));
+};
+
 const server = spawn('node', ['examples/serve.mjs', '0'], { stdio: ['ignore', 'pipe', 'inherit'] });
 const port = Number(await new Promise((ok) => server.stdout.once('data', ok)));
 const base = `http://127.0.0.1:${port}`;
 execFileSync(bwork, ['bridge', 'install', '--profile', profile], { env });
-const browser = spawn(chrome, ['--headless=new', `--user-data-dir=${profile}`, `--load-extension=${repo}/extension`, `--disable-extensions-except=${repo}/extension`, '--remote-debugging-port=0', '--no-first-run', '--use-mock-keychain', '--password-store=basic', 'about:blank'], { env, stdio: 'ignore' });
-try {
-  const portFile = path.join(profile, 'DevToolsActivePort');
+const portFile = path.join(profile, 'DevToolsActivePort');
+let browser, cdp;
+
+async function launch() {
+  rmSync(portFile, { force: true });
+  browser = spawn(chrome, ['--headless=new', `--user-data-dir=${profile}`, `--load-extension=${repo}/extension`, `--disable-extensions-except=${repo}/extension`, '--remote-debugging-port=0', '--no-first-run', '--use-mock-keychain', '--password-store=basic', 'about:blank'], { env, stdio: 'ignore' });
   while (!existsSync(portFile) || readFileSync(portFile, 'utf8').split('\n').length < 2) await sleep(20);
   const [dport, dpath] = readFileSync(portFile, 'utf8').split('\n');
   const ws = new WebSocket(`ws://127.0.0.1:${dport}${dpath}`);
@@ -39,7 +65,30 @@ try {
   let next = 0;
   const waiting = new Map();
   ws.addEventListener('message', (m) => { const d = JSON.parse(m.data); waiting.get(d.id)?.(d); });
-  const cdp = (method, params = {}, sessionId) => new Promise((ok) => { waiting.set(++next, ok); ws.send(JSON.stringify({ id: next, method, params, sessionId })); });
+  cdp = (method, params = {}, sessionId) => new Promise((ok) => { waiting.set(++next, ok); ws.send(JSON.stringify({ id: next, method, params, sessionId })); });
+}
+
+// The native hosts this browser started: its own children, never anything found by name alone.
+const hosts = () => execFileSync('ps', ['-axo', 'pid=,ppid=,command='], { encoding: 'utf8' }).split('\n')
+  .map((l) => l.trim().match(/^(\d+)\s+(\d+)\s+(.*)$/)).filter(Boolean)
+  .filter(([, , ppid, command]) => Number(ppid) === browser.pid && command.includes('chrome-extension://'))
+  .map(([, pid]) => Number(pid));
+const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+const until = async (test, ms = 5000) => {
+  const end = Date.now() + ms;
+  while (!(await test())) { if (Date.now() > end) return false; await sleep(50); }
+  return true;
+};
+const exitsWith = async (how, stop) => {
+  const mine = hosts();
+  check(mine.length === 1, `${how}: one native host is running first`, `${mine.length}`);
+  await stop();
+  check(await until(() => !mine.some(alive)), `${how}: the native host exits`, `still running: ${mine.filter(alive)}`);
+  for (const pid of mine.filter(alive)) process.kill(pid, 'SIGKILL');
+};
+
+await launch();
+try {
   const open = async (url) => {
     const { result } = await cdp('Target.createTarget', { url });
     const s = (await cdp('Target.attachToTarget', { targetId: result.targetId, flatten: true })).result.sessionId;
@@ -101,9 +150,60 @@ try {
   }
   console.log('median of 20, one bwork process each:', JSON.stringify(times));
 
+  speaks(['--browser', 'real'], 13, 'tabs_list', {}, 'agent', '--browser real');
+  speaks(['--browser', 'headless'], 17, 'browser_goto', { url: `${base}/login` }, 'ok', 'default');
+  speaks(['--browser', 'chromium', '--small'], 6, 'goto', { url: `${base}/login` }, 'login', '--small');
+
+  for (const bad of ['textbox "User"', 'ref=nope', 'ref=999999']) {
+    const r = call('tab_click', { tab: s, target: bad });
+    const lines = r.text.trim().split('\n');
+    check(!r.ok && lines.length === 1 && lines[0].length < 200 && ['CSS', 'text=', 'ref=N'].every((w) => lines[0].includes(w)), `a bad target (${bad}) gets one line saying what is accepted`, r.text.trim().slice(0, 300));
+  }
+
+  // The border, watched from outside the bridge: no tool call after the navigation.
+  const tabAt = async (url) => {
+    let found;
+    await until(async () => (found = (await cdp('Target.getTargets')).result.targetInfos.find((t) => t.type === 'page' && t.url === url)));
+    const sessionId = (await cdp('Target.attachToTarget', { targetId: found.targetId, flatten: true })).result.sessionId;
+    const run = async (expression) => (await cdp('Runtime.evaluate', { expression, returnByValue: true }, sessionId)).result?.result?.value;
+    return {
+      run,
+      go: async (to) => {
+        await cdp('Page.navigate', { url: to }, sessionId);
+        await until(async () => (await run(`location.href === ${JSON.stringify(to)} && document.readyState === 'complete'`)) === true);
+      },
+      marked: () => run(`!!document.getElementById('__bwork')`),
+    };
+  };
+  const driven = call('tab_open', { url: `${base}/login?border` }).text.match(/tab (\d+)/)?.[1];
+  const page = await tabAt(`${base}/login?border`);
+  check(await page.marked(), 'a driven page has the border');
+  call('tab_type', { tab: driven, target: '#user', text: 'ada' });
+  call('tab_type', { tab: driven, target: '#pass', text: 'hunter2' });
+  call('tab_click', { tab: driven, target: 'text=Log in' });
+  check(await until(page.marked, 3000), 'the border is back after a click loads a new page');
+  await page.go(`${base}/next.html`);
+  check(await until(page.marked, 3000), 'the border comes back on load, with no tool call');
+  await page.go(`http://localhost:${port}/login`);
+  await sleep(1000);
+  check(!(await page.marked()), 'no border on a page that is off the list');
+  await page.go(`${base}/search`);
+  check(await until(page.marked, 3000), 'the border returns on the next allowed page');
+
   says(call('tab_close', { tab: s }), true, 'closed', 'closes its own tab');
   await save(false, `127.0.0.1:${port}`, true);
   says(call('tabs_list'), false, '', 'switching it off cuts the agent off');
+  await page.go(`${base}/next.html`);
+  await sleep(1000);
+  check(!(await page.marked()), 'no border once the bridge is switched off');
+
+  await save(true, `127.0.0.1:${port}`, false);
+  await exitsWith('normal quit', () => cdp('Browser.close'));
+  await until(() => browser.exitCode !== null || browser.signalCode !== null);
+  await launch();
+  await until(() => call('tabs_list').ok, 10000);
+  says(call('tabs_list'), true, '', 'the bridge reconnects in a restarted browser');
+  await exitsWith('killed browser', () => browser.kill('SIGKILL'));
 } finally {
   browser.kill();
   server.kill();

@@ -57,7 +57,30 @@ priv fn ask_extension(request: str, mut buf: std.bytes.Bytes) -> str needs { Env
     }
 }
 
-/// What Chrome runs. Serves one client at a time until Chrome ends the process.
+priv const BROWSER: u64 = 0
+priv const AGENT: u64 = 1
+
+/// Waits for something to read on `fd`, keeping whatever the browser sends meanwhile. False once
+/// the browser has closed its end, which is how the host learns that the browser is gone.
+priv fn wait_for(mut poller: std.sys.Poller, fd: i32, mut from_browser: std.bytes.Bytes) -> bool needs { Env } fails { std.sys.IoError } {
+    let events: Vec<std.sys.PollEvent> = []
+    std.sys.Poll.register(mut poller, fd, std.sys.Token { raw: AGENT }, std.sys.Interest.of(.Readable))?
+    defer std.sys.Poll.deregister(mut poller, fd) ?? ()
+    loop {
+        std.sys.Poll.wait(mut poller, mut events, .None)?
+        let ready = false
+        for event in events {
+            if event.token.raw != BROWSER {
+                ready = true
+            } else if std.sys.Stdio.read_in(mut from_browser)? == 0 {
+                return false
+            }
+        }
+        if ready { return true }
+    }
+}
+
+/// What Chrome runs. Serves one client at a time until the browser closes its end.
 pub fn bridge_host() needs { std.sys.Env, Env, std.sys.Unix } fails { Fail } {
     let path = bridge_socket()
     mkdirs(std.path.parent(path) ?? ".")?
@@ -66,12 +89,26 @@ pub fn bridge_host() needs { std.sys.Env, Env, std.sys.Unix } fails { Fail } {
         let listener = std.sys.Unix.listen_with_mode(path, 8, 0o600)?
         defer std.sys.Net.close(move listener) ?? ()
         let from_browser = std.bytes.Bytes.new()
-        while true {
+        let poller = std.sys.Poll.open()?
+        defer std.sys.Poll.close(mut poller) ?? ()
+        std.sys.Poll.register(mut poller, 0, std.sys.Token { raw: BROWSER }, std.sys.Interest.of(.Readable))?
+        while wait_for(mut poller, listener.borrow().raw_fd(), mut from_browser)? {
             let client = std.sys.Unix.accept(listener)?
             defer std.sys.Net.close(move client) ?? ()
             let lines = LineBuf.new()
-            while recv_line(client, mut lines) is .Some(request) {
-                send_line(client, ask_extension(request, mut from_browser)?)?
+            loop {
+                if lines.take_line() is .Some(request) {
+                    send_line(client, ask_extension(request, mut from_browser)?)?
+                    continue
+                }
+                if !wait_for(mut poller, client.borrow().raw_fd(), mut from_browser)? { return }
+                // A client that went away badly is no reason to stop serving the others.
+                let got = try {
+                    std.sys.Net.recv_upto(client, mut lines.bytes, 65536)?
+                } catch {
+                    std.sys.IoError { .. } => 0,
+                }
+                if got == 0 { break }
             }
         }
     } catch {
