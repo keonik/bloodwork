@@ -35,7 +35,7 @@ What it does not protect against: anything you can do on a listed site, the agen
 
 Exceptions:
 
-- **Your own tabs** (if you let the agent use them) keep their history. A listed page that runs `history.back()` to a cached page off the list, in the instant between the check and the input, gets that click or those keys on the old page. Reading is not affected.
+- **Your own tabs** (off by default; the popup says they are less protected) keep their history. A listed page that runs `history.back()` to a cached page off the list, in the instant between the check and the input, gets that click or those keys on the old page. Reading is not affected.
 - **A screenshot shows the listed page as you would see it**, including frames from other sites.
 - A frame that the page moves under the pointer, or gives focus to, in the instant between the check and the input, receives it.
 
