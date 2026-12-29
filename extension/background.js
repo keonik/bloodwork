@@ -46,6 +46,15 @@ async function sync() {
   await badge();
 }
 
+// A new page loses the border with the old one, so put it back when the page has loaded.
+chrome.tabs.onUpdated.addListener(async (tabId, { status }) => {
+  if (status !== 'complete' || !attached.has(tabId)) return;
+  const s = await settings();
+  const tab = await chrome.tabs.get(tabId).catch(() => null);
+  // Asked again after the waits: switching off may have let go of the tab meanwhile.
+  if (s.enabled && attached.has(tabId) && tab && allowed(tab.url, s.sites)) await indicate(tabId, true).catch(() => {});
+});
+
 chrome.runtime.onStartup.addListener(sync);
 chrome.runtime.onInstalled.addListener(sync);
 chrome.storage.onChanged.addListener((_, area) => { if (area === 'local') sync(); });
@@ -119,6 +128,13 @@ async function loaded(tabId, ms = 15000) {
   }
 }
 
+/** After input: if it took the tab off the list, this call says so, naming only the host. */
+async function stayed(tabId, s) {
+  const tab = await loaded(tabId);
+  const url = tab.pendingUrl || tab.url;
+  if (!allowed(url, s.sites)) throw blocked(url);
+}
+
 async function arrived(tabId, s) {
   const tab = await loaded(tabId);
   if (!allowed(tab.url, s.sites)) throw blocked(tab.url);
@@ -136,13 +152,21 @@ const s=(e.tagName==='INPUT'&&/^(button|submit|reset)$/.test(e.type)?e.value:e.t
 if(s===t){if(better(e,exact)&&vis(e))exact=e}else if(s.includes(t)){if(better(e,part)&&vis(e))part=e}}
 return exact||part};`;
 
+const notATarget = (sel, why) => new Error(`${why} ${sel.replace(/\s+/g, ' ').slice(0, 60)}; use CSS, text=Visible text, or ref=N from tab_snapshot`);
+
 /** A remote object for `ref=N`, CSS or `text=`, waiting up to 5 s for it. */
 async function element(tabId, sel) {
   if (!sel) throw new Error('missing target');
-  if (sel.startsWith('ref=')) return (await cdp(tabId, 'DOM.resolveNode', { backendNodeId: Number(sel.slice(4)) })).object.objectId;
+  if (sel.startsWith('ref=')) {
+    const node = await cdp(tabId, 'DOM.resolveNode', { backendNodeId: Number(sel.slice(4)) }).catch((e) => {
+      throw /node/i.test(e.message) ? notATarget(sel, 'nothing is at') : e;
+    });
+    return node.object.objectId;
+  }
   const end = Date.now() + 5000;
   for (;;) {
     const r = await cdp(tabId, 'Runtime.evaluate', { expression: `(()=>{${LIB}return find(${JSON.stringify(sel)})})()` });
+    if (r.exceptionDetails?.exception?.description?.startsWith('SyntaxError')) throw notATarget(sel, 'cannot read the target');
     if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text);
     if (r.result.objectId) return r.result.objectId;
     if (Date.now() > end) throw new Error(`no element matches ${sel}`);
@@ -255,7 +279,7 @@ const TOOLS = {
     for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) {
       await cdp(tab.id, 'Input.dispatchMouseEvent', { type, x: at[0], y: at[1], button: type === 'mouseMoved' ? 'none' : 'left', clickCount: 1 });
     }
-    await loaded(tab.id);
+    await stayed(tab.id, s);
     return 'clicked';
   },
   async tab_type(args, s) {
@@ -284,7 +308,7 @@ const TOOLS = {
     const text = key === 'Enter' ? '\r' : key === 'Space' ? ' ' : key.length === 1 ? key : '';
     await cdp(tab.id, 'Input.dispatchKeyEvent', text ? { type: 'keyDown', ...base, text } : { type: 'rawKeyDown', ...base });
     await cdp(tab.id, 'Input.dispatchKeyEvent', { type: 'keyUp', ...base });
-    await loaded(tab.id);
+    await stayed(tab.id, s);
     return 'pressed';
   },
   async tab_scroll(args, s) {
