@@ -3,6 +3,7 @@
 // Needs `blood build`, `build/bwork install chromium`, and Node 22+. Run from the repo root.
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, existsSync, rmSync } from 'node:fs';
+import { createServer } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -150,27 +151,42 @@ try {
   }
   console.log('median of 20, one bwork process each:', JSON.stringify(times));
 
-  // An entry without a port is the usual web ports, not every service on the host.
+  // An entry without a port is the default one, and one without a scheme is https, except on this machine.
   const source = readFileSync(path.join(repo, 'extension/background.js'), 'utf8');
   const allowed = new Function(`${source.match(/^function allowed[\s\S]*?^}/m)[0]}; return allowed;`)();
   for (const [entry, url, want] of [
-    ['example.com', 'http://example.com/', true], ['example.com', 'https://example.com/', true], ['example.com', 'https://a.example.com/', true],
+    ['example.com', 'http://example.com/', false], ['example.com', 'https://example.com/', true], ['example.com', 'https://a.example.com/', true],
     ['example.com', 'http://example.com:8080/', false], ['example.com', 'https://a.example.com:8443/', false], ['example.com', 'http://example.com:443/', false],
     ['127.0.0.1', 'http://127.0.0.1:9000/', false], ['localhost', 'http://localhost:3000/', false], ['localhost', 'http://localhost/', true],
     ['127.0.0.1:8765', 'http://127.0.0.1:8765/', true], ['127.0.0.1:8765', 'http://127.0.0.1:8766/', false], ['127.0.0.1:8765', 'http://127.0.0.1/', false],
-    ['example.com:443', 'https://example.com/', true], ['example.com:443', 'http://example.com/', false], ['example.com:80', 'http://example.com/', true],
+    ['example.com:443', 'https://example.com/', true], ['example.com:443', 'http://example.com/', false], ['example.com:80', 'http://example.com/', false], ['http://example.com:80', 'http://example.com/', true],
+    ['http://intranet.example', 'http://intranet.example/', true], ['http://intranet.example', 'https://intranet.example/', true], ['http://intranet.example', 'http://a.intranet.example/', true],
+    ['http://intranet.example', 'http://intranet.example:8080/', false], ['http://intranet.example:8080', 'http://intranet.example:8080/', true], ['intranet.example:8080', 'http://intranet.example:8080/', false],
+    ['intranet.example:8443', 'https://intranet.example:8443/', true], ['localhost', 'http://app.localhost/', false], ['localhost:3000', 'http://localhost:3000/', true],
     ['[::1]', 'http://[::1]/', true], ['[::1]', 'http://[::1]:3000/', false], ['[::1]:3000', 'http://[::1]:3000/', true],
   ]) check(allowed(url, [entry]) === want, `"${entry}" ${want ? 'allows' : 'refuses'} ${url}`);
   const elsewhere = `127.0.0.1:${port} is not on the allow list`;
   await save(true, '127.0.0.1', false);
   says(call('tab_open', { url: `${base}/login` }), false, elsewhere, 'a host without a port does not open another port, and the refusal says which');
   says(call('tab_read', { tab: s }), false, elsewhere, 'nor read a tab on one');
-  check((await popup(`document.body.textContent`)).includes('80 and 443'), 'the popup says what a missing port means');
+  check((await popup(`document.body.textContent`)).includes('write http://'), 'the popup says how to list a plain-http site');
+  await save(true, 'HTTP://Intranet.Example/some/page https://secure.example/ plain.example', false);
+  check((await popup(`document.getElementById('sites').value`)) === 'http://intranet.example\nsecure.example\nplain.example', 'the popup keeps http:// and drops the rest', await popup(`document.getElementById('sites').value`));
+  for (const [url, entry] of [['http://plain.example/', 'http://plain.example'], ['http://other.example:8080/x', 'http://other.example:8080'], ['https://other.example/', 'other.example'], ['https://other.example:8443/', 'other.example:8443']]) {
+    says(call('tab_open', { url }), false, `bwork:\x1b[0m ${entry} is not on the allow list`, `refusing ${url} says to add ${entry}`);
+  }
   // A list saved by an earlier version: the same strings, read by the new rule.
   await popup(`chrome.storage.local.set({ sites: ['127.0.0.1', 'localhost:${port}'] })`);
   const reopened = await open('chrome-extension://jajjpklmcabeffnboiefoloohcfflmbp/popup.html');
   check((await reopened(`document.getElementById('sites').value`)) === `127.0.0.1\nlocalhost:${port}`, 'a saved list still loads');
   says(call('tab_open', { url: `http://localhost:${port}/login` }), true, 'Log in', 'its entry with a port still opens');
+  // A listed site that does not answer: said as that, not as the browser's error page being unlisted.
+  const closed = await new Promise((ok) => { const probe = createServer().listen(0, '127.0.0.1', () => { const { port: free } = probe.address(); probe.close(() => ok(free)); }); });
+  await save(true, `127.0.0.1:${closed}`, false);
+  const dead = call('tab_open', { url: `http://127.0.0.1:${closed}/` });
+  says(dead, true, 'did not load', 'a listed site that is down still gives a tab');
+  says(call('tab_read', { tab: dead.text.match(/tab (\d+)/)?.[1] }), false, 'did not load', 'and reading it says why not');
+  call('tab_close', { tab: dead.text.match(/tab (\d+)/)?.[1] });
   await save(true, `127.0.0.1:${port}`, true);
   says(call('tab_read', { tab: s }), true, '', 'writing the port allows it again');
 

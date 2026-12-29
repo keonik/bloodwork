@@ -12,19 +12,28 @@ function allowed(url, sites) {
   let u;
   try { u = new URL(url); } catch { return false; }
   if (u.protocol !== 'http:' && u.protocol !== 'https:') return false;
+  const secure = u.protocol === 'https:';
   // The address drops a default port (`u.port` is then empty), so it is put back to compare with a written one.
-  // An entry without a port means the default ones only, and covers subdomains.
-  const written = `${u.hostname}:${u.port || (u.protocol === 'https:' ? '443' : '80')}`;
-  return sites.some((s) => (/:\d+$/.test(s) ? written === s : u.port === '' && (u.hostname === s || u.hostname.endsWith('.' + s))));
+  const written = `${u.hostname}:${u.port || (secure ? '443' : '80')}`;
+  // Traffic to this machine crosses no network, so plain http needs no asking for.
+  const local = u.hostname === 'localhost' || u.hostname === '127.0.0.1' || u.hostname === '[::1]';
+  return sites.some((entry) => {
+    const plain = entry.startsWith('http://');
+    const s = plain ? entry.slice(7) : entry;
+    if (!secure && !plain && !local) return false;
+    // Without a port: the default one only, and subdomains too.
+    return /:\d+$/.test(s) ? written === s : u.port === '' && (u.hostname === s || u.hostname.endsWith('.' + s));
+  });
 }
-/** Host and port, which is what to add to the list. */
-const hostOf = (url) => {
+/** The entry that would let `url` in, which is what the person is told to add. */
+const entryFor = (url) => {
   try {
     const u = new URL(url);
-    return u.hostname ? `${u.hostname}:${u.port || (u.protocol === 'https:' ? '443' : '80')}` : url;
+    if (!u.hostname) return url;
+    return u.protocol === 'http:' && !allowed(url, [u.host]) ? `http://${u.host}` : u.host;
   } catch { return url; }
 };
-const blocked = (url) => new Error(`${hostOf(url)} is not on the allow list; the person at this browser can add it in the Bloodwork popup`);
+const blocked = (url) => new Error(`${entryFor(url)} is not on the allow list; the person at this browser can add it in the Bloodwork popup`);
 
 async function badge() {
   const { enabled } = await settings();
@@ -106,9 +115,16 @@ const cdp = (tabId, method, params = {}) => chrome.debugger.sendCommand({ tabId 
 // A page can send itself elsewhere at any moment, so the check target() made when a call began
 // says nothing about later. What a tool reads or acts on is checked as a document, by its own address.
 
+/** A listed address that never answered: the browser shows its own error page in its place. */
+const unloaded = async (tabId, s) => {
+  const { frame } = (await cdp(tabId, 'Page.getFrameTree')).frameTree;
+  return frame.unreachableUrl && allowed(frame.unreachableUrl, s.sites) ? frame.unreachableUrl : null;
+};
+
 /** The document in the tab now, if it is on the list. */
 async function approved(tabId, s) {
   const { frame } = (await cdp(tabId, 'Page.getFrameTree')).frameTree;
+  if (frame.unreachableUrl && allowed(frame.unreachableUrl, s.sites)) throw new Error(`the page did not load: ${new URL(frame.unreachableUrl).host}`);
   if (!allowed(frame.url, s.sites)) throw blocked(frame.url);
   return frame;
 }
@@ -283,6 +299,8 @@ async function arrived(tabId, s) {
   const tab = await loaded(tabId);
   if (!allowed(tab.url, s.sites)) throw blocked(tab.url);
   await attach(tabId, s);
+  const dead = await unloaded(tabId, s);
+  if (dead) return `tab ${tabId}: the page did not load <${dead}>`;
   const [title, url] = await run(tabId, s, 'return [document.title,location.href]');
   return `tab ${tabId}: ${title} <${url}>`;
 }
