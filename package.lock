@@ -1,12 +1,12 @@
 Lock {
   deps: [
     LockedDep {
-      name: "fibrin"
-      url: "https://github.com/keonik/fibrin.git"
-      version: "0.2.1"
-      ref: "refs/tags/v0.2.1"
-      commit: "867ede7316ef5d79691e1f8aab04326f5c105a03"
-      hash: "blake3:5693a3b509d877c041925a3020c291a4c62f5ca5c730524cc1d8efefa9dd9b87"
+      name: "aloha"
+      url: "https://github.com/keonik/aloha-html.git"
+      version: "0.3.0"
+      ref: "refs/tags/v0.3.0"
+      commit: "37440517de6df5d74eae6cbcbcc756962e478ff4"
+      hash: "blake3:c1a7e65b6ac2257b079507afe0c883b608c487cea05062b35f6df740601f99b7"
     }
     LockedDep {
       name: "http"
