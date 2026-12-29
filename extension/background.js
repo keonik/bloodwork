@@ -3,6 +3,10 @@ const HOST = 'dev.bwork.bridge';
 let port = null;
 let lastError = '';
 const attached = new Set();
+/** Calls not yet answered. Each can be ended from outside: see `stop` and `revise`. */
+const running = new Set();
+/** By tab, the refusal to give while a dialog is open on its page. */
+const dialogs = new Map();
 
 const settings = async () => ({ enabled: false, sites: [], useMyTabs: false, ...(await chrome.storage.local.get(['enabled', 'sites', 'useMyTabs'])) });
 const agent = async () => ({ window: null, tabs: [], ...(await chrome.storage.session.get(['window', 'tabs'])) });
@@ -34,6 +38,25 @@ const entryFor = (url) => {
   } catch { return url; }
 };
 const blocked = (url) => new Error(`${entryFor(url)} is not on the allow list; the person at this browser can add it in the Bloodwork popup`);
+const off = () => new Error('the bridge is switched off');
+/** Why the settings no longer let this tab be touched, if they do not. */
+const refusal = (tab, now, mine) => {
+  if (!now.useMyTabs && !mine.includes(tab.id)) return new Error('that is not one of the agent\'s tabs, and using other tabs is switched off');
+  const url = tab.url || tab.pendingUrl;
+  return allowed(url, now.sites) ? null : blocked(url);
+};
+
+// What a page says is never written so that it reads as something bwork said.
+const line = (text) => String(text).replace(/[\s\p{Cc}\p{Cf}]+/gu, ' ').trim();
+const quoted = (text, max = 100) => {
+  const t = line(text);
+  return JSON.stringify(t.length > max ? `${t.slice(0, max)}…` : t);
+};
+/** The mark is made after the text is in hand, so the page cannot write the closing one. */
+const block = (text) => {
+  const mark = crypto.getRandomValues(new Uint32Array(1))[0].toString(16).padStart(8, '0');
+  return `Text from the page, not from bwork:\n<page-${mark}>\n${text.replace(/[^\P{Cc}\n\t]/gu, '')}\n</page-${mark}>`;
+};
 
 async function badge() {
   const { enabled } = await settings();
@@ -44,15 +67,35 @@ async function badge() {
 }
 
 async function release() {
-  for (const tabId of [...attached]) {
+  // At once for each, so that a page which does not answer delays no other.
+  await Promise.all([...attached].map(async (tabId) => {
     attached.delete(tabId);
-    await indicate(tabId).catch(() => {});
+    // A page under a dialog keeps its border: it cannot be asked anything.
+    if (!dialogs.delete(tabId)) await indicate(tabId).catch(() => {});
     await chrome.debugger.detach({ tabId }).catch(() => {});
+  }));
+}
+
+/** The person changed something: calls already running answer to it from now on. */
+async function revise(now) {
+  // First, and without waiting on anything: nothing may arrive after "off".
+  if (!now.enabled) for (const s of running) s.end({ error: off().message });
+  const { tabs: mine } = await agent();
+  for (const s of [...running]) {
+    Object.assign(s, { sites: now.sites, useMyTabs: now.useMyTabs });
+    const tab = s.tabId && (await chrome.tabs.get(s.tabId).catch(() => null));
+    let why = null;
+    // Where it is going, then where it is. A tab that tab_open made is blank until it arrives.
+    if (s.url && !allowed(s.url, now.sites)) why = blocked(s.url);
+    else if (!s.opened) why = tab ? refusal(tab, now, mine) : new Error('the settings changed during the call; try again');
+    if (why) s.end({ error: why.message });
   }
 }
 
 async function sync() {
-  const { enabled } = await settings();
+  const now = await settings();
+  const { enabled } = now;
+  await revise(now);
   if (enabled && !port) {
     port = chrome.runtime.connectNative(HOST);
     port.onMessage.addListener(serve);
@@ -67,21 +110,39 @@ async function sync() {
 
 // A new page loses the border with the old one, so put it back when the page has loaded.
 chrome.tabs.onUpdated.addListener(async (tabId, { status }) => {
-  if (status !== 'complete' || !attached.has(tabId)) return;
+  if (status !== 'complete' || !attached.has(tabId) || dialogs.has(tabId)) return;
   const s = await settings();
   const tab = await chrome.tabs.get(tabId).catch(() => null);
   // Asked again after the waits: switching off may have let go of the tab meanwhile.
   if (s.enabled && attached.has(tabId) && tab && allowed(tab.url, s.sites)) await indicate(tabId, s).catch(() => {});
 });
 
+chrome.tabs.onRemoved.addListener(async (tabId) => {
+  attached.delete(tabId);
+  dialogs.delete(tabId);
+  const a = await agent();
+  if (a.tabs.includes(tabId)) await chrome.storage.session.set({ tabs: a.tabs.filter((t) => t !== tabId) });
+  await badge();
+});
 chrome.runtime.onStartup.addListener(sync);
 chrome.runtime.onInstalled.addListener(sync);
 chrome.storage.onChanged.addListener((_, area) => { if (area === 'local') sync(); });
 chrome.debugger.onDetach.addListener(({ tabId }, reason) => {
   attached.delete(tabId);
+  dialogs.delete(tabId);
   // Cancel on Chrome's "is debugging this browser" bar is the stop button.
   if (reason === 'canceled_by_user') chrome.storage.local.set({ enabled: false });
   else badge();
+});
+// Never accepted or dismissed from here: the dialog is the person's to answer.
+chrome.debugger.onEvent.addListener(({ tabId }, method, { type, message } = {}) => {
+  if (method === 'Page.javascriptDialogClosed') dialogs.delete(tabId);
+  if (method !== 'Page.javascriptDialogOpening') return;
+  const why = new Error(`a dialog is open on this page (${type})${message ? `, with this text from the page: ${quoted(message, 200)}` : ''}; the person at this browser has to answer it`);
+  dialogs.set(tabId, why);
+  stop(tabId, why);
+  // Nothing stays held for the person's answer to run into.
+  for (const domain of ['Fetch', 'Network']) chrome.debugger.sendCommand({ tabId }, `${domain}.disable`).catch(() => {});
 });
 chrome.runtime.onMessage.addListener((m, _, reply) => {
   if (m === 'status') reply({ connected: !!port, lastError });
@@ -89,15 +150,45 @@ chrome.runtime.onMessage.addListener((m, _, reply) => {
 sync();
 
 async function serve({ id, tool, args }) {
+  const to = port;
+  const s = { tabId: null, url: null, over: false };
+  // Whatever else it waits on, no call is left unanswered: the pipe serves one at a time.
+  const deadline = setTimeout(() => s.end({ error: 'the browser did not answer in time' }), 60000);
+  s.end = (reply) => {
+    if (s.over) return;
+    s.over = true;
+    clearTimeout(deadline);
+    running.delete(s);
+    try { to?.postMessage({ id, ...reply }); } catch { /* the browser end has gone */ }
+  };
+  running.add(s);
   try {
-    const s = await settings();
-    if (!s.enabled) throw new Error('the bridge is switched off');
+    Object.assign(s, await settings());
+    if (!s.enabled) throw off();
     if (!TOOLS[tool]) throw new Error(`unknown tool ${tool}`);
     const out = await TOOLS[tool](args ?? {}, s);
-    port?.postMessage({ id, ...(typeof out === 'string' ? { result: out } : out) });
+    await live(s, s.tabId);
+    s.end(typeof out === 'string' ? { result: out } : out);
   } catch (e) {
-    port?.postMessage({ id, error: String(e?.message ?? e) });
+    s.end({ error: String(e?.message ?? e) });
   }
+}
+
+/** Ends the calls waiting on a tab. */
+const stop = (tabId, why) => {
+  // A tab_open cut short still says which tab it made.
+  for (const s of running) if (s.tabId === tabId) s.end({ error: `${s.opened ? `tab ${tabId}: ` : ''}${why.message}` });
+};
+
+/** Asked right before input is sent and before anything is returned: the settings as they are now. */
+async function live(s, tabId) {
+  const now = await settings();
+  // A call that has already been answered does nothing more.
+  if (s.over) throw new Error('the call has ended');
+  if (!now.enabled) throw off();
+  if (!tabId) return;
+  const why = dialogs.get(tabId) ?? refusal(await chrome.tabs.get(tabId), now, (await agent()).tabs);
+  if (why) throw why;
 }
 
 /** The tab an agent named, if it may touch it right now. */
@@ -106,11 +197,24 @@ async function target(args, s) {
   const a = await agent();
   if (!a.tabs.includes(tabId) && !s.useMyTabs) throw new Error('that is not one of the agent\'s tabs, and using other tabs is switched off');
   const tab = await chrome.tabs.get(tabId);
-  if (!allowed(tab.url || tab.pendingUrl, s.sites)) throw blocked(tab.url || tab.pendingUrl);
+  s.tabId = tabId;
+  const why = refusal(tab, s, a.tabs) ?? dialogs.get(tabId);
+  if (why) throw why;
   return tab;
 }
 
-const cdp = (tabId, method, params = {}) => chrome.debugger.sendCommand({ tabId }, method, params);
+const LIMIT = 10000;
+// A navigation is answered once the server is, which may rightly take longer.
+const NAVIGATION = 30000;
+const silent = () => new Error('the page did not answer in time: it is busy, or the browser has a window of its own open on it, such as print');
+
+/** Nothing asked of DevTools is waited on for ever. One that goes unanswered ends the calls on that tab. */
+function limited(tabId, question, why = silent(), ms = LIMIT) {
+  let timer;
+  const late = new Promise((_, no) => { timer = setTimeout(() => { stop(tabId, why); no(why); }, ms); });
+  return Promise.race([question, late]).finally(() => clearTimeout(timer));
+}
+const cdp = (tabId, method, params = {}, why, ms) => limited(tabId, chrome.debugger.sendCommand({ tabId }, method, params), why, ms);
 
 // A page can send itself elsewhere at any moment, so the check target() made when a call began
 // says nothing about later. What a tool reads or acts on is checked as a document, by its own address.
@@ -253,12 +357,22 @@ async function looking(tabId, s, look) {
   return seen;
 }
 
+/** Attaches, and asks for dialog events from before anything can raise one. */
+async function watch(tabId) {
+  if (attached.has(tabId)) return;
+  await limited(tabId, chrome.debugger.attach({ tabId }, '1.3'));
+  attached.add(tabId);
+  await cdp(tabId, 'Page.enable').catch(async (e) => {
+    attached.delete(tabId);
+    await chrome.debugger.detach({ tabId }).catch(() => {});
+    throw e;
+  });
+  await badge();
+}
+
 async function attach(tabId, s) {
-  if (!attached.has(tabId)) {
-    await chrome.debugger.attach({ tabId }, '1.3');
-    attached.add(tabId);
-    await badge();
-  }
+  await live(s, tabId);
+  await watch(tabId);
   // A page that has just left does not get the border; the tool itself says what happened.
   await indicate(tabId, s).catch(() => {});
 }
@@ -276,12 +390,13 @@ const c=document.createElement('style');c.textContent='#__bwork>div::after{conte
 const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
 
 /** Waits out a navigation, including one an input only just asked for. */
-async function loaded(tabId, ms = 15000) {
+async function loaded(tabId, s, ms = 15000) {
   // A click's navigation is not yet visible when its input event returns.
   await sleep(50);
   const end = Date.now() + ms;
   for (;;) {
     const tab = await chrome.tabs.get(tabId);
+    if (s.over) throw new Error('the call has ended');
     if (tab.status === 'complete' && !tab.pendingUrl) return tab;
     if (Date.now() > end) return tab;
     await sleep(20);
@@ -290,19 +405,19 @@ async function loaded(tabId, ms = 15000) {
 
 /** After input: if it took the tab off the list, this call says so, naming only the host. */
 async function stayed(tabId, s) {
-  const tab = await loaded(tabId);
+  const tab = await loaded(tabId, s);
   const url = tab.pendingUrl || tab.url;
   if (!allowed(url, s.sites)) throw blocked(url);
 }
 
 async function arrived(tabId, s) {
-  const tab = await loaded(tabId);
+  const tab = await loaded(tabId, s);
   if (!allowed(tab.url, s.sites)) throw blocked(tab.url);
   await attach(tabId, s);
   const dead = await unloaded(tabId, s);
   if (dead) return `tab ${tabId}: the page did not load <${dead}>`;
   const [title, url] = await run(tabId, s, 'return [document.title,location.href]');
-  return `tab ${tabId}: ${title} <${url}>`;
+  return `tab ${tabId}: <${url}> title ${quoted(title)}`;
 }
 
 // The same element lookup bwork uses on browsers it launches.
@@ -333,6 +448,7 @@ async function element(tabId, s, sel) {
   }
   const end = Date.now() + 5000;
   for (;;) {
+    await live(s, tabId);
     const doc = await approved(tabId, s);
     try {
       const r = await script(tabId, s, doc, `${LIB}return find(${JSON.stringify(sel)})`, false);
@@ -387,7 +503,7 @@ function render(nodes) {
     depth.set(n.nodeId, shown ? d + 1 : d);
     if (!shown) continue;
     const value = n.value?.value;
-    out.push(`${'  '.repeat(d)}- ${role}${name ? ' ' + JSON.stringify(name) : ''}${value !== undefined && value !== '' ? ' value=' + JSON.stringify(String(value)) : ''}${n.backendDOMNodeId ? ` [ref=${n.backendDOMNodeId}]` : ''}`);
+    out.push(`${'  '.repeat(d)}- ${role}${name ? ' ' + JSON.stringify(line(name)) : ''}${value !== undefined && value !== '' ? ' value=' + JSON.stringify(line(value)) : ''}${n.backendDOMNodeId ? ` [ref=${n.backendDOMNodeId}]` : ''}`);
   }
   return out.join('\n');
 }
@@ -397,53 +513,66 @@ const TOOLS = {
     const a = await agent();
     const rows = (await chrome.tabs.query({})).filter((t) => a.tabs.includes(t.id) || (s.useMyTabs && allowed(t.url, s.sites)));
     if (!rows.length) return 'no tabs; open one with tab_open';
-    return rows.map((t) => `${t.id}\t${a.tabs.includes(t.id) ? 'agent' : 'yours'}\t${allowed(t.url, s.sites) ? `${t.title}\t${t.url}` : '(blocked site)'}`).join('\n');
+    return rows.map((t) => `${t.id}\t${a.tabs.includes(t.id) ? 'agent' : 'yours'}\t${allowed(t.url, s.sites) ? `<${t.url}>\ttitle ${quoted(t.title)}` : '(blocked site)'}`).join('\n');
   },
   async tab_open({ url }, s) {
     if (!allowed(url, s.sites)) throw blocked(url);
+    s.url = url;
     const a = await agent();
     let tab;
     const win = a.window && (await chrome.windows.get(a.window).catch(() => null));
+    await live(s);
     if (win) {
-      tab = await chrome.tabs.create({ windowId: a.window, url, active: true });
+      tab = await chrome.tabs.create({ windowId: a.window, url: 'about:blank', active: true });
     } else {
       // A window of its own, without taking focus from whoever is typing.
-      const made = await chrome.windows.create({ url, focused: false });
+      const made = await chrome.windows.create({ url: 'about:blank', focused: false });
       a.window = made.id;
       tab = made.tabs[0];
       a.tabs = [];
     }
+    s.tabId = tab.id;
     a.tabs.push(tab.id);
     await chrome.storage.session.set(a);
     const group = a.group && (await chrome.tabGroups.get(a.group).catch(() => null));
     const groupId = await chrome.tabs.group(group ? { tabIds: tab.id, groupId: group.id } : { tabIds: tab.id, createProperties: { windowId: a.window } });
     await chrome.tabGroups.update(groupId, { title: 'bwork', color: 'red' });
+    // Watched while still blank, so that a dialog raised as the page loads is seen.
+    s.opened = true;
+    await watch(tab.id);
+    await live(s);
+    // A page that does not load is for `arrived` to say.
+    await cdp(tab.id, 'Page.navigate', { url }, silent(), NAVIGATION);
     return arrived(tab.id, s);
   },
   async tab_goto(args, s) {
     if (!allowed(args.url, s.sites)) throw blocked(args.url);
     const tab = await target(args, s);
+    s.url = args.url;
     await attach(tab.id, s);
-    const { errorText } = await cdp(tab.id, 'Page.navigate', { url: args.url });
+    await live(s, tab.id);
+    const { errorText } = await cdp(tab.id, 'Page.navigate', { url: args.url }, silent(), NAVIGATION);
     if (errorText) throw new Error(`navigation failed: ${errorText}`);
     return arrived(tab.id, s);
   },
-  async tab_close(args) {
-    const a = await agent();
+  async tab_close(args, s) {
     const tabId = Number(args.tab);
-    if (!a.tabs.includes(tabId)) throw new Error('only the agent\'s own tabs can be closed');
-    a.tabs = a.tabs.filter((t) => t !== tabId);
-    await chrome.storage.session.set(a);
-    attached.delete(tabId);
-    await chrome.tabs.remove(tabId);
-    await badge();
+    if (!(await agent()).tabs.includes(tabId)) throw new Error('only the agent\'s own tabs can be closed');
+    // Closing the tab would dismiss its dialog.
+    if (dialogs.has(tabId)) throw dialogs.get(tabId);
+    // Closing can raise a beforeunload dialog, so it is watched for. A page that does not answer is closed all the same.
+    await watch(tabId).catch(() => {});
+    await live(s);
+    s.tabId = tabId;
+    await limited(tabId, chrome.tabs.remove(tabId));
+    s.tabId = null;
     return 'closed';
   },
   async tab_read(args, s) {
     const tab = await target(args, s);
     await attach(tab.id, s);
     const [title, url, text] = await run(tab.id, s, 'return [document.title,location.href,(document.body?.innerText??"").slice(0,100000)]');
-    return `${title} <${url}>\n\n${text}`;
+    return `<${url}> title ${quoted(title)}\n${block(text)}`;
   },
   async tab_snapshot(args, s) {
     const tab = await target(args, s);
@@ -455,7 +584,10 @@ const TOOLS = {
     await attach(tab.id, s);
     const { at, doc } = await actionable(tab.id, s, args.target);
     await clearOfFrames(tab.id, doc, at);
-    const mouse = (type) => cdp(tab.id, 'Input.dispatchMouseEvent', { type, x: at[0], y: at[1], button: type === 'mouseMoved' ? 'none' : 'left', clickCount: 1 });
+    const mouse = async (type) => {
+      await within(live(s, tab.id));
+      return cdp(tab.id, 'Input.dispatchMouseEvent', { type, x: at[0], y: at[1], button: type === 'mouseMoved' ? 'none' : 'left', clickCount: 1 });
+    };
     await input(tab.id, s, doc, async () => {
       await mouse('mouseMoved');
       // Again after the move, since hovering can put something else under the pointer.
@@ -472,6 +604,7 @@ const TOOLS = {
     const { objectId, doc } = await element(tab.id, s, args.target);
     // Text goes to whatever has focus, so the target has to be what has it. This runs on the
     // element itself, so it can only touch the document the element is in.
+    await live(s, tab.id);
     const why = await on(tab.id, objectId, `function(){if(${JSON.stringify(FRAMES)}.includes(this.tagName))return 'frame';if(this.disabled||this.readOnly)return 'is disabled or read-only';this.scrollIntoView({block:"center"});this.focus();if(this.select)this.select();else if(this.isContentEditable)getSelection().selectAllChildren(this);return ''}`);
     if (why === 'frame') throw inFrame();
     if (why) throw new Error(`${args.target} ${why}`);
@@ -482,6 +615,7 @@ const TOOLS = {
     await focused();
     await input(tab.id, s, doc, async () => {
       await within(focused());
+      await within(live(s, tab.id));
       await cdp(tab.id, 'Input.insertText', { text: args.text ?? '' });
     });
     // A background window holds back focus events until input arrives, so a page can still move on then.
@@ -495,6 +629,7 @@ const TOOLS = {
     const tab = await target(args, s);
     await attach(tab.id, s);
     const { objectId } = await element(tab.id, s, args.target);
+    await live(s, tab.id);
     const ok = await on(tab.id, objectId, 'function(v){const o=[...(this.options??[])].find(o=>o.value===v||o.label===v);if(!o)return false;this.value=o.value;this.dispatchEvent(new Event("input",{bubbles:true}));this.dispatchEvent(new Event("change",{bubbles:true}));return true}', args.value ?? '');
     if (!ok) throw new Error(`${args.target} has no option ${args.value}`);
     return 'selected';
@@ -510,7 +645,9 @@ const TOOLS = {
     await focusOutsideFrames(tab.id, s);
     await input(tab.id, s, null, async () => {
       await within(focusOutsideFrames(tab.id, s));
+      await within(live(s, tab.id));
       await cdp(tab.id, 'Input.dispatchKeyEvent', text ? { type: 'keyDown', ...base, text } : { type: 'rawKeyDown', ...base });
+      await within(live(s, tab.id));
       await cdp(tab.id, 'Input.dispatchKeyEvent', { type: 'keyUp', ...base });
     });
     await stayed(tab.id, s);
@@ -519,6 +656,7 @@ const TOOLS = {
   async tab_scroll(args, s) {
     const tab = await target(args, s);
     await attach(tab.id, s);
+    await live(s, tab.id);
     return `scrolled to y=${await run(tab.id, s, `scrollBy(0,${Number(args.dy) || 600});return Math.round(scrollY)`)}`;
   },
   async tab_wait(args, s) {
@@ -530,10 +668,8 @@ const TOOLS = {
   async tab_screenshot(args, s) {
     const tab = await target(args, s);
     await attach(tab.id, s);
-    let timer;
-    const late = new Promise((_, no) => { timer = setTimeout(() => no(new Error('no frame within 10 s; is the window hidden or the screen locked?')), 10000); });
-    const shot = await looking(tab.id, s, () => Promise.race([cdp(tab.id, 'Page.captureScreenshot', { format: 'png' }), late]));
-    clearTimeout(timer);
+    const unseen = new Error('no frame within 10 s; is the window hidden or the screen locked?');
+    const shot = await looking(tab.id, s, () => cdp(tab.id, 'Page.captureScreenshot', { format: 'png' }, unseen));
     return { image: shot.data };
   },
 };

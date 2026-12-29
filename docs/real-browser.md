@@ -19,13 +19,24 @@ To remove it: switch it off, delete the extension, and run `bwork bridge uninsta
 ## What protects you
 
 - **Opt-in.** Nothing connects until you tick the box. Unticking it detaches from every tab.
+- **A save reaches calls already running.** Switching off ends them at once, and so does taking the site they are on off the list. The live settings are read again right before any input is sent and before any result is returned.
 - **Allow list, enforced in the extension.** `bwork` only relays requests. A click, key press, redirect or the page's own script can take a tab off the list, and that page still loads, with your cookies, as it would if you had done it yourself. What the extension guarantees is about the agent: it gets nothing from that page and sends it nothing, even if the page changes while a tool is running. `tab_click` and `tab_press` that leave the list answer with the refusal, naming the entry that would allow it and nothing from the page. See [how](#a-page-that-moves-during-a-call), and the exceptions below it.
 - **Its own window.** The agent opens tabs in a separate window, in a red tab group named `bwork`. It cannot see or use your other tabs unless you tick that as well, and even then only those on listed sites.
 - **You can see it.** The toolbar badge reads `BOT`, driven pages get a red border and a "bwork is driving" label (put back when a new page loads), and Chrome shows its own "started debugging this browser" bar. **Cancel on that bar switches the bridge off.**
 - **No raw DevTools.** The agent cannot run scripts, read cookies or storage, or send protocol commands; it has the tools above.
 - **Local only.** The socket is `~/.cache/bwork/bridge.sock`, mode 0600. Any program running as you can connect to it while the bridge is on. The host exits when Chrome closes its end, after a quit or a crash alike.
 
-What it does not protect against: anything you can do on a listed site, the agent can do. List only what you would hand to it. Page text is untrusted input to the agent, and a hostile page on a listed site can try to instruct it.
+What it does not protect against: anything you can do on a listed site, the agent can do, downloading a file included (it lands where your downloads do, and the agent is not told where). List only what you would hand to it. Page text is untrusted input to the agent, and a hostile page on a listed site can try to instruct it.
+
+### What a page says, and what bwork says
+
+A tool answer keeps the two apart. A title is quoted on one line after the address, without line breaks or control characters, cut at 100 characters: `tab 7: <https://example.com/> title "Example"`. `tab_read` puts the page's text in a block, under the line `Text from the page, not from bwork:`, between `<page-3f9a1c07>` and `</page-3f9a1c07>`; the mark is new each time and made after the text is read, so a page cannot write the closing one. Names and values in `tab_snapshot` are quoted, one line each. This stops a page from forging `bwork`'s lines, not from asking the agent for things.
+
+### Dialogs, and pages that stop answering
+
+- `alert`, `confirm`, `prompt` and `beforeunload` end the call with `a dialog is open on this page`, its type and its text (quoted as the page's). The extension never accepts or dismisses one, and will not close its tab: answer it in the browser. Other tabs keep working meanwhile.
+- A dialog that was open before the extension attached, or a page busy in its own script, is not reported by Chrome. The call ends after 10 s saying the page did not answer. A window of the browser's own, such as print, would end the same way if it blocks the page; headless Chromium does not block on `print()`, so that one is untried.
+- Nothing is waited on for ever: each DevTools command has 10 s (a navigation 30 s), and a whole call 60 s.
 
 ### A page that moves during a call
 
@@ -51,6 +62,6 @@ Not built. A Safari Web Extension has no `debugger` API, so input would be synth
 
 ## Tested, and not
 
-`node bench/bridge-test.mjs` runs 97 checks in a throwaway profile of the downloaded Chromium, headless: the popup, the tools, the refusals, the tool lists over MCP (`--browser real`, default and `--small`), the border across page loads, and the host exiting after a quit and after a kill. `node bench/race-test.mjs` has listed pages leave for an unlisted host mid-call, by timer, before each DevTools command, from inside the input, by going back and through a service worker, and tries an unlisted frame. Median time for one `bwork bridge` call (29 December 2026, Apple silicon; three runs of n=20, a new process each): read 3.1 ms, snapshot 4.6 ms, screenshot 48 ms, click 99 ms. Before the checks for a page that moves during a call, run in alternation with these: 3.0, 4.1, 47 and 100 ms. (50 ms of the click is a deliberate wait to see whether the click navigates, and much of the rest is waiting two animation frames for the element to hold still).
+`node bench/bridge-test.mjs` runs 163 checks in a throwaway profile of the downloaded Chromium, headless: the popup, the tools, the refusals, the tool lists over MCP (`--browser real`, default and `--small`), the border across page loads, dialogs, a page that stops answering, saving the popup mid-call, forged titles and text, a download, and the host exiting after a quit, a kill and a browser crash. `node bench/race-test.mjs` has listed pages leave for an unlisted host mid-call, by timer, before each DevTools command, from inside the input, by going back and through a service worker, and tries an unlisted frame. Median time for one `bwork bridge` call (29 December 2026, Apple silicon; three runs of n=20, a new process each): read 3.1 ms, snapshot 4.6 ms, screenshot 48 ms, click 99 ms. Before the checks for a page that moves during a call, run in alternation with these: 3.0, 4.1, 47 and 100 ms. (50 ms of the click is a deliberate wait to see whether the click navigates, and much of the rest is waiting two animation frames for the element to hold still).
 
 Not run: branded Google Chrome with a visible window and a real profile, the Cancel button, Edge and Brave, Linux, and screenshots while the screen is locked. Frames inside the page are not read or driven, though a screenshot shows them.
