@@ -27,7 +27,7 @@ async function badge() {
 async function release() {
   for (const tabId of [...attached]) {
     attached.delete(tabId);
-    await indicate(tabId, false).catch(() => {});
+    await indicate(tabId).catch(() => {});
     await chrome.debugger.detach({ tabId }).catch(() => {});
   }
 }
@@ -52,7 +52,7 @@ chrome.tabs.onUpdated.addListener(async (tabId, { status }) => {
   const s = await settings();
   const tab = await chrome.tabs.get(tabId).catch(() => null);
   // Asked again after the waits: switching off may have let go of the tab meanwhile.
-  if (s.enabled && attached.has(tabId) && tab && allowed(tab.url, s.sites)) await indicate(tabId, true).catch(() => {});
+  if (s.enabled && attached.has(tabId) && tab && allowed(tab.url, s.sites)) await indicate(tabId, s).catch(() => {});
 });
 
 chrome.runtime.onStartup.addListener(sync);
@@ -93,25 +93,153 @@ async function target(args, s) {
 
 const cdp = (tabId, method, params = {}) => chrome.debugger.sendCommand({ tabId }, method, params);
 
-async function attach(tabId) {
+// A page can send itself elsewhere at any moment, so the check target() made when a call began
+// says nothing about later. What a tool reads or acts on is checked as a document, by its own address.
+
+/** The document in the tab now, if it is on the list. */
+async function approved(tabId, s) {
+  const { frame } = (await cdp(tabId, 'Page.getFrameTree')).frameTree;
+  if (!allowed(frame.url, s.sites)) throw blocked(frame.url);
+  return frame;
+}
+
+/** Refuses unless `doc` is still the document in the tab. */
+async function same(tabId, s, doc) {
+  if ((await approved(tabId, s)).loaderId !== doc.loaderId) throw new Error('the page changed during the call; look again');
+}
+
+// Out of reach of the page's own scripts, and gone when its document goes.
+const world = async (tabId, doc) => (await cdp(tabId, 'Page.createIsolatedWorld', { frameId: doc.id, worldName: 'bwork' })).executionContextId;
+
+/** Runs `body` in `doc`. It looks at its own address first, in the same turn as what it does. */
+async function script(tabId, s, doc, body, byValue = true) {
+  const expression = `(()=>{if(!(${allowed})(location.href,${JSON.stringify(s.sites)}))return 'bwork:left';${body}})()`;
+  const r = await cdp(tabId, 'Runtime.evaluate', { expression, contextId: await world(tabId, doc), returnByValue: byValue, awaitPromise: true });
+  if (r.result?.value === 'bwork:left') { await same(tabId, s, doc); throw new Error('the page changed during the call; look again'); }
+  return r;
+}
+
+/** `script` on whatever listed document is there now, for its value. */
+async function run(tabId, s, body) {
+  const doc = await approved(tabId, s);
+  const r = await script(tabId, s, doc, body).catch(async (e) => { await same(tabId, s, doc); throw e; });
+  if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text);
+  return r.result.value;
+}
+
+/**
+ * Holds every navigation while `act` runs. Input is sent to the tab, not to a document, so this is
+ * what keeps the document that was checked in place until the input has arrived. While one is held,
+ * input still arrives, but whatever has to ask the page waits: see `within`.
+ */
+async function held(tabId, act) {
+  const patterns = ['Request', 'Response'].map((requestStage) => ({ urlPattern: '*', resourceType: 'Document', requestStage }));
+  // A service worker would answer a navigation itself, out of the hold's sight.
+  await cdp(tabId, 'Network.enable');
+  await cdp(tabId, 'Network.setBypassServiceWorker', { bypass: true });
+  await cdp(tabId, 'Fetch.enable', { patterns });
+  try { return await act(); } finally {
+    // Disabling the domain lifts the bypass with it.
+    await cdp(tabId, 'Fetch.disable').catch(() => {});
+    await cdp(tabId, 'Network.disable').catch(() => {});
+  }
+}
+
+const changed = () => new Error('the page changed during the call; look again');
+
+/** Gives up on a question to the page, which during a hold means it has started to leave. */
+function within(question, ms = 2000) {
+  let timer;
+  const late = new Promise((_, no) => { timer = setTimeout(() => no(changed()), ms); });
+  return Promise.race([question, late]).finally(() => clearTimeout(timer));
+}
+
+/** The history entry showing now, if listed. The browser answers this itself, held or not. */
+async function entry(tabId, s) {
+  const { currentIndex, entries } = await cdp(tabId, 'Page.getNavigationHistory');
+  if (!allowed(entries[currentIndex].url, s.sites)) throw blocked(entries[currentIndex].url);
+  return entries[currentIndex].id;
+}
+
+/**
+ * A page kept for back and forward returns without a request, so holding navigations does not stop
+ * it. Before input, the agent's own tabs lose their history if any of it is off the list.
+ */
+async function forget(tabId, s) {
+  if (!(await agent()).tabs.includes(tabId)) return;
+  const { entries } = await cdp(tabId, 'Page.getNavigationHistory');
+  if (entries.some((e) => !allowed(e.url, s.sites))) await cdp(tabId, 'Page.resetNavigationHistory');
+}
+
+/** Sends input to the listed page that is showing (`doc`, if the input is aimed at one of its elements). */
+async function input(tabId, s, doc, send) {
+  const before = await entry(tabId, s);
+  if (doc) await same(tabId, s, doc);
+  try {
+    return await held(tabId, async () => {
+      await within(forget(tabId, s));
+      if ((await entry(tabId, s)) !== before) throw changed();
+      return send();
+    });
+  } catch (e) {
+    await approved(tabId, s);
+    throw e;
+  }
+}
+
+// Frames are other documents, possibly other sites, and are not driven.
+const FRAMES = ['IFRAME', 'FRAME', 'OBJECT', 'EMBED', 'FENCEDFRAME'];
+const inFrame = () => new Error('that is inside a frame, and frames are not driven');
+
+/** Refuses if what is under the pointer is a frame, shadow roots included. */
+async function clearOfFrames(tabId, doc, [x, y]) {
+  const hit = await cdp(tabId, 'DOM.getNodeForLocation', { x: Math.round(x), y: Math.round(y) });
+  const { node } = await cdp(tabId, 'DOM.describeNode', { backendNodeId: hit.backendNodeId });
+  if (hit.frameId !== doc.id || FRAMES.includes(node.nodeName)) throw inFrame();
+}
+
+/** Refuses if a key would go to a frame. */
+async function focusOutsideFrames(tabId, s) {
+  const doc = await approved(tabId, s);
+  let { objectId } = (await script(tabId, s, doc, 'return document.activeElement', false)).result;
+  const executionContextId = await world(tabId, doc);
+  while (objectId) {
+    const { node } = await cdp(tabId, 'DOM.describeNode', { objectId });
+    if (FRAMES.includes(node.nodeName)) throw inFrame();
+    const root = node.shadowRoots?.find((r) => r.shadowRootType !== 'user-agent');
+    if (!root) return;
+    const { object } = await cdp(tabId, 'DOM.resolveNode', { backendNodeId: root.backendNodeId, executionContextId });
+    ({ objectId } = (await cdp(tabId, 'Runtime.callFunctionOn', { objectId: object.objectId, functionDeclaration: 'function(){return this.activeElement}' })).result);
+  }
+}
+
+/** For what DevTools reads itself: kept only if the same listed document was there before and after. */
+async function looking(tabId, s, look) {
+  const doc = await approved(tabId, s);
+  const seen = await look();
+  await same(tabId, s, doc);
+  return seen;
+}
+
+async function attach(tabId, s) {
   if (!attached.has(tabId)) {
     await chrome.debugger.attach({ tabId }, '1.3');
     attached.add(tabId);
     await badge();
   }
-  await indicate(tabId, true);
+  // A page that has just left does not get the border; the tool itself says what happened.
+  await indicate(tabId, s).catch(() => {});
 }
 
-async function run(tabId, expression) {
-  const r = await cdp(tabId, 'Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
-  if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text);
-  return r.result.value;
-}
-
-const indicate = (tabId, on) => run(tabId, `(()=>{let e=document.getElementById('__bwork');if(!${on}){e?.remove();return}if(e||!document.documentElement)return;
-e=document.createElement('div');e.id='__bwork';e.setAttribute('aria-hidden','true');e.style.cssText='position:fixed;inset:0;border:3px solid #c8102e;pointer-events:none;z-index:2147483647';
+/** Draws the border on a listed document; with no settings, takes it away. */
+async function indicate(tabId, s) {
+  if (!s) return cdp(tabId, 'Runtime.evaluate', { expression: `document.getElementById('__bwork')?.remove()` });
+  const doc = await approved(tabId, s);
+  await script(tabId, s, doc, `if(document.getElementById('__bwork')||!document.documentElement)return;
+const e=document.createElement('div');e.id='__bwork';e.setAttribute('aria-hidden','true');e.style.cssText='position:fixed;inset:0;border:3px solid #c8102e;pointer-events:none;z-index:2147483647';
 const l=document.createElement('div');l.dataset.text='bwork is driving';l.style.cssText='position:absolute;right:0;bottom:0;background:#c8102e;color:#fff;font:12px system-ui;padding:2px 8px';
-const c=document.createElement('style');c.textContent='#__bwork>div::after{content:attr(data-text)}';e.append(c,l);document.documentElement.appendChild(e)})()`);
+const c=document.createElement('style');c.textContent='#__bwork>div::after{content:attr(data-text)}';e.append(c,l);document.documentElement.appendChild(e)`);
+}
 
 const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
 
@@ -138,8 +266,9 @@ async function stayed(tabId, s) {
 async function arrived(tabId, s) {
   const tab = await loaded(tabId);
   if (!allowed(tab.url, s.sites)) throw blocked(tab.url);
-  await attach(tabId);
-  return `tab ${tabId}: ${tab.title} <${tab.url}>`;
+  await attach(tabId, s);
+  const [title, url] = await run(tabId, s, 'return [document.title,location.href]');
+  return `tab ${tabId}: ${title} <${url}>`;
 }
 
 // The same element lookup bwork uses on browsers it launches.
@@ -154,21 +283,30 @@ return exact||part};`;
 
 const notATarget = (sel, why) => new Error(`${why} ${sel.replace(/\s+/g, ' ').slice(0, 60)}; use CSS, text=Visible text, or ref=N from tab_snapshot`);
 
-/** A remote object for `ref=N`, CSS or `text=`, waiting up to 5 s for it. */
-async function element(tabId, sel) {
+/** A remote object for `ref=N`, CSS or `text=`, waiting up to 5 s for it, and the listed document it is in. */
+async function element(tabId, s, sel) {
   if (!sel) throw new Error('missing target');
   if (sel.startsWith('ref=')) {
-    const node = await cdp(tabId, 'DOM.resolveNode', { backendNodeId: Number(sel.slice(4)) }).catch((e) => {
+    const doc = await approved(tabId, s);
+    const node = await cdp(tabId, 'DOM.resolveNode', { backendNodeId: Number(sel.slice(4)), executionContextId: await world(tabId, doc) }).catch(async (e) => {
+      await same(tabId, s, doc);
       throw /node/i.test(e.message) ? notATarget(sel, 'nothing is at') : e;
     });
-    return node.object.objectId;
+    await same(tabId, s, doc);
+    return { objectId: node.object.objectId, doc };
   }
   const end = Date.now() + 5000;
   for (;;) {
-    const r = await cdp(tabId, 'Runtime.evaluate', { expression: `(()=>{${LIB}return find(${JSON.stringify(sel)})})()` });
-    if (r.exceptionDetails?.exception?.description?.startsWith('SyntaxError')) throw notATarget(sel, 'cannot read the target');
-    if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text);
-    if (r.result.objectId) return r.result.objectId;
+    const doc = await approved(tabId, s);
+    try {
+      const r = await script(tabId, s, doc, `${LIB}return find(${JSON.stringify(sel)})`, false);
+      if (r.exceptionDetails?.exception?.description?.startsWith('SyntaxError')) throw notATarget(sel, 'cannot read the target');
+      if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text);
+      if (r.result.objectId) return { objectId: r.result.objectId, doc };
+    } catch (e) {
+      // Only a document that went away is worth another look; an unlisted one is refused by the next.
+      if ((await approved(tabId, s)).loaderId === doc.loaderId) throw e;
+    }
     if (Date.now() > end) throw new Error(`no element matches ${sel}`);
     await sleep(50);
   }
@@ -186,11 +324,12 @@ if(e.matches(':disabled')||e.closest('[aria-disabled=true]'))return 'disabled';e
 if(a.x!==r.x||a.y!==r.y||a.width!==r.width||a.height!==r.height)return 'still moving';if(!r.width&&!r.height)return 'not visible';
 const x=r.left+r.width/2,y=r.top+r.height/2,h=document.elementFromPoint(x,y);if(h&&h!==e&&!e.contains(h)&&!(e.labels&&[...e.labels].some(l=>l.contains(h)))&&!h.shadowRoot)return 'covered by another element';return [x,y]}`;
 
-async function actionable(tabId, sel) {
+async function actionable(tabId, s, sel) {
   const end = Date.now() + 5000;
   for (;;) {
-    const at = await on(tabId, await element(tabId, sel), CLICKABLE);
-    if (typeof at !== 'string') return at;
+    const { objectId, doc } = await element(tabId, s, sel);
+    const at = await on(tabId, objectId, CLICKABLE);
+    if (typeof at !== 'string') return { at, doc };
     if (Date.now() > end) throw new Error(`${sel} is ${at}`);
     await sleep(50);
   }
@@ -245,7 +384,7 @@ const TOOLS = {
   async tab_goto(args, s) {
     if (!allowed(args.url, s.sites)) throw blocked(args.url);
     const tab = await target(args, s);
-    await attach(tab.id);
+    await attach(tab.id, s);
     const { errorText } = await cdp(tab.id, 'Page.navigate', { url: args.url });
     if (errorText) throw new Error(`navigation failed: ${errorText}`);
     return arrived(tab.id, s);
@@ -263,71 +402,98 @@ const TOOLS = {
   },
   async tab_read(args, s) {
     const tab = await target(args, s);
-    await attach(tab.id);
-    const text = await run(tab.id, '(document.body?.innerText ?? "").slice(0, 100000)');
-    return `${tab.title} <${tab.url}>\n\n${text}`;
+    await attach(tab.id, s);
+    const [title, url, text] = await run(tab.id, s, 'return [document.title,location.href,(document.body?.innerText??"").slice(0,100000)]');
+    return `${title} <${url}>\n\n${text}`;
   },
   async tab_snapshot(args, s) {
     const tab = await target(args, s);
-    await attach(tab.id);
-    return render((await cdp(tab.id, 'Accessibility.getFullAXTree')).nodes);
+    await attach(tab.id, s);
+    return render((await looking(tab.id, s, () => cdp(tab.id, 'Accessibility.getFullAXTree'))).nodes);
   },
   async tab_click(args, s) {
     const tab = await target(args, s);
-    await attach(tab.id);
-    const at = await actionable(tab.id, args.target);
-    for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) {
-      await cdp(tab.id, 'Input.dispatchMouseEvent', { type, x: at[0], y: at[1], button: type === 'mouseMoved' ? 'none' : 'left', clickCount: 1 });
-    }
+    await attach(tab.id, s);
+    const { at, doc } = await actionable(tab.id, s, args.target);
+    await clearOfFrames(tab.id, doc, at);
+    const mouse = (type) => cdp(tab.id, 'Input.dispatchMouseEvent', { type, x: at[0], y: at[1], button: type === 'mouseMoved' ? 'none' : 'left', clickCount: 1 });
+    await input(tab.id, s, doc, async () => {
+      await mouse('mouseMoved');
+      // Again after the move, since hovering can put something else under the pointer.
+      await within(clearOfFrames(tab.id, doc, at));
+      await mouse('mousePressed');
+      await mouse('mouseReleased');
+    });
     await stayed(tab.id, s);
     return 'clicked';
   },
   async tab_type(args, s) {
     const tab = await target(args, s);
-    await attach(tab.id);
-    const objectId = await element(tab.id, args.target);
-    const ok = await on(tab.id, objectId, 'function(){if(this.disabled||this.readOnly)return false;this.scrollIntoView({block:"center"});this.focus();if(this.select)this.select();else if(this.isContentEditable)getSelection().selectAllChildren(this);return true}');
-    if (!ok) throw new Error(`${args.target} is disabled or read-only`);
-    await cdp(tab.id, 'Input.insertText', { text: args.text ?? '' });
+    await attach(tab.id, s);
+    const { objectId, doc } = await element(tab.id, s, args.target);
+    // Text goes to whatever has focus, so the target has to be what has it. This runs on the
+    // element itself, so it can only touch the document the element is in.
+    const why = await on(tab.id, objectId, `function(){if(${JSON.stringify(FRAMES)}.includes(this.tagName))return 'frame';if(this.disabled||this.readOnly)return 'is disabled or read-only';this.scrollIntoView({block:"center"});this.focus();if(this.select)this.select();else if(this.isContentEditable)getSelection().selectAllChildren(this);return ''}`);
+    if (why === 'frame') throw inFrame();
+    if (why) throw new Error(`${args.target} ${why}`);
+    const focused = async () => {
+      await focusOutsideFrames(tab.id, s);
+      if (!(await on(tab.id, objectId, 'function(){const a=this.getRootNode().activeElement;return a===this||(this.isContentEditable&&!!a?.contains(this))}'))) throw new Error(`${args.target} does not take text`);
+    };
+    await focused();
+    await input(tab.id, s, doc, async () => {
+      await within(focused());
+      await cdp(tab.id, 'Input.insertText', { text: args.text ?? '' });
+    });
+    // A background window holds back focus events until input arrives, so a page can still move on then.
+    await focusOutsideFrames(tab.id, s).catch((e) => {
+      // Anything else is the page moving on because of what was typed, which is not a failure.
+      if (e.message === inFrame().message) throw new Error('focus moved into a frame as the text was sent; read the page to see what the field holds');
+    });
     return 'typed';
   },
   async tab_select(args, s) {
     const tab = await target(args, s);
-    await attach(tab.id);
-    const ok = await on(tab.id, await element(tab.id, args.target), 'function(v){const o=[...(this.options??[])].find(o=>o.value===v||o.label===v);if(!o)return false;this.value=o.value;this.dispatchEvent(new Event("input",{bubbles:true}));this.dispatchEvent(new Event("change",{bubbles:true}));return true}', args.value ?? '');
+    await attach(tab.id, s);
+    const { objectId } = await element(tab.id, s, args.target);
+    const ok = await on(tab.id, objectId, 'function(v){const o=[...(this.options??[])].find(o=>o.value===v||o.label===v);if(!o)return false;this.value=o.value;this.dispatchEvent(new Event("input",{bubbles:true}));this.dispatchEvent(new Event("change",{bubbles:true}));return true}', args.value ?? '');
     if (!ok) throw new Error(`${args.target} has no option ${args.value}`);
     return 'selected';
   },
   async tab_press(args, s) {
     const tab = await target(args, s);
-    await attach(tab.id);
+    await attach(tab.id, s);
     const key = args.key ?? '';
     const code = KEYS[key] ?? (key.length === 1 ? key.toUpperCase().charCodeAt(0) : 0);
     if (!code) throw new Error(`unknown key ${key}`);
     const base = { key: key === 'Space' ? ' ' : key, windowsVirtualKeyCode: code, nativeVirtualKeyCode: code };
     const text = key === 'Enter' ? '\r' : key === 'Space' ? ' ' : key.length === 1 ? key : '';
-    await cdp(tab.id, 'Input.dispatchKeyEvent', text ? { type: 'keyDown', ...base, text } : { type: 'rawKeyDown', ...base });
-    await cdp(tab.id, 'Input.dispatchKeyEvent', { type: 'keyUp', ...base });
+    await focusOutsideFrames(tab.id, s);
+    await input(tab.id, s, null, async () => {
+      await within(focusOutsideFrames(tab.id, s));
+      await cdp(tab.id, 'Input.dispatchKeyEvent', text ? { type: 'keyDown', ...base, text } : { type: 'rawKeyDown', ...base });
+      await cdp(tab.id, 'Input.dispatchKeyEvent', { type: 'keyUp', ...base });
+    });
     await stayed(tab.id, s);
     return 'pressed';
   },
   async tab_scroll(args, s) {
     const tab = await target(args, s);
-    await attach(tab.id);
-    return `scrolled to y=${await run(tab.id, `scrollBy(0,${Number(args.dy) || 600});Math.round(scrollY)`)}`;
+    await attach(tab.id, s);
+    return `scrolled to y=${await run(tab.id, s, `scrollBy(0,${Number(args.dy) || 600});return Math.round(scrollY)`)}`;
   },
   async tab_wait(args, s) {
     const tab = await target(args, s);
-    await attach(tab.id);
-    await element(tab.id, args.target);
+    await attach(tab.id, s);
+    await element(tab.id, s, args.target);
     return 'found';
   },
   async tab_screenshot(args, s) {
     const tab = await target(args, s);
-    await attach(tab.id);
+    await attach(tab.id, s);
     let timer;
     const late = new Promise((_, no) => { timer = setTimeout(() => no(new Error('no frame within 10 s; is the window hidden or the screen locked?')), 10000); });
-    const shot = await Promise.race([cdp(tab.id, 'Page.captureScreenshot', { format: 'png' }), late]);
+    const shot = await looking(tab.id, s, () => Promise.race([cdp(tab.id, 'Page.captureScreenshot', { format: 'png' }), late]));
     clearTimeout(timer);
     return { image: shot.data };
   },

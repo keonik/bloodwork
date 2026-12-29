@@ -19,13 +19,25 @@ To remove it: switch it off, delete the extension, and run `bwork bridge uninsta
 ## What protects you
 
 - **Opt-in.** Nothing connects until you tick the box. Unticking it detaches from every tab.
-- **Allow list, enforced in the extension.** `bwork` only relays requests. The extension checks the tab's address before every tool. A click, key press or redirect that leaves the list still loads the page, with your cookies, as it would if you had done it yourself, but the agent cannot read or use it: `tab_click` and `tab_press` answer with the refusal, naming the host and nothing from the page.
+- **Allow list, enforced in the extension.** `bwork` only relays requests. A click, key press, redirect or the page's own script can take a tab off the list, and that page still loads, with your cookies, as it would if you had done it yourself. What the extension guarantees is about the agent: it gets nothing from that page and sends it nothing, even if the page changes while a tool is running. `tab_click` and `tab_press` that leave the list answer with the refusal, naming the host and nothing from the page. See [how](#a-page-that-moves-during-a-call), and the exceptions below it.
 - **Its own window.** The agent opens tabs in a separate window, in a red tab group named `bwork`. It cannot see or use your other tabs unless you tick that as well, and even then only those on listed sites.
 - **You can see it.** The toolbar badge reads `BOT`, driven pages get a red border and a "bwork is driving" label (put back when a new page loads), and Chrome shows its own "started debugging this browser" bar. **Cancel on that bar switches the bridge off.**
 - **No raw DevTools.** The agent cannot run scripts, read cookies or storage, or send protocol commands; it has the tools above.
 - **Local only.** The socket is `~/.cache/bwork/bridge.sock`, mode 0600. Any program running as you can connect to it while the bridge is on. The host exits when Chrome closes its end, after a quit or a crash alike.
 
 What it does not protect against: anything you can do on a listed site, the agent can do. List only what you would hand to it. Page text is untrusted input to the agent, and a hostile page on a listed site can try to instruct it.
+
+### A page that moves during a call
+
+- What is read is read by a script that checks its own document's address first. Snapshots and screenshots are thrown away unless the same listed document was there before and after.
+- Input goes to the tab, not to a document. While it is sent, the extension holds every page load (DevTools' `Fetch` domain), skips service workers, and checks the address. In the agent's own tabs it also clears a history that holds a page off the list, since going back to a cached one loads nothing.
+- Frames are not driven: a click or key that would go into one is refused, whatever site it is from.
+
+Exceptions:
+
+- **Your own tabs** (if you let the agent use them) keep their history. A listed page that runs `history.back()` to a cached page off the list, in the instant between the check and the input, gets that click or those keys on the old page. Reading is not affected.
+- **A screenshot shows the listed page as you would see it**, including frames from other sites.
+- A frame that the page moves under the pointer, or gives focus to, in the instant between the check and the input, receives it.
 
 ## Why an extension
 
@@ -39,6 +51,6 @@ Not built. A Safari Web Extension has no `debugger` API, so input would be synth
 
 ## Tested, and not
 
-`node bench/bridge-test.mjs` runs 50 checks in a throwaway profile of the downloaded Chromium, headless: the popup, the tools, the refusals, the tool lists over MCP (`--browser real`, default and `--small`), the border across page loads, and the host exiting after a quit and after a kill. Median time for one `bwork bridge` call (n=20, a new process each): read 2.1 ms, snapshot 3.2 ms, screenshot 44 ms, click 100 ms (50 ms of that is a deliberate wait to see whether the click navigates, and much of the rest is waiting two animation frames for the element to hold still).
+`node bench/bridge-test.mjs` runs 50 checks in a throwaway profile of the downloaded Chromium, headless: the popup, the tools, the refusals, the tool lists over MCP (`--browser real`, default and `--small`), the border across page loads, and the host exiting after a quit and after a kill. `node bench/race-test.mjs` has listed pages leave for an unlisted host mid-call, by timer, before each DevTools command, from inside the input, by going back and through a service worker, and tries an unlisted frame. Median time for one `bwork bridge` call (n=20, a new process each): read 2.1 ms, snapshot 3.2 ms, screenshot 44 ms, click 100 ms (50 ms of that is a deliberate wait to see whether the click navigates, and much of the rest is waiting two animation frames for the element to hold still).
 
-Not run: branded Google Chrome with a visible window and a real profile, the Cancel button, Edge and Brave, Linux, and screenshots while the screen is locked. Frames inside the page are not read or driven.
+Not run: branded Google Chrome with a visible window and a real profile, the Cancel button, Edge and Brave, Linux, and screenshots while the screen is locked. Frames inside the page are not read or driven, though a screenshot shows them.
