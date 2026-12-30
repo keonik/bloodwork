@@ -40,7 +40,7 @@ const PAGE = `<title>form</title><form id="form">
 <button type="button" id="loose" onclick="const i=document.createElement('input');i.type='file';i.onchange=()=>got(i);i.click()">Attach</button>
 <button type="button" id="nothing">Does nothing</button>
 <button type="button" id="framed" onclick="document.querySelector('iframe').contentDocument.getElementById('inner').click()">Choose elsewhere</button>
-<iframe srcdoc="<html onclick=parent.clicked=1><input type=file id=inner>"></iframe></form>
+<iframe srcdoc="<html onclick='if(event.isTrusted)parent.clicked=1'><input type=file id=inner>"></iframe></form>
 <script>window.seen=[];async function got(i){const f=i.files[0];const d=await crypto.subtle.digest('SHA-256',await f.arrayBuffer());seen.push({id:i.id,name:f.name,type:f.type,size:f.size,sha:[...new Uint8Array(d)].map(x=>x.toString(16).padStart(2,'0')).join('')})}
 document.getElementById('form').addEventListener('change',(e)=>got(e.target));</script>`;
 const serve = async () => {
