@@ -17,16 +17,17 @@ button[aria-busy=true]{opacity:.55}
 .stack{display:grid}.stack>*{grid-area:1/1;align-content:start}
 .off{visibility:hidden}
 #state{font-weight:600;min-height:2.7em;overflow-wrap:anywhere;flex:1}
-#result{min-height:4.1em;color:#9be29b;white-space:pre-line;overflow-wrap:anywhere;overflow:auto;max-height:4.1em}
+#retry{font-size:11px;padding:2px 8px}
+#result{flex:1;height:2.7em;color:#9be29b;white-space:pre-line;overflow-wrap:anywhere;overflow:auto}
 #result.bad{color:#ffb4b4}
 .warn{color:#ffd28a}
 ul{list-style:none;margin:0;padding:0;overflow-y:auto}
-#sites{height:120px}#agent{max-height:96px}
+#sites{height:96px}#agent{max-height:96px}
 li{display:flex;gap:8px;justify-content:space-between;align-items:center;padding:3px 0;overflow-wrap:anywhere}
 li span{min-width:0}li b{display:block}li small{display:block}li.dead small{color:#ffb4b4}
 input{flex:1;min-width:0;font:inherit;color:#eee;background:#1b1b1b;border:1px solid #666;border-radius:4px;padding:4px 6px}
-#preview{min-height:2.7em;color:#bbb;font-size:12px;white-space:pre-line;overflow-wrap:anywhere;margin-top:4px}
-#draft{min-height:1.35em;color:#ffd28a;font-size:12px}
+#preview{height:2.7em;overflow:auto;color:#bbb;font-size:12px;white-space:pre-line;overflow-wrap:anywhere;margin-top:4px}
+#draft{color:#ffd28a;font-weight:400;text-transform:none;letter-spacing:0}
 .confirm{display:flex;flex-direction:column;gap:6px}.confirm div{display:flex;gap:8px}
 @media (prefers-reduced-motion:no-preference){button,#result{transition:opacity .12s,color .12s}}
 </style>
@@ -34,8 +35,7 @@ input{flex:1;min-width:0;font:inherit;color:#eee;background:#1b1b1b;border:1px s
 <section aria-labelledby="h-now">
   <h2 id="h-now">In effect now</h2>
   <div class="row"><p id="state" role="status">Reading…</p><button id="power" aria-busy="true">…</button></div>
-  <button id="retry" class="quiet off">Try to reach bwork again</button>
-  <p id="result" role="status" aria-live="polite"></p>
+  <div class="row"><p id="result" role="status" aria-live="polite"></p><button id="retry" class="quiet off">Try to reach bwork again</button></div>
 </section>
 <section aria-labelledby="h-tabs">
   <h2 id="h-tabs">Your own tabs</h2>
@@ -51,13 +51,8 @@ input{flex:1;min-width:0;font:inherit;color:#eee;background:#1b1b1b;border:1px s
   <h2 id="h-sites">Sites in effect</h2>
   <ul id="sites"></ul>
 </section>
-<section aria-labelledby="h-agent" hidden>
-  <h2 id="h-agent">Tabs it is driving</h2>
-  <ul id="agent"></ul>
-  <p id="taken" role="status"></p>
-</section>
 <section aria-labelledby="h-add">
-  <h2 id="h-add"><label for="new">Add a site</label></h2>
+  <h2 id="h-add" class="row"><label for="new">Add a site</label><span id="draft"></span></h2>
   <div class="stack">
     <form id="form" class="row"><input id="new" autocomplete="off" spellcheck="false" placeholder="example.com" aria-describedby="preview draft"><button id="add">Add</button></form>
     <div id="add-confirm" class="confirm off" role="group" aria-labelledby="add-ask">
@@ -66,7 +61,11 @@ input{flex:1;min-width:0;font:inherit;color:#eee;background:#1b1b1b;border:1px s
     </div>
   </div>
   <p id="preview" aria-live="polite"></p>
-  <p id="draft"></p>
   <small>https only, except on this machine: for plain http elsewhere, write http://. Without a port, only the usual one.</small>
+</section>
+<section aria-labelledby="h-agent" hidden>
+  <h2 id="h-agent">Tabs it is driving</h2>
+  <ul id="agent"></ul>
+  <p id="taken" role="status"></p>
 </section>
 <script src="popup.js"></script>

@@ -98,7 +98,7 @@ async function change(op, done) {
 
 async function preview() {
   const text = $('new').value;
-  $('draft').textContent = text.trim() ? 'Not added yet. The agent cannot use what is in the box.' : '';
+  $('draft').textContent = text.trim() ? 'Not added yet: not in effect' : '';
   const found = await send({ parse: text });
   if ($('new').value !== text) return;
   $('preview').textContent = found.map((c) => (c.flaw ? `${c.entry}: ${c.flaw}` : `${c.shared ? 'Not one website. ' : ''}Would cover ${c.covers}`)).join('\n');
@@ -112,8 +112,12 @@ function typed() {
 
 async function add(anyway) {
   const text = $('new').value;
-  if (!text.trim()) return;
-  const found = await send({ parse: text });
+  if (!text.trim() || $('add').getAttribute('aria-busy')) return;
+  $('add').setAttribute('aria-busy', 'true');
+  let found;
+  try { found = await within(send({ parse: text }), 5000); } catch (e) {
+    return say(`NOT saved: ${e.message}.`, true);
+  } finally { $('add').removeAttribute('aria-busy'); }
   const good = found.filter((c) => !c.flaw);
   const bad = found.filter((c) => c.flaw);
   const left = bad.map((c) => `${c.entry} (${c.flaw})`).join('; ');
