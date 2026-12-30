@@ -1,0 +1,324 @@
+RootWebArea 🐴 Catalog 1
+heading Catalog 6
+navigation  8
+paragraph  14
+button Count 2
+table  18
+StaticText Catalog 7
+link Home 9
+StaticText   11
+link Order 12
+StaticText Thirty products, listed below. Prices are in euros. 15
+StaticText Count 16
+StaticText 0 17
+row  20
+row  28
+row  38
+row  48
+row  58
+row  68
+row  78
+row  88
+row  98
+row  108
+row  118
+row  128
+row  138
+row  148
+row  158
+row  168
+row  178
+row  188
+row  198
+row  208
+row  218
+row  228
+row  238
+row  248
+row  258
+row  268
+row  278
+row  288
+row  298
+row  308
+row  318
+StaticText Home 10
+StaticText Order 13
+columnheader Name 21
+columnheader Kind 23
+columnheader Price 25
+columnheader  27
+cell Item 1 29
+cell Lamp 31
+cell 7.50 33
+cell Details 35
+cell Item 2 39
+cell Desk 41
+cell 20.50 43
+cell Details 45
+cell Item 3 49
+cell Chair 51
+cell 33.50 53
+cell Details 55
+cell Item 4 59
+cell Shelf 61
+cell 46.50 63
+cell Details 65
+cell Item 5 69
+cell Rug 71
+cell 18.50 73
+cell Details 75
+cell Item 6 79
+cell Lamp 81
+cell 31.50 83
+cell Details 85
+cell Item 7 89
+cell Desk 91
+cell 44.50 93
+cell Details 95
+cell Item 8 99
+cell Chair 101
+cell 16.50 103
+cell Details 105
+cell Item 9 109
+cell Shelf 111
+cell 29.50 113
+cell Details 115
+cell Item 10 119
+cell Rug 121
+cell 42.50 123
+cell Details 125
+cell Item 11 129
+cell Lamp 131
+cell 14.50 133
+cell Details 135
+cell Item 12 139
+cell Desk 141
+cell 27.50 143
+cell Details 145
+cell Item 13 149
+cell Chair 151
+cell 40.50 153
+cell Details 155
+cell Item 14 159
+cell Shelf 161
+cell 12.50 163
+cell Details 165
+cell Item 15 169
+cell Rug 171
+cell 25.50 173
+cell Details 175
+cell Item 16 179
+cell Lamp 181
+cell 38.50 183
+cell Details 185
+cell Item 17 189
+cell Desk 191
+cell 10.50 193
+cell Details 195
+cell Item 18 199
+cell Chair 201
+cell 23.50 203
+cell Details 205
+cell Item 19 209
+cell Shelf 211
+cell 36.50 213
+cell Details 215
+cell Item 20 219
+cell Rug 221
+cell 8.50 223
+cell Details 225
+cell Item 21 229
+cell Lamp 231
+cell 21.50 233
+cell Details 235
+cell Item 22 239
+cell Desk 241
+cell 34.50 243
+cell Details 245
+cell Item 23 249
+cell Chair 251
+cell 47.50 253
+cell Details 255
+cell Item 24 259
+cell Shelf 261
+cell 19.50 263
+cell Details 265
+cell Item 25 269
+cell Rug 271
+cell 32.50 273
+cell Details 275
+cell Item 26 279
+cell Lamp 281
+cell 45.50 283
+cell Details 285
+cell Item 27 289
+cell Desk 291
+cell 17.50 293
+cell Details 295
+cell Item 28 299
+cell Chair 301
+cell 30.50 303
+cell Details 305
+cell Item 29 309
+cell Shelf 311
+cell 43.50 313
+cell Details 315
+cell Item 30 319
+cell Rug 321
+cell 15.50 323
+cell Details 325
+StaticText Name 22
+StaticText Kind 24
+StaticText Price 26
+StaticText Item 1 30
+StaticText Lamp 32
+StaticText 7.50 34
+link Details 36
+StaticText Item 2 40
+StaticText Desk 42
+StaticText 20.50 44
+link Details 46
+StaticText Item 3 50
+StaticText Chair 52
+StaticText 33.50 54
+link Details 56
+StaticText Item 4 60
+StaticText Shelf 62
+StaticText 46.50 64
+link Details 66
+StaticText Item 5 70
+StaticText Rug 72
+StaticText 18.50 74
+link Details 76
+StaticText Item 6 80
+StaticText Lamp 82
+StaticText 31.50 84
+link Details 86
+StaticText Item 7 90
+StaticText Desk 92
+StaticText 44.50 94
+link Details 96
+StaticText Item 8 100
+StaticText Chair 102
+StaticText 16.50 104
+link Details 106
+StaticText Item 9 110
+StaticText Shelf 112
+StaticText 29.50 114
+link Details 116
+StaticText Item 10 120
+StaticText Rug 122
+StaticText 42.50 124
+link Details 126
+StaticText Item 11 130
+StaticText Lamp 132
+StaticText 14.50 134
+link Details 136
+StaticText Item 12 140
+StaticText Desk 142
+StaticText 27.50 144
+link Details 146
+StaticText Item 13 150
+StaticText Chair 152
+StaticText 40.50 154
+link Details 156
+StaticText Item 14 160
+StaticText Shelf 162
+StaticText 12.50 164
+link Details 166
+StaticText Item 15 170
+StaticText Rug 172
+StaticText 25.50 174
+link Details 176
+StaticText Item 16 180
+StaticText Lamp 182
+StaticText 38.50 184
+link Details 186
+StaticText Item 17 190
+StaticText Desk 192
+StaticText 10.50 194
+link Details 196
+StaticText Item 18 200
+StaticText Chair 202
+StaticText 23.50 204
+link Details 206
+StaticText Item 19 210
+StaticText Shelf 212
+StaticText 36.50 214
+link Details 216
+StaticText Item 20 220
+StaticText Rug 222
+StaticText 8.50 224
+link Details 226
+StaticText Item 21 230
+StaticText Lamp 232
+StaticText 21.50 234
+link Details 236
+StaticText Item 22 240
+StaticText Desk 242
+StaticText 34.50 244
+link Details 246
+StaticText Item 23 250
+StaticText Chair 252
+StaticText 47.50 254
+link Details 256
+StaticText Item 24 260
+StaticText Shelf 262
+StaticText 19.50 264
+link Details 266
+StaticText Item 25 270
+StaticText Rug 272
+StaticText 32.50 274
+link Details 276
+StaticText Item 26 280
+StaticText Lamp 282
+StaticText 45.50 284
+link Details 286
+StaticText Item 27 290
+StaticText Desk 292
+StaticText 17.50 294
+link Details 296
+StaticText Item 28 300
+StaticText Chair 302
+StaticText 30.50 304
+link Details 306
+StaticText Item 29 310
+StaticText Shelf 312
+StaticText 43.50 314
+link Details 316
+StaticText Item 30 320
+StaticText Rug 322
+StaticText 15.50 324
+link Details 326
+StaticText Details 37
+StaticText Details 47
+StaticText Details 57
+StaticText Details 67
+StaticText Details 77
+StaticText Details 87
+StaticText Details 97
+StaticText Details 107
+StaticText Details 117
+StaticText Details 127
+StaticText Details 137
+StaticText Details 147
+StaticText Details 157
+StaticText Details 167
+StaticText Details 177
+StaticText Details 187
+StaticText Details 197
+StaticText Details 207
+StaticText Details 217
+StaticText Details 227
+StaticText Details 237
+StaticText Details 247
+StaticText Details 257
+StaticText Details 267
+StaticText Details 277
+StaticText Details 287
+StaticText Details 297
+StaticText Details 307
+StaticText Details 317
+StaticText Details 327
+

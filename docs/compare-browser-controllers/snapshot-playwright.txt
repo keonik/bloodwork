@@ -1,0 +1,234 @@
+### Page
+- Page URL: http://127.0.0.1:8765/
+- Page Title: Catalog
+- Console: 1 errors, 0 warnings
+### Snapshot r1
+```yaml
+- generic [active] [ref=e1]:
+  - heading "Catalog" [level=1] [ref=e2]
+  - navigation [ref=e3]:
+    - link "Home" [ref=e4] [cursor=pointer]:
+      - /url: ""
+    - link "Order" [ref=e5] [cursor=pointer]:
+      - /url: order
+  - paragraph [ref=e6]: Thirty products, listed below. Prices are in euros.
+  - button "Count" [ref=e7]
+  - text: "0"
+  - table [ref=e8]:
+    - rowgroup [ref=e9]:
+      - row [ref=e10]:
+        - columnheader "Name" [ref=e11]
+        - columnheader "Kind" [ref=e12]
+        - columnheader "Price" [ref=e13]
+        - columnheader [ref=e14]
+      - row [ref=e15]:
+        - cell "Item 1" [ref=e16]
+        - cell "Lamp" [ref=e17]
+        - cell "7.50" [ref=e18]
+        - cell [ref=e19]:
+          - link "Details" [ref=e20] [cursor=pointer]:
+            - /url: item/1
+      - row [ref=e21]:
+        - cell "Item 2" [ref=e22]
+        - cell "Desk" [ref=e23]
+        - cell "20.50" [ref=e24]
+        - cell [ref=e25]:
+          - link "Details" [ref=e26] [cursor=pointer]:
+            - /url: item/2
+      - row [ref=e27]:
+        - cell "Item 3" [ref=e28]
+        - cell "Chair" [ref=e29]
+        - cell "33.50" [ref=e30]
+        - cell [ref=e31]:
+          - link "Details" [ref=e32] [cursor=pointer]:
+            - /url: item/3
+      - row [ref=e33]:
+        - cell "Item 4" [ref=e34]
+        - cell "Shelf" [ref=e35]
+        - cell "46.50" [ref=e36]
+        - cell [ref=e37]:
+          - link "Details" [ref=e38] [cursor=pointer]:
+            - /url: item/4
+      - row [ref=e39]:
+        - cell "Item 5" [ref=e40]
+        - cell "Rug" [ref=e41]
+        - cell "18.50" [ref=e42]
+        - cell [ref=e43]:
+          - link "Details" [ref=e44] [cursor=pointer]:
+            - /url: item/5
+      - row [ref=e45]:
+        - cell "Item 6" [ref=e46]
+        - cell "Lamp" [ref=e47]
+        - cell "31.50" [ref=e48]
+        - cell [ref=e49]:
+          - link "Details" [ref=e50] [cursor=pointer]:
+            - /url: item/6
+      - row [ref=e51]:
+        - cell "Item 7" [ref=e52]
+        - cell "Desk" [ref=e53]
+        - cell "44.50" [ref=e54]
+        - cell [ref=e55]:
+          - link "Details" [ref=e56] [cursor=pointer]:
+            - /url: item/7
+      - row [ref=e57]:
+        - cell "Item 8" [ref=e58]
+        - cell "Chair" [ref=e59]
+        - cell "16.50" [ref=e60]
+        - cell [ref=e61]:
+          - link "Details" [ref=e62] [cursor=pointer]:
+            - /url: item/8
+      - row [ref=e63]:
+        - cell "Item 9" [ref=e64]
+        - cell "Shelf" [ref=e65]
+        - cell "29.50" [ref=e66]
+        - cell [ref=e67]:
+          - link "Details" [ref=e68] [cursor=pointer]:
+            - /url: item/9
+      - row [ref=e69]:
+        - cell "Item 10" [ref=e70]
+        - cell "Rug" [ref=e71]
+        - cell "42.50" [ref=e72]
+        - cell [ref=e73]:
+          - link "Details" [ref=e74] [cursor=pointer]:
+            - /url: item/10
+      - row [ref=e75]:
+        - cell "Item 11" [ref=e76]
+        - cell "Lamp" [ref=e77]
+        - cell "14.50" [ref=e78]
+        - cell [ref=e79]:
+          - link "Details" [ref=e80] [cursor=pointer]:
+            - /url: item/11
+      - row [ref=e81]:
+        - cell "Item 12" [ref=e82]
+        - cell "Desk" [ref=e83]
+        - cell "27.50" [ref=e84]
+        - cell [ref=e85]:
+          - link "Details" [ref=e86] [cursor=pointer]:
+            - /url: item/12
+      - row [ref=e87]:
+        - cell "Item 13" [ref=e88]
+        - cell "Chair" [ref=e89]
+        - cell "40.50" [ref=e90]
+        - cell [ref=e91]:
+          - link "Details" [ref=e92] [cursor=pointer]:
+            - /url: item/13
+      - row [ref=e93]:
+        - cell "Item 14" [ref=e94]
+        - cell "Shelf" [ref=e95]
+        - cell "12.50" [ref=e96]
+        - cell [ref=e97]:
+          - link "Details" [ref=e98] [cursor=pointer]:
+            - /url: item/14
+      - row [ref=e99]:
+        - cell "Item 15" [ref=e100]
+        - cell "Rug" [ref=e101]
+        - cell "25.50" [ref=e102]
+        - cell [ref=e103]:
+          - link "Details" [ref=e104] [cursor=pointer]:
+            - /url: item/15
+      - row [ref=e105]:
+        - cell "Item 16" [ref=e106]
+        - cell "Lamp" [ref=e107]
+        - cell "38.50" [ref=e108]
+        - cell [ref=e109]:
+          - link "Details" [ref=e110] [cursor=pointer]:
+            - /url: item/16
+      - row [ref=e111]:
+        - cell "Item 17" [ref=e112]
+        - cell "Desk" [ref=e113]
+        - cell "10.50" [ref=e114]
+        - cell [ref=e115]:
+          - link "Details" [ref=e116] [cursor=pointer]:
+            - /url: item/17
+      - row [ref=e117]:
+        - cell "Item 18" [ref=e118]
+        - cell "Chair" [ref=e119]
+        - cell "23.50" [ref=e120]
+        - cell [ref=e121]:
+          - link "Details" [ref=e122] [cursor=pointer]:
+            - /url: item/18
+      - row [ref=e123]:
+        - cell "Item 19" [ref=e124]
+        - cell "Shelf" [ref=e125]
+        - cell "36.50" [ref=e126]
+        - cell [ref=e127]:
+          - link "Details" [ref=e128] [cursor=pointer]:
+            - /url: item/19
+      - row [ref=e129]:
+        - cell "Item 20" [ref=e130]
+        - cell "Rug" [ref=e131]
+        - cell "8.50" [ref=e132]
+        - cell [ref=e133]:
+          - link "Details" [ref=e134] [cursor=pointer]:
+            - /url: item/20
+      - row [ref=e135]:
+        - cell "Item 21" [ref=e136]
+        - cell "Lamp" [ref=e137]
+        - cell "21.50" [ref=e138]
+        - cell [ref=e139]:
+          - link "Details" [ref=e140] [cursor=pointer]:
+            - /url: item/21
+      - row [ref=e141]:
+        - cell "Item 22" [ref=e142]
+        - cell "Desk" [ref=e143]
+        - cell "34.50" [ref=e144]
+        - cell [ref=e145]:
+          - link "Details" [ref=e146] [cursor=pointer]:
+            - /url: item/22
+      - row [ref=e147]:
+        - cell "Item 23" [ref=e148]
+        - cell "Chair" [ref=e149]
+        - cell "47.50" [ref=e150]
+        - cell [ref=e151]:
+          - link "Details" [ref=e152] [cursor=pointer]:
+            - /url: item/23
+      - row [ref=e153]:
+        - cell "Item 24" [ref=e154]
+        - cell "Shelf" [ref=e155]
+        - cell "19.50" [ref=e156]
+        - cell [ref=e157]:
+          - link "Details" [ref=e158] [cursor=pointer]:
+            - /url: item/24
+      - row [ref=e159]:
+        - cell "Item 25" [ref=e160]
+        - cell "Rug" [ref=e161]
+        - cell "32.50" [ref=e162]
+        - cell [ref=e163]:
+          - link "Details" [ref=e164] [cursor=pointer]:
+            - /url: item/25
+      - row [ref=e165]:
+        - cell "Item 26" [ref=e166]
+        - cell "Lamp" [ref=e167]
+        - cell "45.50" [ref=e168]
+        - cell [ref=e169]:
+          - link "Details" [ref=e170] [cursor=pointer]:
+            - /url: item/26
+      - row [ref=e171]:
+        - cell "Item 27" [ref=e172]
+        - cell "Desk" [ref=e173]
+        - cell "17.50" [ref=e174]
+        - cell [ref=e175]:
+          - link "Details" [ref=e176] [cursor=pointer]:
+            - /url: item/27
+      - row [ref=e177]:
+        - cell "Item 28" [ref=e178]
+        - cell "Chair" [ref=e179]
+        - cell "30.50" [ref=e180]
+        - cell [ref=e181]:
+          - link "Details" [ref=e182] [cursor=pointer]:
+            - /url: item/28
+      - row [ref=e183]:
+        - cell "Item 29" [ref=e184]
+        - cell "Shelf" [ref=e185]
+        - cell "43.50" [ref=e186]
+        - cell [ref=e187]:
+          - link "Details" [ref=e188] [cursor=pointer]:
+            - /url: item/29
+      - row [ref=e189]:
+        - cell "Item 30" [ref=e190]
+        - cell "Rug" [ref=e191]
+        - cell "15.50" [ref=e192]
+        - cell [ref=e193]:
+          - link "Details" [ref=e194] [cursor=pointer]:
+            - /url: item/30
+```
