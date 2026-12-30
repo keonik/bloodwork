@@ -295,9 +295,9 @@ try {
   }
 
   if (want('worker')) {
-    await cdp('Page.navigate', { url: `http://localhost:${port}/secret?register` }, page);
+    const person = await attach((await cdp('Target.createTarget', { url: `http://localhost:${port}/secret?register` })).result.targetId);
     await sleep(500);
-    const ready = await evaluate(page, `navigator.serviceWorker.register('/worker.js').then(()=>navigator.serviceWorker.ready).then(()=>true)`);
+    const ready = await evaluate(person, `navigator.serviceWorker.register('/worker.js').then(()=>navigator.serviceWorker.ready).then(()=>true)`);
     console.log(`     worker: registered on the unlisted host: ${ready}`);
     for (const [tool, { waits, ...args }] of tools) {
       for (let i = 0; i < ROUNDS; i++) {

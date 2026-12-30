@@ -9,7 +9,7 @@ const running = new Set();
 const dialogs = new Map();
 
 const settings = async () => ({ enabled: false, sites: [], useMyTabs: false, ...(await chrome.storage.local.get(['enabled', 'sites', 'useMyTabs'])) });
-const agent = async () => ({ window: null, tabs: [], ...(await chrome.storage.session.get(['window', 'tabs'])) });
+const agent = async () => ({ window: null, group: null, tabs: [], home: {}, ...(await chrome.storage.session.get(['window', 'group', 'tabs', 'home'])) });
 
 // Also sent into pages as source, so it uses nothing from outside itself.
 function allowed(url, sites) {
@@ -91,6 +91,7 @@ async function badge() {
 }
 
 async function release() {
+  unguard(...guards.keys());
   // At once for each, so that a page which does not answer delays no other.
   await Promise.all([...attached].map(async (tabId) => {
     attached.delete(tabId);
@@ -120,6 +121,7 @@ async function sync() {
   const now = await settings();
   const { enabled } = now;
   await revise(now);
+  if (enabled) restore();
   if (enabled && !port) {
     port = chrome.runtime.connectNative(HOST);
     port.onMessage.addListener(serve);
@@ -144,6 +146,7 @@ chrome.tabs.onUpdated.addListener(async (tabId, { status }) => {
 chrome.tabs.onRemoved.addListener(async (tabId) => {
   attached.delete(tabId);
   dialogs.delete(tabId);
+  if (guards.delete(tabId)) rule();
   const a = await agent();
   if (a.tabs.includes(tabId)) await chrome.storage.session.set({ tabs: a.tabs.filter((t) => t !== tabId) });
   await badge();
@@ -154,6 +157,7 @@ chrome.storage.onChanged.addListener((_, area) => { if (area === 'local') sync()
 chrome.debugger.onDetach.addListener(({ tabId }, reason) => {
   attached.delete(tabId);
   dialogs.delete(tabId);
+  if (guards.delete(tabId)) rule();
   // Cancel on Chrome's "is debugging this browser" bar is the stop button.
   if (reason === 'canceled_by_user') chrome.storage.local.set({ enabled: false });
   else badge();
@@ -166,17 +170,22 @@ chrome.debugger.onEvent.addListener(({ tabId }, method, { type, message } = {}) 
   dialogs.set(tabId, why);
   stop(tabId, why);
   // Nothing stays held for the person's answer to run into.
-  for (const domain of ['Fetch', 'Network']) chrome.debugger.sendCommand({ tabId }, `${domain}.disable`).catch(() => {});
+  if (guards.has(tabId)) judge(tabId);
+  else for (const domain of ['Fetch', 'Network']) chrome.debugger.sendCommand({ tabId }, `${domain}.disable`).catch(() => {});
 });
 chrome.runtime.onMessage.addListener((m, _, reply) => {
   if (m === 'status') reply({ connected: !!port, lastError });
+  if (m === 'agentTabs') agentTabs().then(reply);
+  if (m?.takeOver) takeOver(m.takeOver).then(() => reply(true));
   if (m?.check) reply(m.check.map(check));
+  return m === 'agentTabs' || !!m?.takeOver;
 });
+importScripts('guard.js');
 sync();
 
 async function serve({ id, tool, args }) {
   const to = port;
-  const s = { tabId: null, url: null, over: false };
+  const s = { tabId: null, url: null, over: false, from: Date.now() };
   // Whatever else it waits on, no call is left unanswered: the pipe serves one at a time.
   const deadline = setTimeout(() => s.end({ error: 'the browser did not answer in time' }), 60000);
   s.end = (reply) => {
@@ -193,9 +202,10 @@ async function serve({ id, tool, args }) {
     if (!TOOLS[tool]) throw new Error(`unknown tool ${tool}`);
     const out = await TOOLS[tool](args ?? {}, s);
     await live(s, s.tabId);
-    s.end(typeof out === 'string' ? { result: out } : out);
+    s.end(typeof out === 'string' ? { result: news(s.tabId, s.sites) + out } : out);
   } catch (e) {
-    s.end({ error: String(e?.message ?? e) });
+    const more = news(s.tabId, s.sites);
+    s.end({ error: `${s.opened ? `tab ${s.tabId}: ` : ''}${String(e?.message ?? e)}${more ? `\n${more.trimEnd()}` : ''}` });
   }
 }
 
@@ -225,6 +235,7 @@ async function target(args, s) {
   s.tabId = tabId;
   const why = refusal(tab, s, a.tabs) ?? dialogs.get(tabId);
   if (why) throw why;
+  if (a.tabs.includes(tabId)) await guard(tabId);
   return tab;
 }
 
@@ -288,6 +299,11 @@ async function run(tabId, s, body) {
  * input still arrives, but whatever has to ask the page waits: see `within`.
  */
 async function held(tabId, act) {
+  const g = guards.get(tabId);
+  if (g) {
+    g.holding = [];
+    try { return await act(); } finally { await judge(tabId); }
+  }
   const patterns = ['Request', 'Response'].map((requestStage) => ({ urlPattern: '*', resourceType: 'Document', requestStage }));
   // A service worker would answer a navigation itself, out of the hold's sight.
   await cdp(tabId, 'Network.enable');
@@ -385,7 +401,7 @@ async function looking(tabId, s, look) {
 /** Attaches, and asks for dialog events from before anything can raise one. */
 async function watch(tabId) {
   if (attached.has(tabId)) return;
-  await limited(tabId, chrome.debugger.attach({ tabId }, '1.3'));
+  await limited(tabId, chrome.debugger.attach({ tabId }, '1.3').catch((e) => chrome.debugger.sendCommand({ tabId }, 'Page.enable').catch(() => { throw e; })));
   attached.add(tabId);
   await cdp(tabId, 'Page.enable').catch(async (e) => {
     attached.delete(tabId);
@@ -431,12 +447,14 @@ async function loaded(tabId, s, ms = 15000) {
 /** After input: if it took the tab off the list, this call says so, naming only the host. */
 async function stayed(tabId, s) {
   const tab = await loaded(tabId, s);
+  halted(tabId, s);
   const url = tab.pendingUrl || tab.url;
   if (!allowed(url, s.sites)) throw blocked(url);
 }
 
 async function arrived(tabId, s) {
   const tab = await loaded(tabId, s);
+  halted(tabId, s);
   if (!allowed(tab.url, s.sites)) throw blocked(tab.url);
   await attach(tabId, s);
   const dead = await unloaded(tabId, s);
@@ -562,12 +580,18 @@ const TOOLS = {
     const group = a.group && (await chrome.tabGroups.get(a.group).catch(() => null));
     const groupId = await chrome.tabs.group(group ? { tabIds: tab.id, groupId: group.id } : { tabIds: tab.id, createProperties: { windowId: a.window } });
     await chrome.tabGroups.update(groupId, { title: 'bwork', color: 'red' });
+    await chrome.storage.session.set({ group: groupId, home: { ...a.home, [tab.id]: { window: a.window, group: groupId } } });
     // Watched while still blank, so that a dialog raised as the page loads is seen.
+    await guard(tab.id).catch(async (e) => {
+      await chrome.tabs.remove(tab.id).catch(() => {});
+      s.tabId = null;
+      throw e;
+    });
     s.opened = true;
-    await watch(tab.id);
     await live(s);
     // A page that does not load is for `arrived` to say.
     await cdp(tab.id, 'Page.navigate', { url }, silent(), NAVIGATION);
+    halted(tab.id, s);
     return arrived(tab.id, s);
   },
   async tab_goto(args, s) {
@@ -577,6 +601,7 @@ const TOOLS = {
     await attach(tab.id, s);
     await live(s, tab.id);
     const { errorText } = await cdp(tab.id, 'Page.navigate', { url: args.url }, silent(), NAVIGATION);
+    halted(tab.id, s);
     if (errorText) throw new Error(`navigation failed: ${errorText}`);
     return arrived(tab.id, s);
   },

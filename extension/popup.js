@@ -35,4 +35,28 @@ $('save').addEventListener('click', async () => {
   setTimeout(status, 200);
 });
 
+async function tabs() {
+  const found = await chrome.runtime.sendMessage('agentTabs');
+  $('agent').replaceChildren(...(found ?? []).map(({ id, title, url, stopped }) => {
+    const item = document.createElement('li');
+    const name = document.createElement('div');
+    const take = document.createElement('button');
+    name.textContent = `Agent tab: ${title || url}`;
+    take.textContent = 'Take over this tab';
+    take.addEventListener('click', async () => {
+      await chrome.runtime.sendMessage({ takeOver: id });
+      $('taken').textContent = 'That tab is yours now. Reload it before new windows will open from it; anything typed and not sent goes with a reload.';
+      await tabs();
+    });
+    item.append(name, take);
+    if (stopped) {
+      const why = document.createElement('small');
+      why.textContent = `Stopped a move to ${stopped}: it is not on your list, and this tab is held to it. Take over the tab to go there yourself.`;
+      item.append(why);
+    }
+    return item;
+  }));
+}
+
 show();
+tabs();
