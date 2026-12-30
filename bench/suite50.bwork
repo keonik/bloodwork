@@ -1,4 +1,3 @@
-# 50 identical end-to-end cases: fresh context, load, fill, select, submit, assert.
 goto /bench.html
 
 test "case 0"

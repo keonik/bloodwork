@@ -1,6 +1,4 @@
 #!/bin/sh
-# Installs Playwright and Puppeteer under /tmp, runs every benchmark, and removes them again.
-# Run from the repo root after `blood build bloodwork.main -o build/bwork`.
 set -eu
 repo=$(pwd)
 work=$(mktemp -d /tmp/bwork-bench.XXXXXX)
@@ -26,13 +24,11 @@ cp bench/baseline.mjs bench/suite.spec.mjs "$work/"
 cat > "$work/pw.config.mjs" <<CFG
 export default { testDir: '.', reporter: 'null', fullyParallel: true, use: { launchOptions: { executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' } } };
 CFG
-# Port 0: take a free one, so the run can never measure somebody else's server.
 node examples/serve.mjs 0 > "$work/port" & server=$!
 sleep 0.5
 kill -0 "$server"
 base=http://127.0.0.1:$(cat "$work/port")
 
-# Wall time of one command, in ms, median of N runs.
 median() {
   n=$1; shift
   node -e '
@@ -73,7 +69,6 @@ for j in 1 4; do
   printf '@playwright/test runner   '; BASE=$base median 3 npx playwright test suite.spec.mjs --workers=$j --config=pw.config.mjs
 done
 
-# Playwright's own headless shell, which is what it launches when not pointed at a browser.
 calm; echo "== headless shell (download)"
 (cd "$work" && PLAYWRIGHT_BROWSERS_PATH="$work/browsers" npx playwright install chromium-headless-shell >/dev/null 2>&1)
 shell_bin=$(find "$work/browsers" -type f -name chrome-headless-shell | head -1)

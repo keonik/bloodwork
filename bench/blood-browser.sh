@@ -1,8 +1,4 @@
 #!/bin/sh
-# Blood Browser against Google Chrome and Chrome's headless shell: every suite passes or fails on
-# each, then wall time and peak memory. Run from the repo root after
-# `blood build bloodwork.main -o build/bwork`, `build/bwork install blood-browser` and
-# `build/bwork install headless-shell`.
 set -eu
 work=$(mktemp -d /tmp/bwork-bb.XXXXXX)
 export BWORK_DIR="$work/state"
@@ -15,7 +11,6 @@ calm() {
   while [ "$(sysctl -n vm.loadavg | awk '{print ($3 >= 6)}')" = 1 ]; do sleep 30; done
 }
 engines="chrome headless-shell blood-browser"
-# Wall time and memory; bwork's notes on stderr are shown only if the run fails.
 measure() {
   python3 -I bench/measure.py "$@" 2> "$work/err" || { cat "$work/err"; exit 1; }
 }

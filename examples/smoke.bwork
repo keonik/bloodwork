@@ -1,4 +1,3 @@
-# Steps above the first `test` run before every test.
 goto /
 
 test "sign in shows a welcome"

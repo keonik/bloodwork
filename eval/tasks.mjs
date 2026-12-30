@@ -1,5 +1,3 @@
-// Each task: what the agent is told, and how the run is scored (from the site's state and the
-// final answer; the agent's own claim of success counts for nothing).
 const has = (answer, ...parts) => parts.every((p) => answer.toLowerCase().includes(p.toLowerCase()));
 const num = (answer, n) => new RegExp(`(^|[^0-9.])${n}($|[^0-9]|\\.($|[^0-9]))`).test(answer);
 const inCart = (s, id, n) => s.cart[id] === n;

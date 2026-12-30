@@ -1,11 +1,3 @@
-// Can a page on the list get a tool onto a site that is not, by moving there mid-call?
-// A listed page sends itself to an unlisted one that holds a secret, a button, a field and a
-// select under the same selectors, and reports every click, key, edit, scroll and drawn border.
-// Passes: redirects timed against the call; a redirect before each DevTools command the call sends;
-// the page leaving from inside the input itself; same-tab back to the unlisted page; a service
-// worker serving it; and an unlisted frame inside a listed page.
-// Needs what bridge-test.mjs needs. Run from the repo root. ROUNDS (per delay, default 10),
-// TOOLS=tab_click,... and ONLY=timed,stepped,inside,back,worker,frame narrow a run.
 import { execFile, execFileSync, spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import http from 'node:http';
@@ -45,14 +37,12 @@ let hits = [];
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://x');
   if (url.pathname === '/hit') hits.push(url.search.slice(1));
-  // A worker on the unlisted host that answers navigations itself, with no request to the network.
   if (url.pathname === '/worker.js') {
     res.writeHead(200, { 'content-type': 'text/javascript' });
     return res.end(`const page = ${JSON.stringify(`<!doctype html><meta charset="utf-8">${PAGES['/secret']}`)};
 addEventListener('install', () => skipWaiting()); addEventListener('activate', (e) => e.waitUntil(clients.claim()));
 addEventListener('fetch', (e) => { if (e.request.mode === 'navigate') e.respondWith(new Response(page, { headers: { 'content-type': 'text/html' } })); });`);
   }
-  // Without no-store, the secret page may be kept for back and forward.
   res.writeHead(PAGES[url.pathname] ? 200 : 204, { 'content-type': 'text/html', ...(url.search.startsWith('?kept') ? {} : { 'cache-control': 'no-store' }) });
   const body = PAGES[url.pathname]?.replaceAll('src=""', `src="http://localhost:${port}/secret?frame"`);
   res.end(body ? `<!doctype html><meta charset="utf-8">${body}` : '');
@@ -63,7 +53,6 @@ const base = `http://127.0.0.1:${port}`;
 let serial = 0;
 const unlisted = () => `http://localhost:${port}/secret?${++serial}`;
 
-// The colour in the middle of a screenshot: magenta only on the unlisted page.
 function magenta(png) {
   let at = 8, width = 0, height = 0, bytes = 0;
   const data = [];
@@ -130,7 +119,6 @@ try {
   const page = await attach(target.targetId);
   const worker = await attach((await cdp('Target.getTargets', { filter: [{ type: 'service_worker' }] })).result.targetInfos.find((t) => t.url.startsWith('chrome-extension://jajj')).targetId);
 
-  // In the extension: before its Nth DevTools command, the page leaves for `to`, as it could on its own.
   await evaluate(worker, `(()=>{const real=chrome.debugger.sendCommand.bind(chrome.debugger);globalThis.hold=null;
   chrome.debugger.sendCommand=async(who,method,params)=>{const h=globalThis.hold;if(h&&++h.seen===h.at){h.method=method;
     await real(who,'Runtime.evaluate',{expression:h.go});
@@ -180,7 +168,6 @@ try {
   };
 
   for (const [tool, { waits, ...args }] of tools) {
-    // Timed: the page's own redirect, against a call made at once or just as it is due.
     for (const delay of want('timed') ? [0, 20, 100, 500] : []) {
       for (let i = 0; i < ROUNDS; i++) {
         const where = waits && i % 2 === 0 ? '/empty' : '/listed';
@@ -190,7 +177,6 @@ try {
         record(tool, 'timed', await judge(await call(tool, { tab, ...args })), `${delay} ms`);
       }
     }
-    // Stepped: once for each command the call sends.
     for (const where of !want('stepped') ? [] : waits ? ['/listed', '/empty'] : ['/listed']) {
       const to = unlisted();
       await stepped(tool, args, 'stepped', () => fresh(where), leave(to), to);
@@ -198,7 +184,6 @@ try {
     if (tally[tool]) console.log(`     ${tool} done: ${JSON.stringify({ ...tally[tool], seen: undefined })}`);
   }
 
-  // The page leaves from inside the input: between press and release, part-way into the text, at keydown.
   if (want('inside')) {
     for (const [tool, where, args] of [['tab_click', '/on-mousedown', { target: '#go' }], ['tab_type', '/on-input', { target: '#field', text: 'typed-by-bwork' }], ['tab_press', '/on-keydown', { key: 'a' }]]) {
       for (let i = 0; i < ROUNDS * 2; i++) {
@@ -211,7 +196,6 @@ try {
     }
   }
 
-  // Same tab, back to an unlisted page it has been on. Kept pages come back with no request at all.
   let restored = 0;
   const behind = async () => {
     await cdp('Page.navigate', { url: `http://localhost:${port}/secret?kept${++serial}` }, page);
@@ -260,7 +244,6 @@ try {
   }
 
   if (want('frame')) {
-    // An unlisted frame inside a listed page: nothing may be clicked or typed into it.
     const shows = async (where, prepare) => {
       await fresh(where);
       await sleep(300);
@@ -283,8 +266,6 @@ try {
     ]) {
       await shows(where, prepare);
       const r = await call(tool, { tab, ...args });
-      // Input that reached the frame, or a call that claimed to have sent it. Focus the listed page
-      // moves into its frame by itself is its own doing.
       const bad = (await judge(r)).filter((b) => !b.endsWith('got focusin') && !b.endsWith('got border'));
       if ((args.target || args.key) && r.ok) bad.push('not refused');
       record(tool, 'frame', bad, `${where} ${args.target ?? ''}`);

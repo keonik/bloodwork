@@ -1,6 +1,3 @@
-// `--browser blood-browser` picks that engine, nothing else does, and its absence is said plainly.
-// Needs `blood build`, `build/bwork install blood-browser`, an installed Chrome or Chromium, and
-// Node 22+. Run from the repo root: node bench/engine-test.mjs [path to bwork]
 import { spawn, spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
@@ -14,7 +11,6 @@ const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
 let failures = 0;
 const check = (ok, what, detail = '') => { if (!ok) failures++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}${ok ? '' : '  ' + detail}`); };
 
-// A home, a PATH and a browsers directory that hold no Blood Browser.
 const home = path.join(work, 'home');
 const browsers = path.join(work, 'browsers');
 const onPath = path.join(work, 'bin');
@@ -45,7 +41,6 @@ try {
   is(run('mcp', '--browser', 'blood-browser'), 2, missing, 'missing: mcp says so');
   check(!run('browsers').out.includes('blood-browser'), 'missing: browsers does not list it');
 
-  // The engine under test is a script that notes each launch and then becomes Blood Browser.
   const log = path.join(work, 'launches');
   const shim = path.join(work, 'blood-browser');
   writeFileSync(shim, `#!/bin/sh\n[ "$1" = --version ] || echo launch >> '${log}'\nexec '${real}' "$@"\n`);
