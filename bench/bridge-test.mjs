@@ -174,6 +174,10 @@ try {
     ['http://intranet.example', 'http://intranet.example:8080/', false], ['http://intranet.example:8080', 'http://intranet.example:8080/', true], ['intranet.example:8080', 'http://intranet.example:8080/', false],
     ['intranet.example:8443', 'https://intranet.example:8443/', true], ['localhost', 'http://app.localhost/', false], ['localhost:3000', 'http://localhost:3000/', true],
     ['[::1]', 'http://[::1]/', true], ['[::1]', 'http://[::1]:3000/', false], ['[::1]:3000', 'http://[::1]:3000/', true],
+    ['com', 'https://example.com/', false], ['http://com', 'http://example.com/', false], ['com.', 'https://example.com./', false], ['.com', 'https://example.com/', false],
+    ['intranet', 'https://intranet/', false], ['intranet:8443', 'https://intranet:8443/', false], ['localhost', 'https://app.localhost/', true],
+    ['1', 'https://10.0.0.1/', false], ['0.1', 'https://10.0.0.1/', false], ['168.1.1', 'https://192.168.1.1/', false], ['168.1.1:8443', 'https://192.168.1.1:8443/', false],
+    ['192.168.1.1', 'https://192.168.1.1/', true], ['co.uk', 'https://shop.co.uk/', true],
   ]) check(allowed(url, [entry]) === want, `"${entry}" ${want ? 'allows' : 'refuses'} ${url}`);
   const elsewhere = `127.0.0.1:${port} is not on the allow list`;
   await save(true, '127.0.0.1', false);
@@ -185,6 +189,23 @@ try {
   for (const [url, entry] of [['http://plain.example/', 'http://plain.example'], ['http://other.example:8080/x', 'http://other.example:8080'], ['https://other.example/', 'other.example'], ['https://other.example:8443/', 'other.example:8443']]) {
     says(call('tab_open', { url }), false, `bwork:\x1b[0m ${entry} is not on the allow list`, `refusing ${url} says to add ${entry}`);
   }
+  const value = (id) => popup(`document.getElementById('${id}').value`);
+  const note = () => popup(`document.getElementById('note').textContent`);
+  await save(true, 'one.example,two.example, three.example', false);
+  check((await value('sites')) === 'one.example\ntwo.example\nthree.example', 'commas separate entries', await value('sites'));
+  await save(true, 'mall. com\n*.wild.example\nbücher.example\n168.1.1\nhttps://two.example?ref=1\nuser@two.example\ntwo.example.\nshop.example', false);
+  check((await value('sites')) === 'shop.example', 'entries that can match nothing are not saved', await value('sites'));
+  const left = await note();
+  check(['Left out, not saved', 'mall. (', 'com (', '*.wild.example (', 'write it as xn--bcher-kva.example', '168.1.1 (', 'two.example?ref=1 (', 'user@two.example (', 'two.example. ('].every((part) => left.includes(part)), 'and each is named', left);
+  await save(true, 'co.uk github.io', false);
+  check((await note()).includes('Not one website: co.uk, github.io'), 'a shared suffix is questioned', await note());
+  await save(true, 'plain.example', false);
+  check((await note()) === '', 'nothing to say about a plain list', await note());
+  await popup(`chrome.storage.local.set({ sites: ['com', 'plain.example'] })`);
+  const older = await open('chrome-extension://jajjpklmcabeffnboiefoloohcfflmbp/popup.html');
+  check((await older(`document.getElementById('note').textContent`)).includes('Saved, but allows nothing: com ('), 'an entry saved by an earlier version is named', await older(`document.getElementById('note').textContent`));
+  says(call('tab_open', { url: 'https://example.com/' }), false, 'example.com is not on the allow list', 'and it lets nothing in');
+  says(call('tab_open', { url: 'https://intranet/' }), false, 'no entry can allow it', 'a short name is refused without advice that cannot work');
   // A list saved by an earlier version: the same strings, read by the new rule.
   await popup(`chrome.storage.local.set({ sites: ['127.0.0.1', 'localhost:${port}'] })`);
   const reopened = await open('chrome-extension://jajjpklmcabeffnboiefoloohcfflmbp/popup.html');
@@ -201,6 +222,8 @@ try {
   says(call('tab_read', { tab: s }), true, '', 'writing the port allows it again');
 
   speaks(['--browser', 'real'], 13, 'tabs_list', {}, 'agent', '--browser real');
+  const little = spawnSync(bwork, ['mcp', '--browser', 'real', '--small'], { env, input: '', encoding: 'utf8', timeout: 20000 });
+  check(little.status !== 0 && little.stderr.includes('not supported'), '--small with --browser real is refused, not ignored', `${little.status} ${little.stderr}`);
   speaks(['--browser', 'headless'], 17, 'browser_goto', { url: `${base}/login` }, 'ok', 'default');
   speaks(['--browser', 'chromium', '--small'], 6, 'goto', { url: `${base}/login` }, 'login', '--small');
 

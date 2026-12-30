@@ -1,28 +1,39 @@
 # Driving your own browser
 
-Lets a local agent work in the Chrome you already use, with your sign-ins. It is off until you switch it on, and reaches only the sites you list.
+Lets a local agent work in the Chrome you already use, with your sign-ins. It is off until you switch it on, and reaches only the sites your list covers: an entry covers [its subdomains too](#what-an-entry-covers).
 
 ## Set it up once
 
 1. `blood build bloodwork.main -o build/bwork`, and put the binary somewhere it will stay. The manifest in step 3 records its path.
 2. In Chrome, open `chrome://extensions`, turn on **Developer mode**, choose **Load unpacked** and pick this repository's `extension/` directory.
 3. Run `bwork bridge install`. It writes one file, `~/Library/Application Support/Google/Chrome/NativeMessagingHosts/dev.bwork.bridge.json` (Linux: `~/.config/google-chrome/NativeMessagingHosts/`), which tells Chrome how to start `bwork` for this extension and no other. Use `--profile DIR` for a browser started with `--user-data-dir`.
-4. Click the extension's icon, list the sites (one per line, such as `example.com`, which covers its subdomains, or `127.0.0.1:8765`). **An entry means `https`**, except `localhost`, `127.0.0.1` and `[::1]`, which allow `http` too; for plain `http` anywhere else, write it, as in `http://intranet.example`. **Without a port it means the default port only** (443, or 80 for `http`); any other has to be written, and then the entry is that one host and port. A refusal names the entry to add. Then tick **Let a local agent drive this browser** and save. The popup says whether `bwork` is connected.
+4. Click the extension's icon, list the sites (one per line, such as `example.com`, which covers its subdomains, or `127.0.0.1:8765`). **An entry means `https`**, except `localhost`, `127.0.0.1` and `[::1]`, which allow `http` too; for plain `http` anywhere else, write it, as in `http://intranet.example`. **Without a port it means the default port only** (443, or 80 for `http`); any other has to be written, and then the entry is that one host and port. A refusal names the entry to add. Then tick **Let a local agent drive this browser** and save: nothing in the popup takes effect until you press Save. The popup says whether `bwork` is connected.
 5. Point the agent at `bwork mcp --browser real`, or call tools yourself: `bwork bridge tab_open url=https://example.com`.
 
-To remove it: switch it off, delete the extension, and run `bwork bridge uninstall`.
+To remove it: untick the first box and Save, delete the extension, and run `bwork bridge uninstall`.
+
+## What an entry covers
+
+Entries are separated by lines, spaces or commas.
+
+- `example.com` covers `example.com` and every name under it.
+- A name without a dot allows nothing, `localhost` apart. So `com` does not mean every `.com` site, and a short name on your own network has to be written in full.
+- An address has to be written in full (`192.168.1.1`, `[::1]`) and covers only itself.
+- **A suffix that many sites share is still an ordinary name**: `co.uk` covers every `.co.uk` site and `github.io` every page hosted there. The popup warns about some of these; it has no public suffix list, so do not count on the warning.
+
+An entry that can match nothing, such as `*.example.com`, is left out when you save, and the popup names it. Lists saved by an earlier version are read by the same rules.
 
 ## Tools
 
-`tabs_list`, `tab_open`, `tab_goto`, `tab_read` (page text), `tab_snapshot` (accessibility tree with `ref=N`), `tab_click`, `tab_type`, `tab_select`, `tab_press`, `tab_scroll`, `tab_wait`, `tab_screenshot`, `tab_close`. Targets are CSS, `text=Visible text` or `ref=N`; anything else gets a one-line error naming those three. The thirteen definitions are about 2.3 KB of JSON.
+`tabs_list`, `tab_open`, `tab_goto`, `tab_read` (page text), `tab_snapshot` (accessibility tree with `ref=N`), `tab_click`, `tab_type`, `tab_select`, `tab_press`, `tab_scroll`, `tab_wait`, `tab_screenshot`, `tab_close`. Targets are CSS, `text=Visible text` or `ref=N`; anything else gets a one-line error naming those three. The thirteen definitions are about 2.3 KB of JSON. There is no `--small` set for your own browser yet: `bwork mcp --browser real --small` refuses to start.
 
 ## What protects you
 
-- **Opt-in.** Nothing connects until you tick the box. Unticking it detaches from every tab.
+- **Opt-in.** Nothing connects until you tick the box. Unticking it and pressing Save detaches from every tab; unticking alone changes nothing.
 - **A save reaches calls already running.** Switching off ends them at once, and so does taking the site they are on off the list. The live settings are read again right before any input is sent and before any result is returned.
-- **Allow list, enforced in the extension.** `bwork` only relays requests. A click, key press, redirect or the page's own script can take a tab off the list, and that page still loads, with your cookies, as it would if you had done it yourself. What the extension guarantees is about the agent: it gets nothing from that page and sends it nothing, even if the page changes while a tool is running. `tab_click` and `tab_press` that leave the list answer with the refusal, naming the entry that would allow it and nothing from the page. See [how](#a-page-that-moves-during-a-call), and the exceptions below it.
-- **Its own window.** The agent opens tabs in a separate window, in a red tab group named `bwork`. It cannot see or use your other tabs unless you tick that as well, and even then only those on listed sites.
-- **You can see it.** The toolbar badge reads `BOT`, driven pages get a red border and a "bwork is driving" label (put back when a new page loads), and Chrome shows its own "started debugging this browser" bar. **Cancel on that bar switches the bridge off.**
+- **Allow list, enforced in the extension.** `bwork` only relays requests. A click, key press, redirect or the page's own script can take a tab off the list, and that page still loads, with your cookies, as it would if you had done it yourself. What the extension guarantees is about the agent: beyond the host and port that the refusal names, it gets nothing from that page and sends it nothing, even if the page changes while a tool is running. `tab_click` and `tab_press` that leave the list answer with the refusal, naming the entry that would allow it and nothing from the page. See [how](#a-page-that-moves-during-a-call), and the exceptions below it.
+- **Its own window.** The agent opens tabs in a separate window, in a red tab group named `bwork`. It cannot see or use your other tabs unless you tick that as well and Save, and even then only those on listed sites.
+- **You can see it.** The toolbar badge reads `BOT`, driven pages get a red border and a "bwork is driving" label (put back when a new page loads), and Chrome shows its own "started debugging this browser" bar. **Cancel on that bar switches the bridge off.** Listing tabs shows none of these: with your other tabs allowed, `tabs_list` reads the addresses and titles of those on listed sites while the badge stays `ON`.
 - **No raw DevTools.** The agent cannot run scripts, read cookies or storage, or send protocol commands; it has the tools above.
 - **Local only.** The socket is `~/.cache/bwork/bridge.sock`, mode 0600. Any program running as you can connect to it while the bridge is on. The host exits when Chrome closes its end, after a quit or a crash alike.
 
