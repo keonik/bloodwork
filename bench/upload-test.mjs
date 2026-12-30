@@ -39,6 +39,7 @@ const PAGE = `<title>form</title><form id="form">
 <button type="button" id="pick" onclick="document.getElementById('hidden').click()">Choose file</button>
 <button type="button" id="loose" onclick="const i=document.createElement('input');i.type='file';i.onchange=()=>got(i);i.click()">Attach</button>
 <button type="button" id="nothing">Does nothing</button>
+<button type="button" id="framed" onclick="document.querySelector('iframe').contentDocument.getElementById('inner').click()">Choose elsewhere</button>
 <iframe srcdoc="<input type=file id=inner>"></iframe></form>
 <script>window.seen=[];async function got(i){const f=i.files[0];const d=await crypto.subtle.digest('SHA-256',await f.arrayBuffer());seen.push({id:i.id,name:f.name,type:f.type,size:f.size,sha:[...new Uint8Array(d)].map(x=>x.toString(16).padStart(2,'0')).join('')})}
 document.getElementById('form').addEventListener('change',(e)=>got(e.target));</script>`;
@@ -134,7 +135,7 @@ try {
   }
   check((await got()).length === 0, 'and the page got none of them');
 
-  for (const [target, part, what] of [['#pdf', 'accepts only', 'a type the input does not accept'], ['#off', 'disabled', 'a disabled input'], ['#nothing', 'does not take a file', 'a control that opens no chooser'], ['#form', '', 'something that is no control'], ['iframe', 'frame', 'a frame'], ['#none', 'no element matches', 'a target that is not there']]) {
+  for (const [target, part, what] of [['#pdf', 'accepts only', 'a type the input does not accept'], ['#off', 'disabled', 'a disabled input'], ['#nothing', 'does not take a file', 'a control that opens no chooser'], ['#form', '', 'something that is no control'], ['iframe', 'frame', 'a frame'], ['#framed', 'frame', 'a button whose chooser is inside a frame'], ['#none', 'no element matches', 'a target that is not there']]) {
     const said = await send('note.txt', target);
     check(!said.ok && said.text.includes(part), `refuses ${what}`, said.text);
     check(await dialogFree(), `and afterwards a click still asks for a dialog (${what})`);
@@ -150,6 +151,8 @@ try {
   const yoursId = (await call('tabs_list')).text.split('\n').find((l) => l.includes('\tyours\t') && l.includes(listed.url))?.split('\t')[0];
   const theirs = await send('note.txt', '#f', { id: yoursId });
   check(!!yoursId && !theirs.ok && theirs.text.includes('only the agent\'s own tabs') && (await mine('seen.length')) === 0, 'your own tab is never given a file, even when open to the agent', theirs.text);
+  const theirsAbsent = await send('nothing.txt', '#f', { id: yoursId });
+  check(theirsAbsent.text === theirs.text, 'and is answered the same whether the file exists', `${theirs.text} / ${theirsAbsent.text}`);
   await cdp('Target.closeTarget', { targetId: yours.targetId });
   await settings({ useMyTabs: false });
 

@@ -78,6 +78,8 @@ test "which folders can be picked" {
         has("in the extension", said_folder("$home/ext/inside", home), "inside the Bloodwork extension")
         has("holds the extension", said_folder("$home/repo", home), "holds the Bloodwork extension")
         has("holds bwork", said_folder("$home/holds", home), "bwork itself")
+        let _ = system_tool("/bin/sh", ["-c", "mkdir '$home/many' && cd '$home/many' && seq 5001 | xargs touch"])?
+        has("too much to check", said_folder("$home/many", home), "too much in that folder")
     }
 }
 
