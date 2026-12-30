@@ -2,7 +2,7 @@ namespace bloodwork
 
 /// Everything a driver action needs from the machine. Spelled out rather than `std.sys.Host`
 /// so that only shareable services cross into parallel test workers.
-pub bundle Env = { std.sys.SystemFs, std.sys.Clock.Live, std.sys.SystemProcess, std.sys.Net.Live, std.sys.Dns.Live, std.sys.Poll.Live, std.sys.SystemStdio, std.sys.Random.Live, std.sys.TlsRoots.Live, http.DnsLookup }
+pub bundle Env = { std.sys.SystemFs, std.sys.Clock.Live, std.sys.SystemProcess, std.sys.Net.Live, std.sys.Dns.Live, std.sys.Poll.Live, std.sys.SystemStdio, std.sys.Random.Live, std.sys.TlsRoots.Live, http.DnsLookup, tls.Unaudited }
 
 /// The one failure type of the driver: a message a person can act on.
 @derive(std.Show)

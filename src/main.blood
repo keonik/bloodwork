@@ -30,6 +30,7 @@ priv fn parse_args(argv: Vec<str>) -> Args fails { Fail } {
         let w = argv[i].clone()
         let next = if i + 1 < argv.len() { argv[i + 1].clone() } else { "" }
         match w {
+            "--version" => a.rest.push("version"),
             "--headed" => a.headed = true,
             "--fail-flaky" => a.fail_flaky = true,
             "--small" => a.small = true,
@@ -229,6 +230,10 @@ priv fn run(a: Args) -> u8 needs { std.sys.Env, Env, std.sys.Unix, std.sys.Signa
             for f in detect() { say("${f.name}\t${f.path}") }
             0
         },
+        "version" => {
+            say("$CLI $VERSION")
+            0
+        },
         "test" => cmd_test(a)?,
         "install" => {
             install(a.rest.slice(1, a.rest.len()).get_cloned(0) ?? "chromium")?
@@ -363,7 +368,7 @@ priv fn run(a: Args) -> u8 needs { std.sys.Env, Env, std.sys.Unix, std.sys.Signa
 }
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, http.DnsLookup, std.tasks.PoolTasks } {
+    provide { std.sys.Host, http.DnsLookup, std.tasks.PoolTasks, tls.Unaudited } {
         try {
             run(parse_args(std.os.args())?)?
         } catch {
