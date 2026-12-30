@@ -13,7 +13,6 @@ pub fn bridge_socket() -> str needs { std.sys.Env } {
     std.sys.Env.var("BWORK_BRIDGE") ?? "${std.sys.Env.var("HOME") ?? "/tmp"}/.cache/$CLI/bridge.sock"
 }
 
-/// The next whole message already in `buf`, taken out of it.
 priv fn take_frame(mut buf: std.bytes.Bytes) -> Option<str> {
     if buf.len() < 4 { return .None }
     let v: [u8] = buf.view_of()
@@ -50,7 +49,6 @@ priv fn write_frame(msg: str) needs { Env } fails { Fail } {
     }
 }
 
-/// The extension says which profile it is, so the next host can tell it who had the bridge last.
 priv fn record(msg: str, last: str) needs { Env } fails { Fail } {
     if jpath(msg, "bridge") == "me" { write_text(last, jpath(msg, "profile"))? }
 }
@@ -69,7 +67,6 @@ priv fn ask_extension(request: str, mut buf: std.bytes.Bytes, last: str) -> str 
 priv const BROWSER: u64 = 0
 priv const AGENT: u64 = 1
 
-/// The socket as this host made it. Anything else at that path means agents no longer reach us.
 struct Socket {
     path: str
     last: str
@@ -81,8 +78,7 @@ priv fn still_ours(socket: Socket) -> bool needs { std.sys.Fs } {
 }
 
 /// Waits for something to read on `fd`, keeping whatever the browser sends meanwhile. False once
-/// the browser has closed its end, which is how the host learns that the browser is gone, or once
-/// the socket is no longer this host's.
+/// the browser has closed its end, which is how the host learns that the browser is gone.
 priv fn wait_for(mut poller: std.sys.Poller, fd: i32, mut from_browser: std.bytes.Bytes, socket: Socket) -> bool needs { Env } fails { Fail, std.sys.IoError } {
     let events: Vec<std.sys.PollEvent> = []
     std.sys.Poll.register(mut poller, fd, std.sys.Token { raw: AGENT }, std.sys.Interest.of(.Readable))?
@@ -103,8 +99,6 @@ priv fn wait_for(mut poller: std.sys.Poller, fd: i32, mut from_browser: std.byte
     }
 }
 
-/// Whether the lock is now this process's. A browser that drops the bridge and takes it up again
-/// can start the new host before the old one has gone, so it is asked for over two seconds.
 priv fn take(held: std.os.Fd, lock: str) -> bool needs { std.sys.Clock, Env } fails { Fail } {
     let until = std.sys.Clock.now() + 2000000000
     loop {
@@ -119,9 +113,7 @@ priv fn take(held: std.os.Fd, lock: str) -> bool needs { std.sys.Clock, Env } fa
     }
 }
 
-/// What Chrome runs. Serves one client at a time until the browser closes its end. Only the host
-/// holding the lock file serves: the lock goes with the process, however it ends. Nothing writes
-/// that file, since replacing it would let a second host lock the new one.
+/// What Chrome runs. Serves one client at a time until the browser closes its end.
 pub fn bridge_host() needs { std.sys.Env, std.sys.Clock, Env, std.sys.Unix } fails { Fail } {
     let path = bridge_socket()
     mkdirs(std.path.parent(path) ?? ".")?

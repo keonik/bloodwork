@@ -2,7 +2,6 @@
 const HOST = 'dev.bwork.bridge';
 let port = null;
 let lastError = '';
-/** Whether the host has said this browser holds the bridge. */
 let ours = false;
 const attached = new Set();
 /** Calls not yet answered. Each can be ended from outside: see `stop` and `revise`. */
@@ -142,8 +141,6 @@ async function sync() {
   await badge();
 }
 
-// One browser holds the bridge at a time, and the host says which. A refused one stays refused,
-// across restarts too, until the person switches it off and on: nothing moves an agent unasked.
 let claim = Promise.resolve();
 function holder(m) {
   claim = claim.catch(() => {}).then(async () => {
