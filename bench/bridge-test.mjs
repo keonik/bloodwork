@@ -494,6 +494,21 @@ try {
     call('tab_close', { tab: d.id });
   }
 
+  {
+    const rows = [1, 2, 3].map((i) => `<tr><td>Item ${i}</td><td>${i}.50</td><td><button onclick="window.picked=${i}">Pick</button></td></tr>`).join('');
+    const d = await scene('table', `<table><tr><th>Name</th><th>Price</th><th></th></tr>${rows}</table><ul><li>Fruit<ul><li>Apple</li></ul></li><li>Tools</li></ul><form><label>User <input value="ada"></label><label for="p">Plan</label><select id="p"><option>Free</option></select></form>`);
+    const seen = call('tab_snapshot', { tab: d.id }).text;
+    const words = [...seen.matchAll(/"([^"]*)"/g)].map((m) => m[1]).join('|');
+    check(words.includes('Item 1|1.50|Pick|Item 2|2.50|Pick|Item 3|3.50|Pick'), 'each table row keeps its cells', seen);
+    check(words.indexOf('Fruit') < words.indexOf('Apple') && words.indexOf('Apple') < words.indexOf('Tools'), 'a nested list stays under its item', words);
+    check(words.indexOf('User') < words.indexOf('ada') && words.indexOf('ada') < words.indexOf('Plan') && words.indexOf('Plan') < words.indexOf('Free'), 'form labels stay with their controls', words);
+    check((seen.match(/"Item 2"/g) ?? []).length === 1 && !seen.includes('ListMarker'), 'nothing is said twice', seen);
+    const second = [...seen.matchAll(/button "Pick" \[ref=(\d+)\]/g)][1]?.[1];
+    says(call('tab_click', { tab: d.id, target: `ref=${second}` }), true, 'clicked', 'a ref from the snapshot clicks');
+    check((await d.run('window.picked')) === 2, 'and it is the button on that line', String(await d.run('window.picked')));
+    call('tab_close', { tab: d.id });
+  }
+
   // A download: nothing about where it went comes back.
   {
     const d = await scene('download', `<a id="d" download="report.txt" href="data:text/plain,hello">Get</a>`);
