@@ -7,12 +7,12 @@ Lets a local agent work in the Chrome you already use, with your sign-ins. It is
 1. `blood build bloodwork.main -o build/bwork`, and put the binary somewhere it will stay. The manifest in step 3 records its path.
 2. In Chrome, open `chrome://extensions`, turn on **Developer mode**, choose **Load unpacked** and pick this repository's `extension/` directory.
 3. Run `bwork bridge install`. It writes one file, `~/Library/Application Support/Google/Chrome/NativeMessagingHosts/dev.bwork.bridge.json` (Linux: `~/.config/google-chrome/NativeMessagingHosts/`), which tells Chrome how to start `bwork` for this extension and no other. Use `--profile DIR` for a browser started with `--user-data-dir`.
-4. Click the extension's icon, list the sites (one per line, such as `example.com`, which covers its subdomains, or `127.0.0.1:8765`). **An entry means `https`**, except `localhost`, `127.0.0.1` and `[::1]`, which allow `http` too; for plain `http` anywhere else, write it, as in `http://intranet.example`. **Without a port it means the default port only** (443, or 80 for `http`); any other has to be written, and then the entry is that one host and port. A refusal names the entry to add. Then tick **Let a local agent drive this browser** and save: nothing in the popup takes effect until you press Save. The popup says whether `bwork` is connected.
+4. Click the extension's icon, list the sites (one per line, such as `example.com`, which covers its subdomains, or `127.0.0.1:8765`). **An entry means `https`**, except `localhost`, `127.0.0.1` and `[::1]`, which allow `http` too; for plain `http` anywhere else, write it, as in `http://intranet.example`. **Without a port it means the default port only** (443, or 80 for `http`); any other has to be written, and then the entry is that one host and port. A refusal names the entry to add. Press **Add** (or Enter) for each, then **Switch on**. There is no Save button: each press is written at once, and the top of the popup shows what is stored, including whether `bwork` is connected. Text still in the box is kept if the popup closes, marked as not in effect. Anything that widens access to many sites at once, or to your own tabs, asks a second time; removing, closing and switching off do not.
 
-**One browser or profile drives at a time:** the first to connect keeps the bridge, and another says so in its popup and stays out, even after the first closes, until you switch it off and on again. After such a change the agent has to `tab_open` before it can touch any tab.
+**One browser or profile drives at a time:** the first to connect keeps the bridge, and another says so in its popup and stays out, even after the first closes, until you press **Try here again** or switch it off and on. After such a change the agent has to `tab_open` before it can touch any tab.
 5. Point the agent at `bwork mcp --browser real`, or call tools yourself: `bwork bridge tab_open url=https://example.com`.
 
-To remove it: untick the first box and Save, delete the extension, and run `bwork bridge uninstall`.
+To remove it: press **Switch off**, delete the extension, and run `bwork bridge uninstall`.
 
 ## What an entry covers
 
@@ -23,21 +23,43 @@ Entries are separated by lines, spaces or commas.
 - An address has to be written in full (`192.168.1.1`, `[::1]`) and covers only itself.
 - **A suffix that many sites share is still an ordinary name**: `co.uk` covers every `.co.uk` site and `github.io` every page hosted there. The popup warns about some of these; it has no public suffix list, so do not count on the warning.
 
-An entry that can match nothing, such as `*.example.com`, is left out when you save, and the popup names it. Lists saved by an earlier version are read by the same rules.
+An entry that can match nothing, such as `*.example.com`, is not added, and the popup names it with the reason. Lists saved by an earlier version are read by the same rules.
 
 ## Tools
 
-`tabs_list`, `tab_open`, `tab_goto`, `tab_read` (page text), `tab_snapshot` (accessibility tree with `ref=N`), `tab_click`, `tab_type`, `tab_select`, `tab_press`, `tab_scroll`, `tab_wait`, `tab_screenshot`, `tab_close`. Targets are CSS, `text=Visible text` or `ref=N`; anything else gets a one-line error naming those three. The thirteen definitions are about 2.3 KB of JSON. There is no `--small` set for your own browser yet: `bwork mcp --browser real --small` refuses to start.
+`tabs_list`, `tab_open`, `tab_goto`, `tab_read` (page text), `tab_snapshot` (accessibility tree with `ref=N`), `tab_click`, `tab_type`, `tab_select`, `tab_press`, `tab_scroll`, `tab_wait`, `tab_screenshot`, `tab_upload`, `tab_close`. Targets are CSS, `text=Visible text` or `ref=N`; anything else gets a one-line error naming those three. The fourteen definitions are about 2.6 KB of JSON. `tabs_list` begins with one line from the extension giving its build id, whether your own tabs are open to the agent and the sites listed. There is no `--small` set for your own browser yet: `bwork mcp --browser real --small` refuses to start.
+
+## Sending files
+
+`tab_upload tab=N target=#resume file=cv.pdf` gives a file input a file from one folder that you pick. It is off until you pick one, and nothing but the popup can pick it.
+
+1. Make a folder that is only for uploads, such as `~/Uploads`, and copy into it what you are willing to send. A separate folder is the point: do not pick `Documents`, `Desktop` or `Downloads`.
+2. In the popup, under **Files it may send**, press **Choose…**, type the folder's whole path, press **Check**, read the folder it resolved to and confirm. **Turn off** takes one press.
+
+**Treat everything in the folder as sendable, by the agent, to any listed site, including when a hostile page asks.** The site gets the file's bytes and its name. The popup lists the last five files sent, with the site and the time; that list stays in the browser. A file is listed before the page gets it, and if it cannot be listed it is not given. When the call ends without knowing whether the page got it, the entry and the tool's answer say it may have been given.
+
+**Not protected:** an agent with a shell can copy any file it can read into the folder, or edit Chrome's profile; one that can drive your screen can use the popup.
+
+What is held to:
+
+- Only the agent's own tabs, and only on a listed site. The tab, its site and the target are checked before any file is opened.
+- The name is a path inside the folder. No `..`, no absolute path, nothing hidden, no links of either kind, no file with a second hard link, only ordinary files. A name that breaks one of these is answered exactly like a file that is not there, and there is no tool that lists the folder. A file over 100 MB is refused as too large.
+- The folder has to be inside your home folder or on another disk under `/Volumes`, and may not be hidden, be in `Library`, or be, hold or sit inside a browser profile, the extension or `bwork`. A folder replaced by another at the same path has to be picked again. A folder too large to check is refused.
+- The bytes go from `bwork` to the extension and into the page. A program talking to the socket cannot choose the folder or ask for them.
+- The input has to be a file input that is not disabled and whose `accept` allows the file, or a control that opens a file chooser in the page. A frame is refused. While it clicks such a control the extension holds back the file dialog, and gives it back however the call ends.
+- One upload at a time, and a call ends after 120 s. Turning the folder off, changing it, switching the bridge off or the page leaving stops an upload, and the page gets nothing.
+
+The page receives `input` and `change` events made by script, not by your hand (`isTrusted` is false), and some sites may ignore them. This is tested on local pages only; no claim is made about any real site.
 
 ## What protects you
 
-- **Opt-in.** Nothing connects until you tick the box. Unticking it and pressing Save detaches from every tab; unticking alone changes nothing.
-- **A save reaches calls already running.** Switching off ends them at once, and so does taking the site they are on off the list. The live settings are read again right before any input is sent and before any result is returned.
+- **Opt-in.** Nothing connects until you press **Switch on**. **Switch off** detaches from every tab at once. If a change cannot be stored, the popup says NOT saved and goes on showing what is stored.
+- **A change reaches calls already running.** Switching off ends them at once, and so does taking the site they are on off the list. The live settings are read again right before any input is sent and before any result is returned.
 - **Allow list, enforced in the extension.** `bwork` only relays requests. The extension gets nothing from a page that is off the list and sends it nothing, even if a page changes while a tool is running.
 - **The agent's page cannot move to a site off the list.** See [what that does and does not cover](#what-an-agents-tab-is-held-to). Your own tabs, when you open them to the agent, are not held: there a click or a page's own script can leave the list and that page loads, with your cookies; the agent is refused.
-- **Its own window.** The agent opens tabs in a separate window, in a red tab group named `bwork`. It cannot see or use your other tabs unless you tick that as well and Save, and even then only those on listed sites.
+- **Its own window.** The agent opens tabs in a separate window, in a red tab group named `bwork`. It cannot see or use your other tabs unless you open your own tabs to it and confirm, and even then only those on listed sites. While they are open the toolbar badge is amber and reads `TAB`.
 - **You can see it.** The toolbar badge reads `BOT`, driven pages get a red border and a "bwork is driving" label (put back when a new page loads), and Chrome shows its own "started debugging this browser" bar. **Cancel on that bar switches the bridge off.** Listing tabs shows none of these: with your other tabs allowed, `tabs_list` reads the addresses and titles of those on listed sites while the badge stays `ON`.
-- **No raw DevTools.** The agent cannot run scripts, read cookies or storage, or send protocol commands; it has the tools above.
+- **No raw DevTools.** The agent cannot run scripts, read cookies or storage, or send protocol commands; it has the tools above. It reads no file of yours: `tab_upload` sends one from [the folder you picked](#sending-files) to a page and tells the agent its name and size.
 - **Local only.** The socket is `~/.cache/bwork/bridge.sock`, mode 0600. Any program running as you can connect to it while the bridge is on. The host exits when Chrome closes its end, after a quit or a crash alike.
 
 What it does not protect against: anything you can do on a listed site, the agent can do, downloading a file included (it lands where your downloads do, and the agent is not told where). List only what you would hand to it. Page text is untrusted input to the agent, and a hostile page on a listed site can try to instruct it.
@@ -97,6 +119,6 @@ Not built. A Safari Web Extension has no `debugger` API, so input would be synth
 
 ## Tested, and not
 
-`node bench/bridge-test.mjs` runs 163 checks in a throwaway profile of the downloaded Chromium, headless: the popup, the tools, the refusals, the tool lists over MCP (`--browser real`, default and `--small`), the border across page loads, dialogs, a page that stops answering, saving the popup mid-call, forged titles and text, a download, and the host exiting after a quit, a kill and a browser crash. `node bench/race-test.mjs` has listed pages leave for an unlisted host mid-call, by timer, before each DevTools command, from inside the input, by going back and through a service worker, and tries an unlisted frame. Median time for one `bwork bridge` call (29 December 2026, Apple silicon; three runs of n=20, a new process each): read 3.4 ms, snapshot 3.7 ms, screenshot 49 ms, click 100 ms. Before any of the checks made during a call, run in alternation with these: 2.9, 3.0, 49 and 100 ms. (50 ms of the click is a deliberate wait to see whether the click navigates, and much of the rest is waiting two animation frames for the element to hold still).
+`node bench/bridge-test.mjs` runs 184 checks in a throwaway profile of the downloaded Chromium, headless: the popup, the tools, the refusals, the tool lists over MCP (`--browser real`, default and `--small`), the border across page loads, dialogs, a page that stops answering, changing the settings mid-call, forged titles and text, a download, and the host exiting after a quit, a kill and a browser crash. `node bench/upload-test.mjs` sends files to local pages and tries each refusal, and `blood test` covers which folders and names are refused. `node bench/popup-test.mjs` puts the popup through each of its states, including two popups at once, a sleeping worker and storage that fails. `node bench/race-test.mjs` has listed pages leave for an unlisted host mid-call, by timer, before each DevTools command, from inside the input, by going back and through a service worker, and tries an unlisted frame. Median time for one `bwork bridge` call (29 December 2026, Apple silicon; three runs of n=20, a new process each): read 3.4 ms, snapshot 3.7 ms, screenshot 49 ms, click 100 ms. Before any of the checks made during a call, run in alternation with these: 2.9, 3.0, 49 and 100 ms. (50 ms of the click is a deliberate wait to see whether the click navigates, and much of the rest is waiting two animation frames for the element to hold still).
 
 Not run: branded Google Chrome with a visible window and a real profile, the Cancel button, Edge and Brave, Linux, and screenshots while the screen is locked. Frames inside the page are not read or driven, though a screenshot shows them.

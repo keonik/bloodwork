@@ -50,14 +50,14 @@ const start = async (name) => {
     set: (enabled) => run(`chrome.storage.local.set({enabled:${enabled},sites:['${sites[name].entry}']})`),
     on: async () => { await one.set(true); await sleep(3000); },
     off: async () => { await one.set(false); await sleep(1200); },
-    says: () => run(`document.getElementById('status').textContent`),
+    says: () => run(`document.getElementById('state').textContent`),
     host: () => Number(execFileSync('/bin/ps', ['-ax', '-o', 'pid=,ppid=,comm='], { encoding: 'utf8' }).split('\n').map((l) => l.trim().split(/\s+/)).find(([, ppid, ...comm]) => Number(ppid) === browser.pid && comm.join(' ').endsWith('bwork'))?.[0]),
     stop: async (signal) => { running.delete(one); browser.kill(signal); await gone(); await sleep(1200); },
   };
   running.add(one);
   return one;
 };
-const connected = (text) => /^On\. Connected/.test(text);
+const connected = (text) => /^ON\. Connected/.test(text);
 const refused = (text) => /another browser or profile has the bridge/.test(text);
 const stopAll = async () => { for (const b of [...running]) await b.stop(); };
 

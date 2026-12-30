@@ -1,5 +1,7 @@
 // The trust boundary. bwork is only a pipe: what an agent may see or touch is decided here.
 const HOST = 'dev.bwork.bridge';
+const BUILD = '88886d2b';
+const KEPT = ['enabled', 'sites', 'useMyTabs'];
 let port = null;
 let lastError = '';
 let ours = false;
@@ -62,7 +64,43 @@ const flaw = (entry) => {
   if (/[^a-z0-9._:[\]-]/.test(s) || !allowed(`${plain ? 'http' : 'https'}://${s}`, [entry])) return 'matches no address: write a name, and a port if needed';
   return '';
 };
-const check = (entry) => ({ entry, flaw: flaw(entry), shared: SHARED.test(entry.replace(/^http:\/\//, '')) });
+const covers = (entry) => {
+  const plain = entry.startsWith('http://');
+  const s = plain ? entry.slice(7) : entry;
+  const local = ['localhost', '127.0.0.1', '[::1]'].includes(s.replace(/:\d+$/, ''));
+  const by = plain || local ? 'http or https' : 'https only';
+  if (/:\d+$/.test(s)) return `${s} and nothing else, ${by}`;
+  if (s === 'localhost') return 'localhost over http or https, names under it over https only, the usual port';
+  if (s.startsWith('[') || /^[\d.]+$/.test(s)) return `this address only, ${by}, the usual port`;
+  return `${s} and every name under it, ${by}, the usual port`;
+};
+const check = (entry) => {
+  const wrong = flaw(entry);
+  return { entry, flaw: wrong, shared: !wrong && SHARED.test(entry.replace(/^http:\/\//, '')), covers: wrong ? '' : covers(entry) };
+};
+const parse = (text) => String(text).split(/[\s,]+/).map((x) => x.toLowerCase().replace(/^https:\/\//, '').replace(/^((?:http:\/\/)?[^/]*).*$/, '$1')).filter((x) => x && x !== 'http://').map(check);
+
+async function write({ enabled, useMyTabs, add, remove, upload }) {
+  const patch = {};
+  if (enabled !== undefined) patch.enabled = enabled;
+  if (useMyTabs !== undefined) patch.useMyTabs = useMyTabs;
+  if (upload !== undefined) patch.upload = upload && { dev: upload.dev, inode: upload.inode, path: upload.path };
+  if (add || remove !== undefined) {
+    const { sites = [] } = await chrome.storage.local.get('sites');
+    patch.sites = [...new Set([...sites.filter((x) => x !== remove), ...(add ?? []).filter((x) => !flaw(x))])];
+  }
+  await chrome.storage.local.set(patch);
+  const kept = await chrome.storage.local.get(Object.keys(patch));
+  for (const key of Object.keys(patch)) if (JSON.stringify(kept[key]) !== JSON.stringify(patch[key])) throw new Error('storage did not keep it');
+}
+
+let queue = Promise.resolve();
+function change(op) {
+  if (!op.add && op.remove === undefined) return write(op);
+  const next = queue.catch(() => {}).then(() => write(op));
+  queue = next;
+  return next;
+}
 const off = () => new Error('the bridge is switched off');
 /** Why the settings no longer let this tab be touched, if they do not. */
 const refusal = (tab, now, mine) => {
@@ -84,13 +122,15 @@ const block = (text) => {
 };
 
 async function badge() {
-  const { enabled } = await settings();
+  const { enabled, useMyTabs } = await settings();
   const { held } = await chrome.storage.local.get('held');
-  const text = !enabled ? '' : attached.size ? 'BOT' : port && !held ? 'ON' : '!';
+  const up = port && !held;
+  const text = !enabled ? '' : !up ? '!' : attached.size ? 'BOT' : useMyTabs ? 'TAB' : 'ON';
   await chrome.action.setBadgeText({ text });
-  await chrome.action.setBadgeBackgroundColor({ color: '#c8102e' });
+  await chrome.action.setBadgeBackgroundColor({ color: enabled && useMyTabs ? '#b45309' : '#c8102e' });
+  const reach = useMyTabs ? '; your own tabs are open to the agent' : '';
   const why = held ? 'another browser or profile has the bridge' : `bwork is not reachable: ${lastError}`;
-  await chrome.action.setTitle({ title: `Bloodwork bridge: ${!enabled ? 'off' : port && !held ? 'on' : 'on, but ' + why}` });
+  await chrome.action.setTitle({ title: `Bloodwork bridge: ${!enabled ? 'off' : up ? 'on' + reach : 'on' + reach + ', but ' + why}` });
 }
 
 async function release() {
@@ -130,11 +170,17 @@ async function sync() {
     port = chrome.runtime.connectNative(HOST);
     ours = false;
     lastError = 'waiting for bwork; if this stays, rebuild it';
-    port.onMessage.addListener((m) => (m.bridge ? holder(m) : serve(m)));
-    port.onDisconnect.addListener(() => { lastError = chrome.runtime.lastError?.message ?? 'disconnected'; port = null; badge(); });
+    port.onMessage.addListener((m) => (m.file ? answered(m) : m.bridge ? holder(m) : serve(m)));
+    port.onDisconnect.addListener(() => {
+      lastError = chrome.runtime.lastError?.message ?? 'disconnected';
+      port = null;
+      lost();
+      badge();
+    });
   } else if (!enabled) {
     port?.disconnect();
     port = null;
+    lost();
     await chrome.storage.local.remove('held');
     await release();
   }
@@ -177,7 +223,7 @@ chrome.tabs.onRemoved.addListener(async (tabId) => {
 });
 chrome.runtime.onStartup.addListener(sync);
 chrome.runtime.onInstalled.addListener(sync);
-chrome.storage.onChanged.addListener((_, area) => { if (area === 'local') sync(); });
+chrome.storage.onChanged.addListener((changes, area) => { if (area === 'local' && KEPT.some((key) => key in changes)) sync(); });
 chrome.debugger.onDetach.addListener(({ tabId }, reason) => {
   attached.delete(tabId);
   dialogs.delete(tabId);
@@ -198,26 +244,30 @@ chrome.debugger.onEvent.addListener(({ tabId }, method, { type, message } = {}) 
   else for (const domain of ['Fetch', 'Network']) chrome.debugger.sendCommand({ tabId }, `${domain}.disable`).catch(() => {});
 });
 chrome.runtime.onMessage.addListener((m, _, reply) => {
-  if (m === 'status') chrome.storage.local.get('held').then(({ held }) => reply({ connected: !!port && ours && !held, held: !!held, lastError }));
+  if (m === 'status') chrome.storage.local.get('held').then(({ held }) => reply({ connected: !!port && ours && !held, held: !!held, lastError, build: BUILD }));
+  if (m === 'reconnect') chrome.storage.local.remove('held').then(sync).then(() => reply({ ok: true }));
   if (m === 'agentTabs') agentTabs().then(reply);
   if (m?.takeOver) takeOver(m.takeOver).then(() => reply(true));
   if (m?.check) reply(m.check.map(check));
-  return m === 'status' || m === 'agentTabs' || !!m?.takeOver;
+  if (m?.parse !== undefined) reply(parse(m.parse));
+  if (m?.folder !== undefined) askHost('check', { path: String(m.folder) }).then(({ path, dev, inode }) => reply({ path, dev, inode }), (e) => reply({ error: e.message }));
+  if (m?.change) change(m.change).then(() => reply({ ok: true }), (e) => reply({ error: String(e?.message ?? e) }));
+  return m === 'status' || m === 'reconnect' || m === 'agentTabs' || !!m?.takeOver || !!m?.change || m?.folder !== undefined;
 });
-importScripts('guard.js');
+importScripts('guard.js', 'upload.js');
 sync();
 
 async function serve({ id, tool, args }) {
   const to = port;
   const s = { tabId: null, url: null, over: false, from: Date.now() };
   // Whatever else it waits on, no call is left unanswered: the pipe serves one at a time.
-  const deadline = setTimeout(() => s.end({ error: 'the browser did not answer in time' }), 60000);
+  const deadline = setTimeout(() => s.end({ error: 'the browser did not answer in time' }), tool === 'tab_upload' ? 120000 : 60000);
   s.end = (reply) => {
     if (s.over) return;
     s.over = true;
     clearTimeout(deadline);
     running.delete(s);
-    try { to?.postMessage({ id, ...reply }); } catch { /* the browser end has gone */ }
+    try { to?.postMessage({ id, ...reply, ...(reply.error && s.note && { error: s.note + reply.error }) }); } catch { /* the browser end has gone */ }
   };
   running.add(s);
   try {
@@ -560,6 +610,20 @@ async function actionable(tabId, s, sel) {
   }
 }
 
+async function press(tabId, s, doc, at) {
+  const mouse = async (type) => {
+    await within(live(s, tabId));
+    return cdp(tabId, 'Input.dispatchMouseEvent', { type, x: at[0], y: at[1], button: type === 'mouseMoved' ? 'none' : 'left', clickCount: 1 });
+  };
+  await input(tabId, s, doc, async () => {
+    await mouse('mouseMoved');
+    // Again after the move, since hovering can put something else under the pointer.
+    await within(clearOfFrames(tabId, doc, at));
+    await mouse('mousePressed');
+    await mouse('mouseReleased');
+  });
+}
+
 const KEYS = { Enter: 13, Tab: 9, Escape: 27, Backspace: 8, Delete: 46, ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40, Home: 36, End: 35, PageUp: 33, PageDown: 34, Space: 32 };
 
 function render(nodes) {
@@ -582,8 +646,10 @@ const TOOLS = {
   async tabs_list(_, s) {
     const a = await agent();
     const rows = (await chrome.tabs.query({})).filter((t) => a.tabs.includes(t.id) || (s.useMyTabs && allowed(t.url, s.sites)));
-    if (!rows.length) return 'no tabs; open one with tab_open';
-    return rows.map((t) => `${t.id}\t${a.tabs.includes(t.id) ? 'agent' : 'yours'}\t${allowed(t.url, s.sites) ? `<${t.url}>\ttitle ${quoted(t.title)}` : '(blocked site)'}`).join('\n');
+    const listed = s.sites.filter((entry) => !flaw(entry)).map(line);
+    const head = `bwork settings: build ${BUILD}; the person's own tabs: ${s.useMyTabs ? 'open to you on listed sites' : 'closed to you'}; sites: ${listed.join(', ') || 'none'}`;
+    if (!rows.length) return `${head}\nno tabs; open one with tab_open`;
+    return [head, ...rows.map((t) => `${t.id}\t${a.tabs.includes(t.id) ? 'agent' : 'yours'}\t${allowed(t.url, s.sites) ? `<${t.url}>\ttitle ${quoted(t.title)}` : '(blocked site)'}`)].join('\n');
   },
   async tab_open({ url }, s) {
     if (!allowed(url, s.sites)) throw blocked(url);
@@ -645,6 +711,20 @@ const TOOLS = {
     s.tabId = null;
     return 'closed';
   },
+  async tab_upload(args, s) {
+    if (!(await agent()).tabs.includes(Number(args.tab))) throw new Error('only the agent\'s own tabs can be given a file');
+    const tab = await target(args, s);
+    if (uploading.has(tab.id)) throw new Error('an upload is already running in this tab');
+    uploading.add(tab.id);
+    try {
+      await attach(tab.id, s);
+      const done = await giveFile(tab.id, s, args);
+      halted(tab.id, s);
+      return done;
+    } finally {
+      uploading.delete(tab.id);
+    }
+  },
   async tab_read(args, s) {
     const tab = await target(args, s);
     await attach(tab.id, s);
@@ -661,17 +741,7 @@ const TOOLS = {
     await attach(tab.id, s);
     const { at, doc } = await actionable(tab.id, s, args.target);
     await clearOfFrames(tab.id, doc, at);
-    const mouse = async (type) => {
-      await within(live(s, tab.id));
-      return cdp(tab.id, 'Input.dispatchMouseEvent', { type, x: at[0], y: at[1], button: type === 'mouseMoved' ? 'none' : 'left', clickCount: 1 });
-    };
-    await input(tab.id, s, doc, async () => {
-      await mouse('mouseMoved');
-      // Again after the move, since hovering can put something else under the pointer.
-      await within(clearOfFrames(tab.id, doc, at));
-      await mouse('mousePressed');
-      await mouse('mouseReleased');
-    });
+    await press(tab.id, s, doc, at);
     await stayed(tab.id, s);
     return 'clicked';
   },
