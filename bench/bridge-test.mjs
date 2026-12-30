@@ -496,7 +496,8 @@ try {
     call('tab_close', { tab: d.id });
   }
 
-  says(call('tab_close', { tab: s }), true, 'closed', 'closes its own tab');
+  const last = call('tab_open', { url: `${base}/search` }).text.match(/tab (\d+)/)?.[1];
+  says(call('tab_close', { tab: last }), true, 'closed', 'closes its own tab');
   await save(false, `127.0.0.1:${port}`, true);
   says(call('tabs_list'), false, '', 'switching it off cuts the agent off');
   await page.go(`${base}/next.html`);

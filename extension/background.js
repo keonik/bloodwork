@@ -1,5 +1,5 @@
 const HOST = 'dev.bwork.bridge';
-const BUILD = 'cbac2377';
+const BUILD = '810c4874';
 const KEPT = ['enabled', 'sites', 'useMyTabs'];
 let port = null;
 let lastError = '';
@@ -11,6 +11,12 @@ const running = new Set();
 const dialogs = new Map();
 
 const settings = async () => ({ enabled: false, sites: [], useMyTabs: false, ...(await chrome.storage.local.get(['enabled', 'sites', 'useMyTabs'])) });
+let shelf = Promise.resolve();
+function locked(work) {
+  const turn = shelf.catch(() => {}).then(work);
+  shelf = turn;
+  return turn;
+}
 const agent = async () => ({ window: null, group: null, tabs: [], home: {}, ...(await chrome.storage.session.get(['window', 'group', 'tabs', 'home'])) });
 
 function allowed(url, sites) {
@@ -205,8 +211,10 @@ chrome.tabs.onRemoved.addListener(async (tabId) => {
   looks.delete(tabId);
   dialogs.delete(tabId);
   if (guards.delete(tabId)) rule();
-  const a = await agent();
-  if (a.tabs.includes(tabId)) await chrome.storage.session.set({ tabs: a.tabs.filter((t) => t !== tabId) });
+  await locked(async () => {
+    const a = await agent();
+    if (a.tabs.includes(tabId)) await chrome.storage.session.set({ tabs: a.tabs.filter((t) => t !== tabId) });
+  });
   await badge();
 });
 chrome.runtime.onStartup.addListener(sync);
@@ -286,22 +294,60 @@ async function live(s, tabId) {
 }
 
 const KEEP = 8;
-const used = new Map();
+const GLANCE = 2000;
+const WRITES = /^(.|Space|Backspace|Delete)$/;
+const DIRTY = `[...document.querySelectorAll('input,textarea,select')].some((e)=>{if(e.tagName==='SELECT'){const o=[...e.options];if(e.multiple)return o.some((x)=>x.selected!==x.defaultSelected);return e.selectedIndex!==Math.max(o.findIndex((x)=>x.defaultSelected),0)}if(e.type==='checkbox'||e.type==='radio')return e.checked!==e.defaultChecked;if(e.type==='file')return e.files.length>0;return !['hidden','submit','button','reset','image','range','color'].includes(e.type)&&e.value!==e.defaultValue})`;
 
-async function spare(keep, s) {
-  const a = await agent();
-  const open = new Map((await chrome.tabs.query({})).map((t) => [t.id, t]));
-  const mine = a.tabs.filter((id) => open.has(id));
-  if (mine.length !== a.tabs.length) await chrome.storage.session.set({ tabs: mine });
-  const idle = [];
-  for (const id of mine) {
-    if (id === keep || dialogs.has(id) || uploading.has(id) || [...running].some((other) => other !== s && other.tabId === id)) continue;
-    const { active, windowId } = open.get(id);
-    if (!(active && (await chrome.windows.get(windowId)).focused)) idle.push(id);
+const kept = async (key) => (await chrome.storage.session.get(key))[key] ?? {};
+const note = (key, tabId, value) => locked(async () => chrome.storage.session.set({ [key]: { ...(await kept(key)), [tabId]: value } }));
+const typed = (tabId, doc) => note('typed', tabId, doc.loaderId);
+
+async function unwatched(tabId, s) {
+  if (!(await agent()).tabs.includes(tabId)) return false;
+  const tab = await chrome.tabs.get(tabId).catch(() => null);
+  if (!tab || (tab.active && (await chrome.windows.get(tab.windowId)).focused)) return false;
+  return !dialogs.has(tabId) && !uploading.has(tabId) && ![...running].some((other) => other !== s && other.tabId === tabId);
+}
+
+async function holds(tabId) {
+  const glance = (method, params) => cdp(tabId, method, params, silent(), GLANCE);
+  try {
+    await watch(tabId);
+    const { frame } = (await glance('Page.getFrameTree')).frameTree;
+    if ((await kept('typed'))[tabId] === frame.loaderId) return true;
+    const { result } = await glance('Runtime.evaluate', { expression: 'window' });
+    const { listeners } = await glance('DOMDebugger.getEventListeners', { objectId: result.objectId });
+    if (listeners.some((l) => l.type === 'beforeunload')) return true;
+    const dirty = await glance('Runtime.evaluate', { expression: DIRTY, contextId: await world(tabId, frame), returnByValue: true });
+    return dirty.result.value !== false;
+  } catch {
+    return true;
   }
-  const old = idle.sort((x, y) => (used.get(x) ?? 0) - (used.get(y) ?? 0)).slice(0, Math.max(0, mine.length - KEEP));
-  for (const id of old) watch(id).catch(() => {}).then(async () => { if ((await agent()).tabs.includes(id)) await chrome.tabs.remove(id); }).catch(() => {});
-  return old.map((id) => `\nbwork: closing tab ${id}, unused longest, to keep ${KEEP} of the agent's tabs open`).join('');
+}
+
+let pruning = Promise.resolve();
+function spare(keep, s) {
+  const turn = pruning.catch(() => {}).then(() => prune(keep, s));
+  pruning = turn;
+  return turn;
+}
+
+async function prune(keep, s) {
+  const open = new Set((await chrome.tabs.query({})).map((t) => t.id));
+  const mine = (await agent()).tabs.filter((id) => open.has(id));
+  const used = await kept('used');
+  const closed = [];
+  for (const id of mine.filter((id) => id !== keep).sort((x, y) => (used[x] ?? 0) - (used[y] ?? 0))) {
+    if (mine.length - closed.length <= KEEP) break;
+    if (!(await unwatched(id, s)) || (await holds(id))) continue;
+    if ((await kept('used'))[id] !== used[id] || !(await unwatched(id, s))) continue;
+    await Promise.race([chrome.tabs.remove(id).catch(() => {}), sleep(GLANCE)]);
+    if (!(await chrome.tabs.get(id).catch(() => null))) closed.push(id);
+  }
+  const said = closed.map((id) => `\nbwork: closed tab ${id}, unused longest, to keep ${KEEP} of the agent's tabs open`);
+  const left = mine.length - closed.length;
+  if (left > KEEP) said.push(`\nbwork: ${left} of the agent's tabs are open, over the limit of ${KEEP}: the others hold input, ask before closing or are in use`);
+  return said.join('');
 }
 
 async function target(args, s) {
@@ -310,10 +356,12 @@ async function target(args, s) {
   if (!a.tabs.includes(tabId) && (s.own || !s.useMyTabs)) throw new Error('that is not one of the agent\'s tabs, and using other tabs is switched off');
   const tab = await chrome.tabs.get(tabId);
   s.tabId = tabId;
-  used.set(tabId, Date.now());
   const why = refusal(tab, s, a.tabs, s.own) ?? dialogs.get(tabId);
   if (why) throw why;
-  if (a.tabs.includes(tabId)) await guard(tabId);
+  if (a.tabs.includes(tabId)) {
+    await note('used', tabId, Date.now());
+    await guard(tabId);
+  }
   return tab;
 }
 
@@ -662,26 +710,29 @@ const TOOLS = {
   async tab_open({ url }, s) {
     if (!allowed(url, s.sites)) throw blocked(url);
     s.url = url;
-    const a = await agent();
-    let tab;
-    const win = a.window && (await chrome.windows.get(a.window).catch(() => null));
-    await live(s);
-    if (win) {
-      tab = await chrome.tabs.create({ windowId: a.window, url: 'about:blank', active: true });
-    } else {
-      const made = await chrome.windows.create({ url: 'about:blank', focused: false });
-      a.window = made.id;
-      tab = made.tabs[0];
-      a.tabs = [];
-    }
-    s.tabId = tab.id;
-    used.set(tab.id, Date.now());
-    a.tabs.push(tab.id);
-    await chrome.storage.session.set(a);
-    const group = a.group && (await chrome.tabGroups.get(a.group).catch(() => null));
-    const groupId = await chrome.tabs.group(group ? { tabIds: tab.id, groupId: group.id } : { tabIds: tab.id, createProperties: { windowId: a.window } });
-    await chrome.tabGroups.update(groupId, { title: 'bwork', color: 'red' });
-    await chrome.storage.session.set({ group: groupId, home: { ...a.home, [tab.id]: { window: a.window, group: groupId } } });
+    const tab = await locked(async () => {
+      const a = await agent();
+      let tab;
+      const win = a.window && (await chrome.windows.get(a.window).catch(() => null));
+      await live(s);
+      if (win) {
+        tab = await chrome.tabs.create({ windowId: a.window, url: 'about:blank', active: true });
+      } else {
+        const made = await chrome.windows.create({ url: 'about:blank', focused: false });
+        a.window = made.id;
+        tab = made.tabs[0];
+        a.tabs = [];
+      }
+      s.tabId = tab.id;
+      a.tabs.push(tab.id);
+      await chrome.storage.session.set(a);
+      const group = a.group && (await chrome.tabGroups.get(a.group).catch(() => null));
+      const groupId = await chrome.tabs.group(group ? { tabIds: tab.id, groupId: group.id } : { tabIds: tab.id, createProperties: { windowId: a.window } });
+      await chrome.tabGroups.update(groupId, { title: 'bwork', color: 'red' });
+      await chrome.storage.session.set({ group: groupId, home: { ...a.home, [tab.id]: { window: a.window, group: groupId } } });
+      return tab;
+    });
+    await note('used', tab.id, Date.now());
     await guard(tab.id).catch(async (e) => {
       await chrome.tabs.remove(tab.id).catch(() => {});
       s.tabId = null;
@@ -725,7 +776,9 @@ const TOOLS = {
     uploading.add(tab.id);
     try {
       await attach(tab.id, s);
+      const doc = await approved(tab.id, s);
       const done = await giveFile(tab.id, s, args);
+      await typed(tab.id, doc);
       halted(tab.id, s);
       return done;
     } finally {
@@ -795,6 +848,7 @@ const TOOLS = {
     const why = await on(tab.id, objectId, `function(){if(${JSON.stringify(FRAMES)}.includes(this.tagName))return 'frame';if(this.disabled||this.readOnly)return 'is disabled or read-only';this.scrollIntoView({block:"center"});this.focus();if(this.select)this.select();else if(this.isContentEditable)getSelection().selectAllChildren(this);return ''}`);
     if (why === 'frame') throw inFrame();
     if (why) throw new Error(`${args.target} ${why}`);
+    await typed(tab.id, doc);
     const focused = async () => {
       await focusOutsideFrames(tab.id, s);
       if (!(await on(tab.id, objectId, 'function(){const a=this.getRootNode().activeElement;return a===this||(this.isContentEditable&&!!a?.contains(this))}'))) throw new Error(`${args.target} does not take text`);
@@ -816,12 +870,13 @@ const TOOLS = {
     const tab = await target(args, s);
     await attach(tab.id, s);
     await single(tab.id, s, args.target, true);
-    const { objectId } = await field(tab.id, s, args.target);
+    const { objectId, doc } = await field(tab.id, s, args.target);
     await live(s, tab.id);
     s.stage = 1;
     const ok = await on(tab.id, objectId, 'function(v){const o=[...(this.options??[])].find(o=>o.value===v||o.label===v);if(!o)return false;this.value=o.value;this.dispatchEvent(new Event("input",{bubbles:true}));this.dispatchEvent(new Event("change",{bubbles:true}));return true}', args.value ?? '');
     s.stage = ok ? 2 : 0;
     if (!ok) throw new Error(`${args.target} has no option ${args.value}`);
+    await typed(tab.id, doc);
     return 'selected';
   },
   async tab_press(args, s) {
@@ -832,6 +887,7 @@ const TOOLS = {
     if (!code) throw new Error(`unknown key ${key}`);
     const base = { key: key === 'Space' ? ' ' : key, windowsVirtualKeyCode: code, nativeVirtualKeyCode: code };
     const text = key === 'Enter' ? '\r' : key === 'Space' ? ' ' : key.length === 1 ? key : '';
+    if (WRITES.test(key)) await typed(tab.id, await approved(tab.id, s));
     await focusOutsideFrames(tab.id, s);
     await input(tab.id, s, null, async () => {
       await within(focusOutsideFrames(tab.id, s));

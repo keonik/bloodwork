@@ -1,5 +1,5 @@
 import { execFile, execFileSync, spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
@@ -7,15 +7,20 @@ import path from 'node:path';
 const repo = process.cwd();
 const bwork = process.env.BWORK ?? path.join(repo, 'build/bwork');
 const chrome = readFileSync(path.join(process.env.BWORK_BROWSERS ?? path.join(os.homedir(), '.cache/bwork/browsers'), 'chromium.path'), 'utf8').trim();
-const work = mkdtempSync('/tmp/bwork-tabs.');
+const work = realpathSync(mkdtempSync('/tmp/bwork-tabs.'));
 const profile = path.join(work, 'profile');
-const env = { ...process.env, BWORK_BRIDGE: path.join(work, 'bridge.sock') };
+const home = path.join(work, 'home');
+mkdirSync(path.join(home, 'Uploads'), { recursive: true });
+writeFileSync(path.join(home, 'Uploads/note.txt'), 'a note\n');
+const env = { ...process.env, BWORK_BRIDGE: path.join(work, 'bridge.sock'), HOME: home };
 const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
 let failures = 0;
 const check = (ok, what, detail = '') => { if (!ok) failures++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}${ok ? '' : '  ' + String(detail).replace(/\s+/g, ' ').slice(0, 300)}`); };
 const call = (tool, args = {}) => new Promise((ok) => execFile(bwork, ['bridge', tool, ...Object.entries(args).map(([k, v]) => `${k}=${typeof v === 'string' ? v : JSON.stringify(v)}`)], { env, timeout: 70000 }, (e, out, err) => ok({ ok: !e, text: out + err })));
 
-const server = http.createServer((req, res) => { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); res.end(`<title>${req.url.slice(1) || 'home'}</title><button onclick="alert(1)">Ask</button>`); });
+const server = http.createServer((req, res) => { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); const fields = req.url.startsWith('/form') ? '<input id="text" value="as sent"><select id="pick"><option>S</option><option>L</option></select><input type="file" id="file">' : '';
+  const asks = req.url.startsWith('/asks') ? '<script>addEventListener("beforeunload", (e) => { e.preventDefault(); e.returnValue = ""; })</script>' : '';
+  res.end(`<title>${req.url.slice(1) || 'home'}</title><button onclick="alert(1)">Ask</button><button id="plain">Press</button>${fields}${asks}`); });
 await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
 const entry = `127.0.0.1:${server.address().port}`;
 const url = `http://${entry}/`;
@@ -60,7 +65,7 @@ try {
   check((await here()) === listed('person', ...[1, 2, 3, 4, 5, 6, 7, 8].map((i) => `t${i}`)), 'eight of the agent\'s tabs all stay', await here());
   await call('tab_read', { tab: ids.get('t1') });
   const ninth = await open('t9');
-  check(ninth.includes(`closing tab ${ids.get('t2')}`) && (await here()) === listed('person', ...[1, 3, 4, 5, 6, 7, 8, 9].map((i) => `t${i}`)), 'a ninth closes the one unused longest, not the oldest one just used, and says so', `${ninth} ${await here()}`);
+  check(ninth.includes(`closed tab ${ids.get('t2')}`) && (await here()) === listed('person', ...[1, 3, 4, 5, 6, 7, 8, 9].map((i) => `t${i}`)), 'a ninth closes the one unused longest, not the oldest one just used, and says so', `${ninth} ${await here()}`);
 
   await popup(`chrome.runtime.sendMessage({takeOver:${ids.get('t3')}})`);
   await sleep(700);
@@ -77,6 +82,73 @@ try {
   await sleep(900);
   await open('t21');
   check((await pages()).includes('person') && (await pages()).includes('t3'), 'with use my tabs on, still only the agent\'s own are closed', await here());
+  await popup('chrome.storage.local.set({useMyTabs:false})');
+
+  const targets = async () => (await cdp('Target.getTargets')).result.targetInfos;
+  const reset = async () => {
+    for (const t of await targets()) if (t.type === 'page' && t.url.startsWith(url) && t.url !== `${url}person`) await cdp('Target.closeTarget', { targetId: t.targetId });
+    await sleep(900);
+    ids.clear();
+  };
+  const at = async (name) => (await cdp('Target.attachToTarget', { targetId: (await targets()).find((t) => t.url === `${url}${name}`).targetId, flatten: true })).result.sessionId;
+  const read = async (name) => (await call('tab_read', { tab: ids.get(name) })).ok;
+  const ok = (said) => { if (!said.ok) check(false, 'setting up', said.text); };
+
+  await reset();
+  const press = async (id) => { await popup(`document.getElementById('${id}').click()`); await sleep(1500); };
+  await popup('location.reload()');
+  await sleep(900);
+  await press('files');
+  await popup(`document.getElementById('folder').value='~/Uploads'`);
+  await press('files-check');
+  await press('files-yes');
+
+  for (const name of ['form?typed', 'form?picked', 'form?sent', 'form?moved', 'form?byhand', 'asks']) await open(name);
+  ok(await call('tab_type', { tab: ids.get('form?typed'), target: '#text', text: 'a draft' }));
+  ok(await call('tab_select', { tab: ids.get('form?picked'), target: '#pick', value: 'L' }));
+  ok(await call('tab_upload', { tab: ids.get('form?sent'), target: '#file', file: 'note.txt' }));
+  ok(await call('tab_type', { tab: ids.get('form?moved'), target: '#text', text: 'gone with the page' }));
+  ok(await call('tab_goto', { tab: ids.get('form?moved'), url: `${url}later` }));
+  await cdp('Runtime.evaluate', { expression: "document.getElementById('text').value='typed by a person'" }, await at('form?byhand'));
+  ok(await call('tab_click', { tab: ids.get('asks'), target: '#plain' }));
+  let last = '';
+  for (let i = 1; i <= 12; i++) last = await open(`p${i}`);
+  const now = await pages();
+  for (const [name, what] of [['form?typed', 'typed into'], ['form?picked', 'with a choice made'], ['form?sent', 'given a file'], ['form?byhand', 'a person wrote in'], ['asks', 'that asks before unloading']]) check(now.includes(name), `a tab ${what} is left open`, now.join());
+  check(!now.includes('later') && !now.includes('form?moved'), 'a tab that moved on after being typed into is closed like any other', now.join());
+  check(await read('asks'), 'and no leave-page question was raised in the one that asks', (await call('tab_read', { tab: ids.get('asks') })).text);
+  check(now.filter((n) => n !== 'person').length === 8 && last.includes('closed tab'), 'the rest are closed down to eight', `${now.join()} ${last}`);
+
+  await reset();
+  for (let i = 1; i <= 8; i++) { await open(`form?${i}`); ok(await call('tab_type', { tab: ids.get(`form?${i}`), target: '#text', text: 'x' })); }
+  const full = await open('form?9');
+  check(full.includes("9 of the agent's tabs are open, over the limit of 8") && !full.includes('closed tab') && (await pages()).length === 10, 'when nothing may be closed the answer says more than eight are open', full);
+
+  await reset();
+  for (let i = 1; i <= 8; i++) await open(`w${i}`);
+  ok(await call('tab_read', { tab: ids.get('w1') }));
+  const worker = async () => (await targets()).find((t) => t.type === 'service_worker' && t.url.includes('jajjpklmcabeffnboiefoloohcfflmbp'));
+  const inWorker = async (expression) => (await cdp('Runtime.evaluate', { expression, returnByValue: true }, (await cdp('Target.attachToTarget', { targetId: (await worker()).targetId, flatten: true })).result.sessionId)).result?.result?.value;
+  await inWorker('globalThis.before=1');
+  await cdp('Target.closeTarget', { targetId: (await worker()).targetId });
+  await sleep(1500);
+  await popup('location.reload()');
+  await sleep(900);
+  await popup(`chrome.runtime.sendMessage('status')`);
+  for (let i = 0; i < 40 && !(await call('tabs_list')).ok; i++) await sleep(250);
+  check((await inWorker('typeof globalThis.before')) === 'undefined', 'the service worker was restarted');
+  await open('w9');
+  const after = await pages();
+  check(after.includes('w1') && !after.includes('w2'), 'after a restart of the worker the order of use still holds', after.join());
+
+  await reset();
+  await Promise.all([open('c1'), open('c2')]);
+  check((await read('c1')) && (await read('c2')), 'two first tabs opened at once are both the agent\'s', (await call('tabs_list')).text);
+  for (let i = 3; i <= 8; i++) await open(`c${i}`);
+  await Promise.all([open('c9'), open('c10')]);
+  const rows = (await call('tabs_list')).text.split('\n').filter((l) => l.includes('\tagent\t'));
+  const shown = (await pages()).filter((n) => n !== 'person');
+  check((await read('c9')) && (await read('c10')) && rows.length === shown.length && shown.length === 8, 'two opened at once at the limit: none is dropped from the agent\'s list and eight stay', `${rows.length} listed, ${shown.join()}`);
 } finally {
   ws?.close();
   browser.kill();
