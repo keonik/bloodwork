@@ -1,5 +1,3 @@
-// Same operations as `bwork bench` and bench/suite50.bwork, in Playwright or Puppeteer.
-// usage: node baseline.mjs playwright|puppeteer ops|suite|one BASE [workers] [executable|bundled]
 const [tool, mode, base, workersArg = '4', exe = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'] = process.argv.slice(2);
 const workers = Number(workersArg);
 const lib = await import(tool === 'playwright' ? 'playwright' : 'puppeteer');

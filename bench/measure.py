@@ -17,7 +17,6 @@ def tree_rss(root):
 
 n, cmd = int(sys.argv[1]), sys.argv[2:]
 walls, peaks = [], []
-# Timing and memory are separate runs: sampling with ps would slow what it times.
 for _ in range(n):
     t = time.perf_counter()
     subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL)

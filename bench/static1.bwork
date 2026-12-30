@@ -1,4 +1,3 @@
-# 50 server-rendered cases: fresh context, load, GET form, assert. No page scripts.
 test "search 0"
   goto /search
   fill #q red

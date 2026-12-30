@@ -1,7 +1,4 @@
 #!/bin/sh
-# 100 tests over five small app flows: bwork against @playwright/test, same browser binary.
-# Run from the repo root after `blood build bloodwork.main -o build/bwork` and
-# `build/bwork install headless-shell`. Installs Playwright under /tmp and removes it again.
 set -eu
 repo=$(pwd)
 work=$(mktemp -d /tmp/bwork-pw.XXXXXX)

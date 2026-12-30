@@ -1,4 +1,3 @@
-# Each action waits until a person could do it.
 test "waits for a moving button to stop"
   goto /act.html
   click #slide

@@ -1,4 +1,3 @@
-// The site the eval tasks run on. State lives in memory; GET /_state is what the scorer reads.
 import http from 'node:http';
 
 const catalog = [

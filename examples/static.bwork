@@ -1,4 +1,3 @@
-# Server-rendered pages: these run headless and in a browser alike.
 test "log in, redirect, cookie"
   goto /login
   fill #user ada

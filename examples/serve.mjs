@@ -4,7 +4,6 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), 'site');
 const types = { '.html': 'text/html', '.csv': 'text/csv', '.js': 'text/javascript' };
-// Server-rendered pages, for tests that run without JavaScript.
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 const page = (title, body) => `<!doctype html><meta charset="utf-8"><title>${title}</title>${body}`;
 const catalog = [['Ash kettle', 24], ['Red lantern', 18], ['Iron spade', 31], ['Red ledger', 9], ['Oak stool', 46]];

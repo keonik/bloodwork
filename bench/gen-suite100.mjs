@@ -1,8 +1,5 @@
-// Writes the same 100 tests as a bwork file and as a @playwright/test spec.
-// usage: node bench/gen-suite100.mjs OUTDIR
 import { writeFileSync } from 'node:fs';
 
-// One step list per flow; each tool renders it in its own words.
 const flows = {
   todo: (i) => [['goto', 'todo'], ['fill', '#new', `milk ${i}`], ['press', 'Enter'], ['fill', '#new', `eggs ${i}`], ['press', 'Enter'], ['count', '#list li', 2], ['click', '#list li:first-child input'], ['checked', '#list li:first-child input'], ['click', '#done'], ['hidden', '#list li:nth-child(2)'], ['click', '#all'], ['text', '#list li:nth-child(2)', `eggs ${i}`]],
   login: (i) => [['goto', 'login'], ['fill', '#user', `user${i}`], ['fill', '#pass', 'hunter2'], ['click', '#go'], ['text', '#hello', `Welcome user${i}`], ['hidden', '#veil']],

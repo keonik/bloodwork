@@ -1,5 +1,3 @@
-// A Blood Lite hook for the eval: the model gets the browser and nothing else. Without it a model
-// could read the site's source or state from the shell instead of using the pages.
 let input = '';
 process.stdin.on('data', (d) => (input += d));
 process.stdin.on('end', () => {
