@@ -1,5 +1,5 @@
 const HOST = 'dev.bwork.bridge';
-const BUILD = 'bfc92fcd';
+const BUILD = '2d87cdee';
 const KEPT = ['enabled', 'sites', 'useMyTabs'];
 let port = null;
 let lastError = '';
@@ -397,7 +397,8 @@ async function outsideFrames(tabId, objectId) {
 }
 
 async function clearOfFrames(tabId, doc, [x, y]) {
-  const hit = await cdp(tabId, 'DOM.getNodeForLocation', { x: Math.round(x), y: Math.round(y) });
+  const { cssLayoutViewport: view } = await cdp(tabId, 'Page.getLayoutMetrics');
+  const hit = await cdp(tabId, 'DOM.getNodeForLocation', { x: Math.round(x + view.pageX), y: Math.round(y + view.pageY) });
   const { node } = await cdp(tabId, 'DOM.describeNode', { backendNodeId: hit.backendNodeId });
   if (hit.frameId !== doc.id || FRAMES.includes(node.nodeName)) throw inFrame();
 }

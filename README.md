@@ -277,6 +277,7 @@ Off unless you ask (`--shot DIR`). Screencast frames are piped to ffmpeg (`h264_
 
 Unreleased
 
+- Fixed: in `--browser real`, `tab_click` on an element the page had to scroll to failed with "No node found at given location".
 - Added: in `--browser real`, `tab_steps` runs several actions in one call and stops at the first that fails.
 - Added: in `--browser real`, `tab_upload` gives a file input a file from a folder you pick in the popup. Off until you pick one. See [docs/real-browser.md](docs/real-browser.md#sending-files). Reload the extension and rebuild `bwork` together.
 - **Breaking:** in `--browser real`, only one browser or profile holds the bridge at a time, and it changes only when you switch another one on again. Reload the extension and rebuild `bwork` together.
