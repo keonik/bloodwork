@@ -40,7 +40,7 @@ const PAGE = `<title>form</title><form id="form">
 <button type="button" id="loose" onclick="const i=document.createElement('input');i.type='file';i.onchange=()=>got(i);i.click()">Attach</button>
 <button type="button" id="nothing">Does nothing</button>
 <button type="button" id="framed" onclick="document.querySelector('iframe').contentDocument.getElementById('inner').click()">Choose elsewhere</button>
-<iframe srcdoc="<input type=file id=inner>"></iframe></form>
+<iframe srcdoc="<html onclick=parent.clicked=1><input type=file id=inner>"></iframe></form>
 <script>window.seen=[];async function got(i){const f=i.files[0];const d=await crypto.subtle.digest('SHA-256',await f.arrayBuffer());seen.push({id:i.id,name:f.name,type:f.type,size:f.size,sha:[...new Uint8Array(d)].map(x=>x.toString(16).padStart(2,'0')).join('')})}
 document.getElementById('form').addEventListener('change',(e)=>got(e.target));</script>`;
 const serve = async () => {
@@ -113,6 +113,7 @@ try {
   await choose('~/Uploads');
   await press('files-yes');
   check((await stored()).includes(folder) && (await text('files-state')).includes(folder), 'confirming sets it, and the popup says so', `${await stored()} ${await text('files-state')}`);
+  check((await text('result')) === 'Upload folder set.', 'and does not say it failed', await text('result'));
 
   for (const [target, file, bytes, how] of [['#f', 'note.txt', note, 'a file input'], ['#f', 'sub/big.bin', big, 'a file of several pieces'], ['#pick', 'note.txt', note, 'a button that opens a hidden input'], ['#loose', 'note.txt', note, 'a button whose input is never in the page'], ['#hidden', 'note.txt', note, 'a hidden input by its selector']]) {
     await reload();
@@ -141,6 +142,7 @@ try {
     check(await dialogFree(), `and afterwards a click still asks for a dialog (${what})`);
   }
   check((await got()).length === 0, 'and the page got nothing from those');
+  check((await tab.run('window.clicked??0')) === 0, 'and nothing was clicked inside the frame');
 
   await settings({ useMyTabs: true });
   const before = new Set((await targets()).map((t) => t.targetId));
@@ -165,7 +167,7 @@ try {
   for (const [what, act, part] of [
     ['the page leaves', () => tab.run(`location.href=${JSON.stringify(listed.url + '?again')}`), 'changed'],
     ['the folder is turned off', () => popup(`chrome.storage.local.remove('upload')`), 'folder was changed'],
-    ['the bridge is switched off', () => popup(`chrome.storage.local.set({enabled:false})`), 'switched off'],
+    ['the bridge is switched off', () => popup(`chrome.storage.local.set({enabled:false})`), /switched off|went away/],
     ['the file is changed', () => appendFileSync(path.join(folder, 'slow.bin'), 'more'), 'changed while it was being sent'],
     ['bwork goes away', () => process.kill(Number(execFileSync('/bin/ps', ['-ax', '-o', 'pid=,ppid=,comm='], { encoding: 'utf8' }).split('\n').map((l) => l.trim().split(/\s+/)).find(([, ppid, ...comm]) => Number(ppid) === browser.pid && comm.join(' ').endsWith('bwork'))[0]), 'SIGKILL'), 'bwork'],
   ]) {
@@ -174,7 +176,7 @@ try {
     await sleep(700);
     await act();
     const said = await running;
-    check(!said.ok && said.text.includes(part), `mid-transfer, ${what}: the call stops`, said.text);
+    check(!said.ok && said.text.match(part), `mid-transfer, ${what}: the call stops`, said.text);
     await settings({ enabled: false });
     await settings({ enabled: true });
     await sleep(2500);

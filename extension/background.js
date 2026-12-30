@@ -1,6 +1,6 @@
 // The trust boundary. bwork is only a pipe: what an agent may see or touch is decided here.
 const HOST = 'dev.bwork.bridge';
-const BUILD = '5a288ed5';
+const BUILD = '0fa93dd9';
 const KEPT = ['enabled', 'sites', 'useMyTabs'];
 let port = null;
 let lastError = '';
@@ -84,7 +84,7 @@ async function write({ enabled, useMyTabs, add, remove, upload }) {
   const patch = {};
   if (enabled !== undefined) patch.enabled = enabled;
   if (useMyTabs !== undefined) patch.useMyTabs = useMyTabs;
-  if (upload !== undefined) patch.upload = upload;
+  if (upload !== undefined) patch.upload = upload && { dev: upload.dev, inode: upload.inode, path: upload.path };
   if (add || remove !== undefined) {
     const { sites = [] } = await chrome.storage.local.get('sites');
     patch.sites = [...new Set([...sites.filter((x) => x !== remove), ...(add ?? []).filter((x) => !flaw(x))])];
@@ -174,12 +174,13 @@ async function sync() {
     port.onDisconnect.addListener(() => {
       lastError = chrome.runtime.lastError?.message ?? 'disconnected';
       port = null;
-      for (const n of [...asks.keys()]) answered({ n, file: 'refused', error: 'the browser lost bwork during the call' });
+      lost();
       badge();
     });
   } else if (!enabled) {
     port?.disconnect();
     port = null;
+    lost();
     await chrome.storage.local.remove('held');
     await release();
   }
