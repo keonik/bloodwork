@@ -1,6 +1,6 @@
 // The trust boundary. bwork is only a pipe: what an agent may see or touch is decided here.
 const HOST = 'dev.bwork.bridge';
-const BUILD = '88886d2b';
+const BUILD = '323c879a';
 const KEPT = ['enabled', 'sites', 'useMyTabs'];
 let port = null;
 let lastError = '';
@@ -267,7 +267,8 @@ async function serve({ id, tool, args }) {
     s.over = true;
     clearTimeout(deadline);
     running.delete(s);
-    try { to?.postMessage({ id, ...reply, ...(reply.error && s.note && { error: s.note + reply.error }) }); } catch { /* the browser end has gone */ }
+    const why = reply.error && (s.step ?? '') + (s.note ?? '') + reply.error;
+    try { to?.postMessage({ id, ...reply, ...(why && { error: why }) }); } catch { /* the browser end has gone */ }
   };
   running.add(s);
   try {
@@ -642,6 +643,8 @@ function render(nodes) {
   return out.join('\n');
 }
 
+const STEPS = ['click', 'type', 'select', 'press', 'scroll', 'wait', 'goto'];
+
 const TOOLS = {
   async tabs_list(_, s) {
     const a = await agent();
@@ -735,6 +738,22 @@ const TOOLS = {
     const tab = await target(args, s);
     await attach(tab.id, s);
     return render((await looking(tab.id, s, () => cdp(tab.id, 'Accessibility.getFullAXTree'))).nodes);
+  },
+  async tab_steps(args, s) {
+    let steps = args.steps;
+    try { if (typeof steps === 'string') steps = JSON.parse(steps); } catch { steps = null; }
+    if (!Array.isArray(steps) || !steps.length || steps.length > 20) throw new Error('steps is a list of 1 to 20 objects; nothing was done');
+    steps.forEach((step, i) => { if (!STEPS.includes(step?.do)) throw new Error(`step ${i + 1}: do is one of ${STEPS.join(', ')}; nothing was done`); });
+    const tab = await target(args, s);
+    for (const [i, step] of steps.entries()) {
+      s.step = `step ${i + 1} of ${steps.length} (${step.do}) failed, ${i} done before it: `;
+      await live(s, tab.id);
+      await TOOLS[`tab_${step.do}`]({ ...step, tab: tab.id }, s);
+    }
+    await attach(tab.id, s);
+    const [title, url] = await run(tab.id, s, 'return [document.title,location.href]');
+    s.step = '';
+    return `${steps.length} steps done. tab ${tab.id}: <${url}> title ${quoted(title)}`;
   },
   async tab_click(args, s) {
     const tab = await target(args, s);

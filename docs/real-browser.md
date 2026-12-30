@@ -27,7 +27,20 @@ An entry that can match nothing, such as `*.example.com`, is not added, and the 
 
 ## Tools
 
-`tabs_list`, `tab_open`, `tab_goto`, `tab_read` (page text), `tab_snapshot` (accessibility tree with `ref=N`), `tab_click`, `tab_type`, `tab_select`, `tab_press`, `tab_scroll`, `tab_wait`, `tab_screenshot`, `tab_upload`, `tab_close`. Targets are CSS, `text=Visible text` or `ref=N`; anything else gets a one-line error naming those three. The fourteen definitions are about 2.6 KB of JSON. `tabs_list` begins with one line from the extension giving its build id, whether your own tabs are open to the agent and the sites listed. There is no `--small` set for your own browser yet: `bwork mcp --browser real --small` refuses to start.
+`tabs_list`, `tab_open`, `tab_goto`, `tab_read` (page text), `tab_snapshot` (accessibility tree with `ref=N`), `tab_click`, `tab_type`, `tab_select`, `tab_press`, `tab_scroll`, `tab_wait`, `tab_screenshot`, `tab_upload`, `tab_steps`, `tab_close`. Targets are CSS, `text=Visible text` or `ref=N`; anything else gets a one-line error naming those three. The fifteen definitions are about 3.0 KB of JSON. `tabs_list` begins with one line from the extension giving its build id, whether your own tabs are open to the agent and the sites listed. There is no `--small` set for your own browser yet: `bwork mcp --browser real --small` refuses to start.
+
+## Several steps in one call
+
+`tab_steps tab=N steps=[...]` runs up to 20 actions in one tab, in order:
+
+```json
+[{"do":"type","target":"#email","text":"ada@example.com"},
+ {"do":"click","target":"text=Next"},
+ {"do":"wait","target":"#plan"},
+ {"do":"select","target":"#plan","value":"pro"}]
+```
+
+`do` is `click`, `type`, `select`, `press`, `scroll`, `wait` or `goto`, with the arguments of the tool of that name. Each step is that tool, with the same checks, on whatever page the tab is on by then. The first that fails ends the call: the answer says which step it was and how many were done before it, and nothing after it runs. A step that is not one of these is refused before any is run. The whole call has the 60 s of any call. The answer to a finished run is the page's address and title, so take a snapshot after it if you need to see the page.
 
 ## Sending files
 
