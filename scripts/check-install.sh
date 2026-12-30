@@ -108,10 +108,31 @@ refused run "$binary" bridge uninstall
 ok "a source build does not silently take the manifest over"
 
 touch "$work/browser"
-while [ -e "$work/browser" ]; do sleep 0.2; done | env -i HOME="$home" "$stable" chrome-extension://check/ > "$work/host.out" 2>&1 &
+while [ -e "$work/browser" ]; do
+    if [ -f "$work/answer" ]; then cat "$work/answer"; rm "$work/answer"; fi
+    sleep 0.2
+done | env -i HOME="$home" "$stable" chrome-extension://check/ > "$work/host.out" 2>&1 &
 host=$!
 for _ in 1 2 3 4 5 6 7 8 9 10; do [ -S "$home/.cache/bwork/bridge.sock" ] && break; sleep 0.3; done
 [ -S "$home/.cache/bwork/bridge.sock" ] || fail "the bridge host did not start"
+
+run "$stable" bridge tabs_list > "$work/out" 2>&1 &
+call=$!
+id=""
+for _ in 1 2 3 4 5 6 7 8 9 10; do
+    id=$(sed -n 's/.*{"id":\([0-9]*\),"tool".*/\1/p' "$work/host.out" | tail -1)
+    [ -z "$id" ] || break
+    sleep 0.3
+done
+[ -n "$id" ] || fail "the call did not reach the browser side"
+reply="{\"id\":$id,\"v\":\"0.0.1\",\"result\":\"no tabs\"}"
+{ printf "\\$(printf '%03o' ${#reply})\\000\\000\\000"; printf '%s' "$reply"; } > "$work/answer.new"
+mv "$work/answer.new" "$work/answer"
+wait "$call" || fail "bridge tabs_list"
+said "bwork is $version but the Chrome extension is 0.0.1: reload it"
+said "no tabs"
+grep -qaF "{\"host\":\"$version\"}" "$work/host.out" || fail "the host did not say its version"
+ok "an extension of another version is named in the answer"
 
 publish v2
 printf 'x' >> "$work/release/bwork-macos-arm64.tar.gz"
@@ -133,13 +154,16 @@ for _ in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$host" 2>/dev/null || break; sleep 0.
 host=""
 
 echo "// edited by hand" >> "$root/extension/popup.js"
+echo mine > "$root/extension/notes.txt"
+run "$stable" setup > "$work/out" 2>&1 || fail "setup again after an edit"
 run "$stable" uninstall --dry-run > "$work/out" 2>&1 || fail "uninstall --dry-run"
 [ -f "$manifest" ] || fail "dry uninstall removed something"
 run "$stable" uninstall > "$work/out" 2>&1 || fail "uninstall"
 said "kept $root/extension/popup.js"
 said "running: claude mcp remove bwork --scope user"
-[ "$(snapshot)" = "./.local/share/bwork/extension/popup.js" ] || fail "left after uninstall: $(snapshot)"
-ok "uninstall removes everything but a file edited since"
+[ "$(snapshot)" = "./.local/share/bwork/extension/notes.txt
+./.local/share/bwork/extension/popup.js" ] || fail "left after uninstall: $(snapshot)"
+ok "uninstall keeps a file edited since and one it never wrote"
 rm -rf "$home/.local"
 
 printf '/somewhere/else/bwork\nmcp\n' > "$agent"

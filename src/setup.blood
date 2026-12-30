@@ -32,6 +32,18 @@ pub fn noted(items: Vec<Item>, kind: str) -> str {
     ""
 }
 
+pub fn hash_of(items: Vec<Item>, path: str) -> str {
+    for item in items {
+        if item.kind == "file" && item.path == path { return item.note.clone() }
+    }
+    ""
+}
+
+pub fn leaf(path: str) -> str {
+    let parts = path.split("/")
+    parts[parts.len() - 1].clone()
+}
+
 pub fn command_of(said: str) -> str {
     let command = ""
     let args = ""
@@ -179,10 +191,18 @@ pub fn setup(dry: bool, wanted: bool) needs { std.sys.Env, Env } fails { Fail } 
     if dry { say("dry run: nothing is changed") }
 
     let items: Vec<Item> = [Item { kind: "version", note: VERSION.clone(), path: stable.clone() }]
-    let files: Vec<str> = []
-    files_under("$root/versions", mut files)?
-    files_under("$root/extension", mut files)?
-    for path in files { items.push(Item { kind: "file", note: digest(path)?, path: path.clone() }) }
+    let unpacked: Vec<str> = []
+    files_under("$root/versions", mut unpacked)?
+    for path in unpacked {
+        let known = hash_of(before, path)
+        items.push(Item { kind: "file", note: if known.is_empty() { digest(path)? } else { known }, path: path.clone() })
+    }
+    let shipped: Vec<str> = []
+    files_under("$root/current/extension", mut shipped)?
+    for source in shipped {
+        let path = "$root/extension/${leaf(source)}"
+        if exists(path) { items.push(Item { kind: "file", note: digest(source)?, path }) }
+    }
     for path in ["$root/current", "$home/.local/bin/$CLI"] {
         let target = link_target(path)
         if target.starts_with("$root/") { items.push(Item { kind: "link", note: target, path: path.clone() }) }

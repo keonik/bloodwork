@@ -10,6 +10,9 @@ test "a receipt reads back what was written" {
     assert noted(back, "version") == "0.1.0"
     assert back[1].path == "/h/with space/x"
     assert noted(back, "agent") == ""
+    assert hash_of(back, "/h/with space/x") == "abc"
+    assert hash_of(back, "/h/current/bwork") == ""
+    assert leaf("/a/b/popup.js") == "popup.js"
 }
 
 test "claude's description of a server gives its command line" {
