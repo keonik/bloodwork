@@ -113,6 +113,14 @@ priv fn take(held: std.os.Fd, lock: str) -> bool needs { std.sys.Clock, Env } fa
     }
 }
 
+priv fn call_only(request: str) -> str {
+    let id = jraw(request, "id")
+    if id.is_empty() { id = "0" }
+    let args = jraw(request, "args")
+    if args.is_empty() { args = "{}" }
+    "{\"id\":$id,\"tool\":${q(jpath(request, "tool"))},\"args\":$args}"
+}
+
 /// What Chrome runs. Serves one client at a time until the browser closes its end.
 pub fn bridge_host() needs { std.sys.Env, std.sys.Clock, Env, std.sys.Unix } fails { Fail } {
     let path = bridge_socket()
@@ -142,7 +150,7 @@ pub fn bridge_host() needs { std.sys.Env, std.sys.Clock, Env, std.sys.Unix } fai
             let lines = LineBuf.new()
             loop {
                 if lines.take_line() is .Some(request) {
-                    send_line(client, ask_extension(request, mut from_browser, last)?)?
+                    send_line(client, ask_extension(call_only(request), mut from_browser, last)?)?
                     continue
                 }
                 if !wait_for(mut poller, client.borrow().raw_fd(), mut from_browser, socket)? { return }

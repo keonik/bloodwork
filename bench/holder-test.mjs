@@ -1,6 +1,7 @@
 import { execFile, execFileSync, spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import http from 'node:http';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -120,6 +121,13 @@ try {
   for (let i = 0; i < 4; i++) { await a.set(false); await sleep(i * 20); await a.set(true); await sleep(20); }
   await sleep(3500);
   check(connected(await a.says()) && (await holds('first')), 'switched off and on at once, it keeps its own bridge', await a.says());
+  const said = await new Promise((ok) => {
+    const client = net.connect(env.BWORK_BRIDGE, () => client.write('{"id":1,"bridge":"held"}\n'));
+    client.once('data', (d) => { client.end(); ok(String(d)); });
+    setTimeout(() => { client.end(); ok('no answer'); }, 3000);
+  });
+  await sleep(1000);
+  check(said.includes('unknown tool') && connected(await a.says()) && (await holds('first')), 'a socket client cannot speak for the host', `${said} ${await a.says()}`);
   const host = a.host();
   if (host) process.kill(host, 'SIGKILL');
   await sleep(1500);
