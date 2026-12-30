@@ -93,7 +93,7 @@ try {
     await small.call('goto', { url });
     seen.length = 0;
     const two = await small.call('click', { ref: 'text=Reply' });
-    const offered = [...two.text.matchAll(/^(e\d+) link "Reply"/gm)].map((m) => m[1]);
+    const offered = (two.text.match(/<page-([0-9a-f]{8})>\n([\s\S]*?)\n<\/page-\1>/)?.[2] ?? '').split('\n').filter((l) => l.includes('link "Reply"')).map((l) => l.split(' ')[0]);
     check(!two.ok && two.text.includes('2 elements match text=Reply; nothing was done') && offered.length === 2 && !seen.some((u) => u === '/first' || u === '/second'), `${what}: a label above and below the cut presses neither and offers both`, `${two.text.slice(0, 400)} ${seen}`);
     const picked = await small.call('click', { ref: offered[1] });
     check(picked.ok && picked.text.includes('SECOND'), `${what}: the second is pressed by the ref given`, picked.text.slice(0, 300));

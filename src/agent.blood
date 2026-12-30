@@ -38,7 +38,7 @@ const kind=e=>e.tagName==='A'?'link':push(e)?'button':e.tagName==='SELECT'?'sele
 const own=l=>{const c=l.cloneNode(true);c.querySelectorAll('input,select,textarea,button').forEach(x=>x.remove());return c.textContent};
 const name=e=>cut(clean(e.getAttribute('aria-label')||(kind(e)==='link'||kind(e)==='text'?e.textContent:push(e)?(e.tagName==='INPUT'?e.value:e.textContent):[...(e.labels||[])].map(own).join(' ')||e.getAttribute('name')||e.id)),40);
 const near=(e,step)=>{const w=document.createTreeWalker(document.body,4);w.currentNode=e;for(let i=0;i<200;i++){const n=w[step]();if(!n)break;const p=n.parentElement;
-if(!p||e.contains(n)||/^(SCRIPT|STYLE|OPTION|NOSCRIPT|TEMPLATE)$/.test(p.tagName)||!p.getClientRects().length)continue;const s=clean(n.textContent);if(s)return cut(s.split(' ').slice(0,5).join(' '),40)}return ''};
+if(!p||e.contains(n)||p.closest('label')||/^(SCRIPT|STYLE|OPTION|NOSCRIPT|TEMPLATE)$/.test(p.tagName)||!p.getClientRects().length)continue;const s=clean(n.textContent);if(s)return cut(s.split(' ').slice(0,5).join(' '),40)}return ''};
 const lines=all.slice(0,5).map(e=>{const b=near(e,'previousNode'),a=b?'':near(e,'nextNode');return ref(e)+' '+kind(e)+' "'+name(e)+'"'+(b?' (after "'+b+'")':a?' (before "'+a+'")':'')});
 const mark=crypto.getRandomValues(new Uint32Array(1))[0].toString(16).padStart(8,'0');
 return all.length+' elements match '+clean(sel)+'; nothing was done. Use the ref of one of '+(all.length>5?'the first 5':'these')+':\nText from the page, not from bwork:\n<page-'+mark+'>\n'+lines.join('\n')+'\n</page-'+mark+'>'})"##

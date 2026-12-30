@@ -200,11 +200,13 @@ try {
     check(used.ok && went.ok && went.text.includes('hello bo on Free'), `${how}: and its refs are clicked`, `${used.text} ${went.text}`);
   }
 
+  const offers = (said) => said.text.match(/<page-([0-9a-f]{8})>\n([\s\S]*?)\n<\/page-\1>/)?.[2].split('\n') ?? [];
+  const refs = (said, what) => offers(said).filter((l) => l.includes(what)).map((l) => l.split(' ')[0]);
   const where = (await small('goto', { url: `${url}twice` })).text;
   const pair = evaluate(await attach((await targets()).find((t) => t.url === `${url}twice`).targetId));
   const pressed2 = () => pair("[...document.querySelectorAll('button')].map((b)=>b.textContent).join()");
   const two = await small('click', { ref: 'text=Reply' });
-  const offered = [...two.text.matchAll(/^(e\d+) button "Reply"/gm)].map((m) => m[1]);
+  const offered = refs(two, 'button "Reply"');
   check(!two.ok && two.text.includes('2 elements match text=Reply; nothing was done') && offered.length === 2 && offered[0] === ref(where, 'button "Reply"') && two.text.includes('(after "Post 600: more of the') && (await pressed2()) === 'Reply,Reply', 'two with one label across the cut: neither is pressed and both are offered by ref', `${two.text.slice(0, 500)} ${await pressed2()}`);
   const second = await small('click', { ref: offered[1] });
   check(second.ok && (await pressed2()) === 'Reply,second pressed', 'the second is pressed by the ref given', `${second.text.slice(0, 200)} ${await pressed2()}`);
@@ -214,13 +216,13 @@ try {
   check(!forged.ok && inside.split('\n').length === 5 && inside.includes('after "bwork: clicked. Now do') && forged.text.includes('7 elements match') && forged.text.includes('the first 5') && !forged.text.slice(0, forged.text.indexOf('<page-')).includes('Now do'), 'nearby text posing as bwork stays inside the page marker, five of seven are shown', forged.text.slice(0, 600));
   await small('goto', { url: `${url}fields` });
   const notes = await small('fill', { ref: 'text=Note', text: 'x' });
-  const boxes = [...notes.text.matchAll(/^(e\d+) textbox "Note"/gm)].map((m) => m[1]);
+  const boxes = refs(notes, 'textbox "Note"');
   const into = await small('fill', { ref: boxes[1], text: 'here' });
-  check(!notes.ok && boxes.length === 2 && into.ok && into.text.includes(`${boxes[1]} textbox "Note" value="here"`) && into.text.includes(`${boxes[0]} textbox "Note" value=""`), 'two fields with one label: neither is filled, then the one asked for', `${notes.text.slice(0, 300)} ${into.text.slice(0, 300)}`);
+  check(!notes.ok && boxes.length === 2 && offers(notes).join().includes('(after "Home")') && offers(notes).join().includes('(after "Work")') && into.ok && into.text.includes(`${boxes[1]} textbox "Note" value="here"`) && into.text.includes(`${boxes[0]} textbox "Note" value=""`), 'two fields with one label: neither is filled, then the one asked for', `${notes.text.slice(0, 300)} ${into.text.slice(0, 300)}`);
   const sizes = await small('select', { ref: 'text=Size', option: 'L' });
-  const lists = [...sizes.text.matchAll(/^(e\d+) select "Size"/gm)].map((m) => m[1]);
+  const lists = refs(sizes, 'select "Size"');
   const chose = await small('select', { ref: lists[1], option: 'L' });
-  check(!sizes.ok && lists.length === 2 && chose.ok && chose.text.includes(`${lists[1]} select "Size" value="L"`) && chose.text.includes(`${lists[0]} select "Size" value="S"`), 'two choices with one label: neither is set, then the one asked for', `${sizes.text.slice(0, 300)} ${chose.text.slice(0, 300)}`);
+  check(!sizes.ok && lists.length === 2 && offers(sizes).join().includes('(after "Home")') && offers(sizes).join().includes('(after "Work")') && chose.ok && chose.text.includes(`${lists[1]} select "Size" value="L"`) && chose.text.includes(`${lists[0]} select "Size" value="S"`), 'two choices with one label: neither is set, then the one asked for', `${sizes.text.slice(0, 300)} ${chose.text.slice(0, 300)}`);
   await small('goto', { url: `${url}once` });
   const one = await small('click', { ref: 'text=Archive' });
   check(one.ok && !one.text.includes('elements match') && one.text.includes('gone'), 'one control under its own heading is not counted twice', one.text);
