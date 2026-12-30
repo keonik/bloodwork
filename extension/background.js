@@ -1,7 +1,10 @@
 // The trust boundary. bwork is only a pipe: what an agent may see or touch is decided here.
 const HOST = 'dev.bwork.bridge';
+const BUILD = '07ec07f0';
+const KEPT = ['enabled', 'sites', 'useMyTabs'];
 let port = null;
 let lastError = '';
+let ours = false;
 let hostVersion = null;
 const VERSION = chrome.runtime.getManifest().version;
 const attached = new Set();
@@ -11,7 +14,7 @@ const running = new Set();
 const dialogs = new Map();
 
 const settings = async () => ({ enabled: false, sites: [], useMyTabs: false, ...(await chrome.storage.local.get(['enabled', 'sites', 'useMyTabs'])) });
-const agent = async () => ({ window: null, tabs: [], ...(await chrome.storage.session.get(['window', 'tabs'])) });
+const agent = async () => ({ window: null, group: null, tabs: [], home: {}, ...(await chrome.storage.session.get(['window', 'group', 'tabs', 'home'])) });
 
 // Also sent into pages as source, so it uses nothing from outside itself.
 function allowed(url, sites) {
@@ -27,8 +30,12 @@ function allowed(url, sites) {
     const plain = entry.startsWith('http://');
     const s = plain ? entry.slice(7) : entry;
     if (!secure && !plain && !local) return false;
+    const name = s.replace(/:\d+$/, '');
+    if (name !== 'localhost' && !name.startsWith('[') && !/[^.]\.[^.]/.test(name)) return false;
+    if (/^[\d.]+$/.test(name) && !/^(\d+\.){3}\d+$/.test(name)) return false;
     // Without a port: the default one only, and subdomains too.
-    return /:\d+$/.test(s) ? written === s : u.port === '' && (u.hostname === s || u.hostname.endsWith('.' + s));
+    if (/:\d+$/.test(s)) return written === s;
+    return u.port === '' && (u.hostname === s || (!/^[\d.]+$/.test(u.hostname) && u.hostname.endsWith('.' + s)));
   });
 }
 /** The entry that would let `url` in, which is what the person is told to add. */
@@ -39,7 +46,63 @@ const entryFor = (url) => {
     return u.protocol === 'http:' && !allowed(url, [u.host]) ? `http://${u.host}` : u.host;
   } catch { return url; }
 };
-const blocked = (url) => new Error(`${entryFor(url)} is not on the allow list; the person at this browser can add it in the Bloodwork popup`);
+const blocked = (url) => {
+  const entry = entryFor(url);
+  const can = allowed(url, [entry]) ? 'the person at this browser can add it in the Bloodwork popup' : 'and no entry can allow it: the list takes full names, addresses and localhost';
+  return new Error(`${entry} is not on the allow list; ${can}`);
+};
+const SHARED = /^((co|com|net|org|ac|gov|edu)\.[a-z]{2}|(github|gitlab)\.io|(pages|workers)\.dev|(vercel|netlify|web)\.app|(appspot|herokuapp|amazonaws|azurewebsites|blogspot)\.com|cloudfront\.net)$/;
+const flaw = (entry) => {
+  const plain = entry.startsWith('http://');
+  const s = plain ? entry.slice(7) : entry;
+  const name = s.replace(/:\d+$/, '');
+  if (s.includes('*')) return 'no wildcards: a name already covers its subdomains';
+  if (name !== 'localhost' && !name.startsWith('[') && !/[^.]\.[^.]/.test(name)) return 'a name without a dot allows nothing, localhost apart';
+  if (/^[\d.]+$/.test(name) && !/^(\d+\.){3}\d+$/.test(name)) return 'part of an address allows nothing: write all four numbers';
+  if (name.startsWith('.') || name.endsWith('.')) return 'remove the dot at the start or end';
+  let host;
+  try { host = new URL(`http://${s}`).hostname; } catch { return 'not a site name'; }
+  if (/[^\x20-\x7e]/.test(name) && host !== name) return `write it as ${host}`;
+  if (/[^a-z0-9._:[\]-]/.test(s) || !allowed(`${plain ? 'http' : 'https'}://${s}`, [entry])) return 'matches no address: write a name, and a port if needed';
+  return '';
+};
+const covers = (entry) => {
+  const plain = entry.startsWith('http://');
+  const s = plain ? entry.slice(7) : entry;
+  const local = ['localhost', '127.0.0.1', '[::1]'].includes(s.replace(/:\d+$/, ''));
+  const by = plain || local ? 'http or https' : 'https only';
+  if (/:\d+$/.test(s)) return `${s} and nothing else, ${by}`;
+  if (s === 'localhost') return 'localhost over http or https, names under it over https only, the usual port';
+  if (s.startsWith('[') || /^[\d.]+$/.test(s)) return `this address only, ${by}, the usual port`;
+  return `${s} and every name under it, ${by}, the usual port`;
+};
+const check = (entry) => {
+  const wrong = flaw(entry);
+  return { entry, flaw: wrong, shared: !wrong && SHARED.test(entry.replace(/^http:\/\//, '')), covers: wrong ? '' : covers(entry) };
+};
+const parse = (text) => String(text).split(/[\s,]+/).map((x) => x.toLowerCase().replace(/^https:\/\//, '').replace(/^((?:http:\/\/)?[^/]*).*$/, '$1')).filter((x) => x && x !== 'http://').map(check);
+
+async function write({ enabled, useMyTabs, add, remove, upload }) {
+  const patch = {};
+  if (enabled !== undefined) patch.enabled = enabled;
+  if (useMyTabs !== undefined) patch.useMyTabs = useMyTabs;
+  if (upload !== undefined) patch.upload = upload && { dev: upload.dev, inode: upload.inode, path: upload.path };
+  if (add || remove !== undefined) {
+    const { sites = [] } = await chrome.storage.local.get('sites');
+    patch.sites = [...new Set([...sites.filter((x) => x !== remove), ...(add ?? []).filter((x) => !flaw(x))])];
+  }
+  await chrome.storage.local.set(patch);
+  const kept = await chrome.storage.local.get(Object.keys(patch));
+  for (const key of Object.keys(patch)) if (JSON.stringify(kept[key]) !== JSON.stringify(patch[key])) throw new Error('storage did not keep it');
+}
+
+let queue = Promise.resolve();
+function change(op) {
+  if (!op.add && op.remove === undefined) return write(op);
+  const next = queue.catch(() => {}).then(() => write(op));
+  queue = next;
+  return next;
+}
 const off = () => new Error('the bridge is switched off');
 /** Why the settings no longer let this tab be touched, if they do not. */
 const refusal = (tab, now, mine) => {
@@ -61,14 +124,19 @@ const block = (text) => {
 };
 
 async function badge() {
-  const { enabled } = await settings();
-  const text = !enabled ? '' : attached.size ? 'BOT' : port ? 'ON' : '!';
+  const { enabled, useMyTabs } = await settings();
+  const { held } = await chrome.storage.local.get('held');
+  const up = port && !held;
+  const text = !enabled ? '' : !up ? '!' : attached.size ? 'BOT' : useMyTabs ? 'TAB' : 'ON';
   await chrome.action.setBadgeText({ text });
-  await chrome.action.setBadgeBackgroundColor({ color: '#c8102e' });
-  await chrome.action.setTitle({ title: `Bloodwork bridge: ${!enabled ? 'off' : port ? 'on' : 'on, but bwork is not reachable: ' + lastError}` });
+  await chrome.action.setBadgeBackgroundColor({ color: enabled && useMyTabs ? '#b45309' : '#c8102e' });
+  const reach = useMyTabs ? '; your own tabs are open to the agent' : '';
+  const why = held ? 'another browser or profile has the bridge' : `bwork is not reachable: ${lastError}`;
+  await chrome.action.setTitle({ title: `Bloodwork bridge: ${!enabled ? 'off' : up ? 'on' + reach : 'on' + reach + ', but ' + why}` });
 }
 
 async function release() {
+  unguard(...guards.keys());
   // At once for each, so that a page which does not answer delays no other.
   await Promise.all([...attached].map(async (tabId) => {
     attached.delete(tabId);
@@ -98,16 +166,46 @@ async function sync() {
   const now = await settings();
   const { enabled } = now;
   await revise(now);
-  if (enabled && !port) {
+  if (enabled) restore();
+  const { held } = await chrome.storage.local.get('held');
+  if (enabled && !held && !port) {
     port = chrome.runtime.connectNative(HOST);
-    port.onMessage.addListener((m) => { if (m.host) hostVersion = m.host; else serve(m); });
-    port.onDisconnect.addListener(() => { lastError = chrome.runtime.lastError?.message ?? 'disconnected'; port = null; hostVersion = null; badge(); });
+    ours = false;
+    lastError = 'waiting for bwork; if this stays, rebuild it';
+    port.onMessage.addListener((m) => (m.file ? answered(m) : m.bridge ? holder(m) : serve(m)));
+    port.onDisconnect.addListener(() => {
+      lastError = chrome.runtime.lastError?.message ?? 'disconnected';
+      port = null;
+      hostVersion = null;
+      lost();
+      badge();
+    });
   } else if (!enabled) {
     port?.disconnect();
     port = null;
+    lost();
+    await chrome.storage.local.remove('held');
     await release();
   }
   await badge();
+}
+
+let claim = Promise.resolve();
+function holder(m) {
+  claim = claim.catch(() => {}).then(async () => {
+    if (m.bridge === 'held') {
+      await chrome.storage.local.set({ held: true });
+      await release();
+      return badge();
+    }
+    ours = true;
+    hostVersion = m.host ?? null;
+    const to = port;
+    let { profile } = await chrome.storage.local.get('profile');
+    if (!profile) await chrome.storage.local.set({ profile: (profile = crypto.randomUUID()) });
+    if (m.previous && m.previous !== profile) await chrome.storage.local.set({ switched: true });
+    to?.postMessage({ bridge: 'me', profile });
+  });
 }
 
 // A new page loses the border with the old one, so put it back when the page has loaded.
@@ -122,16 +220,18 @@ chrome.tabs.onUpdated.addListener(async (tabId, { status }) => {
 chrome.tabs.onRemoved.addListener(async (tabId) => {
   attached.delete(tabId);
   dialogs.delete(tabId);
+  if (guards.delete(tabId)) rule();
   const a = await agent();
   if (a.tabs.includes(tabId)) await chrome.storage.session.set({ tabs: a.tabs.filter((t) => t !== tabId) });
   await badge();
 });
 chrome.runtime.onStartup.addListener(sync);
 chrome.runtime.onInstalled.addListener(sync);
-chrome.storage.onChanged.addListener((_, area) => { if (area === 'local') sync(); });
+chrome.storage.onChanged.addListener((changes, area) => { if (area === 'local' && KEPT.some((key) => key in changes)) sync(); });
 chrome.debugger.onDetach.addListener(({ tabId }, reason) => {
   attached.delete(tabId);
   dialogs.delete(tabId);
+  if (guards.delete(tabId)) rule();
   // Cancel on Chrome's "is debugging this browser" bar is the stop button.
   if (reason === 'canceled_by_user') chrome.storage.local.set({ enabled: false });
   else badge();
@@ -144,36 +244,51 @@ chrome.debugger.onEvent.addListener(({ tabId }, method, { type, message } = {}) 
   dialogs.set(tabId, why);
   stop(tabId, why);
   // Nothing stays held for the person's answer to run into.
-  for (const domain of ['Fetch', 'Network']) chrome.debugger.sendCommand({ tabId }, `${domain}.disable`).catch(() => {});
+  if (guards.has(tabId)) judge(tabId);
+  else for (const domain of ['Fetch', 'Network']) chrome.debugger.sendCommand({ tabId }, `${domain}.disable`).catch(() => {});
 });
 chrome.runtime.onMessage.addListener((m, _, reply) => {
-  if (m === 'status') reply({ connected: !!port, lastError, hostVersion, version: VERSION });
+  if (m === 'status') chrome.storage.local.get('held').then(({ held }) => reply({ connected: !!port && ours && !held, held: !!held, lastError, build: BUILD, hostVersion, version: VERSION }));
+  if (m === 'reconnect') chrome.storage.local.remove('held').then(sync).then(() => reply({ ok: true }));
+  if (m === 'agentTabs') agentTabs().then(reply);
+  if (m?.takeOver) takeOver(m.takeOver).then(() => reply(true));
+  if (m?.check) reply(m.check.map(check));
+  if (m?.parse !== undefined) reply(parse(m.parse));
+  if (m?.folder !== undefined) askHost('check', { path: String(m.folder) }).then(({ path, dev, inode }) => reply({ path, dev, inode }), (e) => reply({ error: e.message }));
+  if (m?.change) change(m.change).then(() => reply({ ok: true }), (e) => reply({ error: String(e?.message ?? e) }));
+  return m === 'status' || m === 'reconnect' || m === 'agentTabs' || !!m?.takeOver || !!m?.change || m?.folder !== undefined;
 });
+importScripts('guard.js', 'upload.js');
 sync();
 
 async function serve({ id, tool, args }) {
   const to = port;
-  const s = { tabId: null, url: null, over: false };
+  const s = { tabId: null, url: null, over: false, from: Date.now() };
   // Whatever else it waits on, no call is left unanswered: the pipe serves one at a time.
-  const deadline = setTimeout(() => s.end({ error: 'the browser did not answer in time' }), 60000);
+  const deadline = setTimeout(() => s.end({ error: 'the browser did not answer in time' }), tool === 'tab_upload' ? 120000 : 60000);
   s.end = (reply) => {
     if (s.over) return;
     s.over = true;
     clearTimeout(deadline);
     running.delete(s);
-    try { to?.postMessage({ id, v: VERSION, ...reply }); } catch { /* the browser end has gone */ }
+    const why = reply.error && (s.step?.() ?? '') + (s.note ?? '') + reply.error;
+    try { to?.postMessage({ id, v: VERSION, ...reply, ...(why && { error: why }) }); } catch { /* the browser end has gone */ }
   };
   running.add(s);
   try {
     Object.assign(s, await settings());
     if (!s.enabled) throw off();
     if (!TOOLS[tool]) throw new Error(`unknown tool ${tool}`);
+    await claim;
+    if (tool !== 'tabs_list' && tool !== 'tab_open' && (await chrome.storage.local.get('switched')).switched) throw new Error('another browser or profile had the bridge before this one, so tab numbers from there mean nothing here: open a tab with tab_open first');
     const out = await TOOLS[tool](args ?? {}, s);
     await live(s, s.tabId);
-    s.end(typeof out === 'string' ? { result: out } : out);
+    s.end(typeof out === 'string' ? { result: news(s.tabId, s.sites) + out } : out);
   } catch (e) {
-    s.end({ error: String(e?.message ?? e) });
+    const more = news(s.tabId, s.sites);
+    s.end({ error: `${s.opened ? `tab ${s.tabId}: ` : ''}${String(e?.message ?? e)}${more ? `\n${more.trimEnd()}` : ''}` });
   }
+  if (s.opened) await chrome.storage.local.remove('switched');
 }
 
 /** Ends the calls waiting on a tab. */
@@ -202,6 +317,7 @@ async function target(args, s) {
   s.tabId = tabId;
   const why = refusal(tab, s, a.tabs) ?? dialogs.get(tabId);
   if (why) throw why;
+  if (a.tabs.includes(tabId)) await guard(tabId);
   return tab;
 }
 
@@ -265,6 +381,11 @@ async function run(tabId, s, body) {
  * input still arrives, but whatever has to ask the page waits: see `within`.
  */
 async function held(tabId, act) {
+  const g = guards.get(tabId);
+  if (g) {
+    g.holding = [];
+    try { return await act(); } finally { await judge(tabId); }
+  }
   const patterns = ['Request', 'Response'].map((requestStage) => ({ urlPattern: '*', resourceType: 'Document', requestStage }));
   // A service worker would answer a navigation itself, out of the hold's sight.
   await cdp(tabId, 'Network.enable');
@@ -362,7 +483,7 @@ async function looking(tabId, s, look) {
 /** Attaches, and asks for dialog events from before anything can raise one. */
 async function watch(tabId) {
   if (attached.has(tabId)) return;
-  await limited(tabId, chrome.debugger.attach({ tabId }, '1.3'));
+  await limited(tabId, chrome.debugger.attach({ tabId }, '1.3').catch((e) => chrome.debugger.sendCommand({ tabId }, 'Page.enable').catch(() => { throw e; })));
   attached.add(tabId);
   await cdp(tabId, 'Page.enable').catch(async (e) => {
     attached.delete(tabId);
@@ -408,12 +529,14 @@ async function loaded(tabId, s, ms = 15000) {
 /** After input: if it took the tab off the list, this call says so, naming only the host. */
 async function stayed(tabId, s) {
   const tab = await loaded(tabId, s);
+  halted(tabId, s);
   const url = tab.pendingUrl || tab.url;
   if (!allowed(url, s.sites)) throw blocked(url);
 }
 
 async function arrived(tabId, s) {
   const tab = await loaded(tabId, s);
+  halted(tabId, s);
   if (!allowed(tab.url, s.sites)) throw blocked(tab.url);
   await attach(tabId, s);
   const dead = await unloaded(tabId, s);
@@ -492,30 +615,53 @@ async function actionable(tabId, s, sel) {
   }
 }
 
+async function press(tabId, s, doc, at) {
+  const mouse = async (type) => {
+    await within(live(s, tabId));
+    return cdp(tabId, 'Input.dispatchMouseEvent', { type, x: at[0], y: at[1], button: type === 'mouseMoved' ? 'none' : 'left', clickCount: 1 });
+  };
+  await input(tabId, s, doc, async () => {
+    await mouse('mouseMoved');
+    // Again after the move, since hovering can put something else under the pointer.
+    await within(clearOfFrames(tabId, doc, at));
+    s.stage = 1;
+    await mouse('mousePressed');
+    await mouse('mouseReleased');
+    s.stage = 2;
+  });
+}
+
 const KEYS = { Enter: 13, Tab: 9, Escape: 27, Backspace: 8, Delete: 46, ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40, Home: 36, End: 35, PageUp: 33, PageDown: 34, Space: 32 };
 
 function render(nodes) {
-  const depth = new Map();
+  const byId = new Map(nodes.map((n) => [n.nodeId, n]));
+  const children = (n) => (n.childIds ?? []).map((id) => byId.get(id)).filter(Boolean);
+  const text = (field) => line(field?.value ?? '');
+  const shown = (n) => !n.ignored && !['none', 'generic', 'InlineTextBox', 'LineBreak', 'ListMarker', ''].includes(n.role?.value ?? '') && n.name?.value !== 'bwork is driving';
+  const holds = (n, name) => children(n).some((c) => (shown(c) && c.role.value !== 'StaticText' && text(c.name) === name) || holds(c, name));
   const out = [];
-  for (const n of nodes) {
-    const d = depth.get(n.parentId) ?? 0;
-    const role = n.role?.value ?? '';
-    const name = n.name?.value ?? '';
-    const shown = !n.ignored && !['none', 'generic', 'InlineTextBox', ''].includes(role) && !(role === 'StaticText' && !String(name).trim()) && name !== 'bwork is driving';
-    depth.set(n.nodeId, shown ? d + 1 : d);
-    if (!shown) continue;
-    const value = n.value?.value;
-    out.push(`${'  '.repeat(d)}- ${role}${name ? ' ' + JSON.stringify(line(name)) : ''}${value !== undefined && value !== '' ? ' value=' + JSON.stringify(line(value)) : ''}${n.backendDOMNodeId ? ` [ref=${n.backendDOMNodeId}]` : ''}`);
-  }
+  const namedByContent = ['button', 'link', 'heading', 'tab', 'menuitem', 'option', 'cell', 'columnheader', 'rowheader'];
+  const walk = (n, depth, said) => {
+    const name = text(n.name);
+    const value = text(n.value);
+    const show = shown(n) && !(n.role.value === 'StaticText' && (!name || said.some((t) => t.text === name || (t.whole && t.text.includes(name)))));
+    if (show) out.push(`${'  '.repeat(depth)}- ${n.role.value}${name && !holds(n, name) ? ' ' + JSON.stringify(name) : ''}${value ? ' value=' + JSON.stringify(value) : ''}${n.backendDOMNodeId ? ` [ref=${n.backendDOMNodeId}]` : ''}`);
+    for (const c of children(n)) walk(c, show ? depth + 1 : depth, show ? [{ text: name, whole: namedByContent.includes(n.role.value) }, { text: value }] : said);
+  };
+  for (const n of nodes) if (!byId.has(n.parentId)) walk(n, 0, []);
   return out.join('\n');
 }
+
+const STEPS = ['click', 'type', 'select', 'press', 'scroll', 'wait', 'goto'];
 
 const TOOLS = {
   async tabs_list(_, s) {
     const a = await agent();
     const rows = (await chrome.tabs.query({})).filter((t) => a.tabs.includes(t.id) || (s.useMyTabs && allowed(t.url, s.sites)));
-    if (!rows.length) return 'no tabs; open one with tab_open';
-    return rows.map((t) => `${t.id}\t${a.tabs.includes(t.id) ? 'agent' : 'yours'}\t${allowed(t.url, s.sites) ? `<${t.url}>\ttitle ${quoted(t.title)}` : '(blocked site)'}`).join('\n');
+    const listed = s.sites.filter((entry) => !flaw(entry)).map(line);
+    const head = `bwork settings: build ${BUILD}; the person's own tabs: ${s.useMyTabs ? 'open to you on listed sites' : 'closed to you'}; sites: ${listed.join(', ') || 'none'}`;
+    if (!rows.length) return `${head}\nno tabs; open one with tab_open`;
+    return [head, ...rows.map((t) => `${t.id}\t${a.tabs.includes(t.id) ? 'agent' : 'yours'}\t${allowed(t.url, s.sites) ? `<${t.url}>\ttitle ${quoted(t.title)}` : '(blocked site)'}`)].join('\n');
   },
   async tab_open({ url }, s) {
     if (!allowed(url, s.sites)) throw blocked(url);
@@ -539,12 +685,18 @@ const TOOLS = {
     const group = a.group && (await chrome.tabGroups.get(a.group).catch(() => null));
     const groupId = await chrome.tabs.group(group ? { tabIds: tab.id, groupId: group.id } : { tabIds: tab.id, createProperties: { windowId: a.window } });
     await chrome.tabGroups.update(groupId, { title: 'bwork', color: 'red' });
+    await chrome.storage.session.set({ group: groupId, home: { ...a.home, [tab.id]: { window: a.window, group: groupId } } });
     // Watched while still blank, so that a dialog raised as the page loads is seen.
+    await guard(tab.id).catch(async (e) => {
+      await chrome.tabs.remove(tab.id).catch(() => {});
+      s.tabId = null;
+      throw e;
+    });
     s.opened = true;
-    await watch(tab.id);
     await live(s);
     // A page that does not load is for `arrived` to say.
     await cdp(tab.id, 'Page.navigate', { url }, silent(), NAVIGATION);
+    halted(tab.id, s);
     return arrived(tab.id, s);
   },
   async tab_goto(args, s) {
@@ -553,7 +705,10 @@ const TOOLS = {
     s.url = args.url;
     await attach(tab.id, s);
     await live(s, tab.id);
+    s.stage = 1;
     const { errorText } = await cdp(tab.id, 'Page.navigate', { url: args.url }, silent(), NAVIGATION);
+    s.stage = errorText ? 0 : 2;
+    halted(tab.id, s);
     if (errorText) throw new Error(`navigation failed: ${errorText}`);
     return arrived(tab.id, s);
   },
@@ -570,6 +725,20 @@ const TOOLS = {
     s.tabId = null;
     return 'closed';
   },
+  async tab_upload(args, s) {
+    if (!(await agent()).tabs.includes(Number(args.tab))) throw new Error('only the agent\'s own tabs can be given a file');
+    const tab = await target(args, s);
+    if (uploading.has(tab.id)) throw new Error('an upload is already running in this tab');
+    uploading.add(tab.id);
+    try {
+      await attach(tab.id, s);
+      const done = await giveFile(tab.id, s, args);
+      halted(tab.id, s);
+      return done;
+    } finally {
+      uploading.delete(tab.id);
+    }
+  },
   async tab_read(args, s) {
     const tab = await target(args, s);
     await attach(tab.id, s);
@@ -581,22 +750,35 @@ const TOOLS = {
     await attach(tab.id, s);
     return render((await looking(tab.id, s, () => cdp(tab.id, 'Accessibility.getFullAXTree'))).nodes);
   },
+  async tab_steps(args, s) {
+    let steps = args.steps;
+    try { if (typeof steps === 'string') steps = JSON.parse(steps); } catch { steps = null; }
+    if (!Array.isArray(steps) || !steps.length || steps.length > 20) throw new Error('steps is a list of 1 to 20 objects; nothing was done');
+    steps.forEach((step, i) => { if (!STEPS.includes(step?.do)) throw new Error(`step ${i + 1}: do is one of ${STEPS.join(', ')}; nothing was done`); });
+    const tab = await target(args, s);
+    for (const [i, step] of steps.entries()) {
+      s.stage = 0;
+      s.step = () => {
+        const at = `step ${i + 1} of ${steps.length} (${step.do})`;
+        if (!s.stage) return `${at} failed, ${i} done before it: `;
+        if (s.stage === 1) return `${at} was sent and may have taken effect, ${i} done before it: `;
+        if (i + 1 === steps.length) return `all ${steps.length} steps were done; only what came after the last one failed: `;
+        return `${at} was done, then failed, so do not repeat it: `;
+      };
+      await live(s, tab.id);
+      await TOOLS[`tab_${step.do}`]({ ...step, tab: tab.id }, s);
+    }
+    s.step = () => `all ${steps.length} steps were done; only reading the page afterwards failed: `;
+    await attach(tab.id, s);
+    const [title, url] = await run(tab.id, s, 'return [document.title,location.href]');
+    return `${steps.length} steps done. tab ${tab.id}: <${url}> title ${quoted(title)}`;
+  },
   async tab_click(args, s) {
     const tab = await target(args, s);
     await attach(tab.id, s);
     const { at, doc } = await actionable(tab.id, s, args.target);
     await clearOfFrames(tab.id, doc, at);
-    const mouse = async (type) => {
-      await within(live(s, tab.id));
-      return cdp(tab.id, 'Input.dispatchMouseEvent', { type, x: at[0], y: at[1], button: type === 'mouseMoved' ? 'none' : 'left', clickCount: 1 });
-    };
-    await input(tab.id, s, doc, async () => {
-      await mouse('mouseMoved');
-      // Again after the move, since hovering can put something else under the pointer.
-      await within(clearOfFrames(tab.id, doc, at));
-      await mouse('mousePressed');
-      await mouse('mouseReleased');
-    });
+    await press(tab.id, s, doc, at);
     await stayed(tab.id, s);
     return 'clicked';
   },
@@ -618,7 +800,9 @@ const TOOLS = {
     await input(tab.id, s, doc, async () => {
       await within(focused());
       await within(live(s, tab.id));
+      s.stage = 1;
       await cdp(tab.id, 'Input.insertText', { text: args.text ?? '' });
+      s.stage = 2;
     });
     // A background window holds back focus events until input arrives, so a page can still move on then.
     await focusOutsideFrames(tab.id, s).catch((e) => {
@@ -632,7 +816,9 @@ const TOOLS = {
     await attach(tab.id, s);
     const { objectId } = await element(tab.id, s, args.target);
     await live(s, tab.id);
+    s.stage = 1;
     const ok = await on(tab.id, objectId, 'function(v){const o=[...(this.options??[])].find(o=>o.value===v||o.label===v);if(!o)return false;this.value=o.value;this.dispatchEvent(new Event("input",{bubbles:true}));this.dispatchEvent(new Event("change",{bubbles:true}));return true}', args.value ?? '');
+    s.stage = ok ? 2 : 0;
     if (!ok) throw new Error(`${args.target} has no option ${args.value}`);
     return 'selected';
   },
@@ -648,9 +834,11 @@ const TOOLS = {
     await input(tab.id, s, null, async () => {
       await within(focusOutsideFrames(tab.id, s));
       await within(live(s, tab.id));
+      s.stage = 1;
       await cdp(tab.id, 'Input.dispatchKeyEvent', text ? { type: 'keyDown', ...base, text } : { type: 'rawKeyDown', ...base });
       await within(live(s, tab.id));
       await cdp(tab.id, 'Input.dispatchKeyEvent', { type: 'keyUp', ...base });
+      s.stage = 2;
     });
     await stayed(tab.id, s);
     return 'pressed';

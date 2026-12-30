@@ -172,7 +172,7 @@ priv fn next_steps(home: str, was: str) needs { std.sys.Env, Env } {
     if !was.is_empty() && was != VERSION {
         say("\nUpdated from $was to $VERSION. Reload the $PRODUCT extension at chrome://extensions.")
     }
-    say("\nLeft to do in Chrome, if not done yet:\n  1. Open chrome://extensions and turn on Developer mode.\n  2. Choose \"Load unpacked\", press Cmd+Shift+G, paste $root/extension and select it.\n  3. Click the extension's icon, list the sites, tick the box and save.")
+    say("\nLeft to do in Chrome, if not done yet:\n  1. Open chrome://extensions and turn on Developer mode.\n  2. Choose \"Load unpacked\", press Cmd+Shift+G, paste $root/extension and select it.\n  3. Click the extension's icon, press Add for each site, then Switch on.")
     let path = std.sys.Env.var("PATH") ?? ""
     if !path.split(":").contains("$home/.local/bin") {
         say("\nTo type just `$CLI`, add this line to your shell profile (setup does not edit it):\n  export PATH=\"$$HOME/.local/bin:$$PATH\"")

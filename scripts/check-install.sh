@@ -131,7 +131,7 @@ mv "$work/answer.new" "$work/answer"
 wait "$call" || fail "bridge tabs_list"
 said "bwork is $version but the Chrome extension is 0.0.1: reload it"
 said "no tabs"
-grep -qaF "{\"host\":\"$version\"}" "$work/host.out" || fail "the host did not say its version"
+grep -qaF "\"host\":\"$version\"" "$work/host.out" || fail "the host did not say its version"
 ok "an extension of another version is named in the answer"
 
 publish v2

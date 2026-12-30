@@ -37,7 +37,8 @@ priv fn tool_entry(name: str, params: str, about: str, mut out: str) {
         let optional = n.ends_with("?")
         let key = if optional { n[0..n.len() - 1] } else { n }
         if !props.is_empty() { props.push(",") }
-        props.push("${q(key)}:{\"type\":\"string\"}")
+        let kind = if key == "steps" { "{\"type\":\"array\",\"items\":{\"type\":\"object\"}}" } else { "{\"type\":\"string\"}" }
+        props.push("${q(key)}:$kind")
         if !optional {
             if !required.is_empty() { required.push(",") }
             required.push(q(key))
@@ -57,8 +58,8 @@ priv fn tool_list() -> str {
 }
 
 /// The tools of the extension in the person's own browser.
-priv const REAL_TOOLS: [(str, str, str); 12] = [
-    ("tabs_list", "", "Tabs you may use: id, owner, title, URL"),
+priv const REAL_TOOLS: [(str, str, str); 14] = [
+    ("tabs_list", "", "Settings in effect, then tabs you may use: id, owner, title, URL"),
     ("tab_open", "url", "Open an allowed site in your own window"),
     ("tab_goto", "tab url", "Navigate a tab"),
     ("tab_read", "tab", "Page text"),
@@ -66,10 +67,12 @@ priv const REAL_TOOLS: [(str, str, str); 12] = [
     ("tab_click", "tab target", "Click. target is CSS, text=Visible text, or ref=N"),
     ("tab_type", "tab target text", "Replace a field's text"),
     ("tab_select", "tab target value", "Choose an option by value or label"),
+    ("tab_upload", "tab target file", "Give a file input a file from the person's upload folder; file is a path inside it"),
     ("tab_press", "tab key", "Press a key, e.g. Enter"),
     ("tab_scroll", "tab dy?", "Scroll down by dy pixels"),
     ("tab_wait", "tab target", "Wait up to 5 s for an element"),
     ("tab_screenshot", "tab", "PNG of the visible page"),
+    ("tab_steps", "tab steps", "Several actions in one call, stopping at the first that fails. steps: [{do: click|type|select|press|scroll|wait|goto, target, text, value, key, dy, url}]"),
 ]
 
 priv fn real_list() -> str {

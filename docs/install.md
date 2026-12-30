@@ -50,7 +50,7 @@ It edits no shell file. `~/.local/bin` is not on a new Mac's `PATH`, so it print
 
 ## In Chrome
 
-Open `chrome://extensions`, turn on **Developer mode**, choose **Load unpacked**, press Cmd+Shift+G and paste `~/.local/share/bwork/extension`. Then list the sites and tick the box: [what that protects](real-browser.md#what-protects-you).
+Open `chrome://extensions`, turn on **Developer mode**, choose **Load unpacked**, press Cmd+Shift+G and paste `~/.local/share/bwork/extension`. Then click the icon, press **Add** for each site and **Switch on**: [what that protects](real-browser.md#what-protects-you).
 
 After an update, run the same install command again and reload the extension at `chrome://extensions`. If you forget, the popup and each tool answer say that the versions differ.
 

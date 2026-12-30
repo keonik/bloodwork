@@ -13,20 +13,22 @@ pub fn bridge_socket() -> str needs { std.sys.Env } {
     std.sys.Env.var("BWORK_BRIDGE") ?? "${std.sys.Env.var("HOME") ?? "/tmp"}/.cache/$CLI/bridge.sock"
 }
 
+priv fn take_frame(mut buf: std.bytes.Bytes) -> Option<str> {
+    if buf.len() < 4 { return .None }
+    let v: [u8] = buf.view_of()
+    let n = v[0].to_u64() | (v[1].to_u64() << 8) | (v[2].to_u64() << 16) | (v[3].to_u64() << 24)
+    if buf.len() < 4 + n { return .None }
+    let msg = std.text.from_utf8_lossy(v[4..4 + n])
+    let rest: Vec<u8> = []
+    rest.push_bytes(v[4 + n..v.len()])
+    buf = std.bytes.Bytes.from_vec(move rest)
+    .Some(msg)
+}
+
 /// One length-prefixed JSON message from the extension; `.None` once the browser hangs up.
 priv fn read_frame(mut buf: std.bytes.Bytes) -> Option<str> needs { Env } fails { Fail } {
     loop {
-        if buf.len() >= 4 {
-            let v: [u8] = buf.view_of()
-            let n = v[0].to_u64() | (v[1].to_u64() << 8) | (v[2].to_u64() << 16) | (v[3].to_u64() << 24)
-            if buf.len() >= 4 + n {
-                let msg = std.text.from_utf8_lossy(v[4..4 + n])
-                let rest: Vec<u8> = []
-                rest.push_bytes(v[4 + n..v.len()])
-                buf = std.bytes.Bytes.from_vec(move rest)
-                return .Some(msg)
-            }
-        }
+        if take_frame(mut buf) is .Some(msg) { return .Some(msg) }
         let got = try {
             std.sys.Stdio.read_in(mut buf)?
         } catch {
@@ -47,44 +49,159 @@ priv fn write_frame(msg: str) needs { Env } fails { Fail } {
     }
 }
 
+priv fn record(msg: str, last: str) needs { Env } fails { Fail } {
+    if jpath(msg, "bridge") == "me" { write_text(last, jpath(msg, "profile"))? }
+}
+
+priv fn reply(n: str, what: str, more: str) needs { Env } fails { Fail } {
+    write_frame("{\"file\":${q(what)},\"n\":${if n.is_empty() { q("") } else { n.clone() }}$more}")?
+}
+
+priv fn answer_folder(msg: str) needs { Env, std.sys.Env } fails { Fail } {
+    let n = jraw(msg, "n")
+    try {
+        let home = std.sys.Env.var("HOME") ?? ""
+        let folder = check_folder(jpath(msg, "path"), home, own_path()?)?
+        reply(n, "folder", ",\"path\":${q(folder.path)},\"dev\":${q(folder.dev)},\"inode\":${q(folder.inode)}")?
+    } catch {
+        Fail { msg: why } => reply(n, "refused", ",\"error\":${q(why)}")?,
+    }
+}
+
+priv fn send_file(msg: str, mut buf: std.bytes.Bytes, last: str) -> Option<str> needs { std.sys.Env, Env, std.os.Libc } fails { Fail } {
+    let folder = Folder { path: jpath(msg, "folder"), dev: jpath(msg, "dev"), inode: jpath(msg, "inode") }
+    let file = open_upload(folder, jpath(msg, "name"))?
+    defer std.sys.Fs.close(move file) ?? ()
+    let before = upload_stamp(file)?
+    let size = upload_size(file)?
+    reply(jraw(msg, "n"), "opened", ",\"size\":$size")?
+    let at: u64 = 0
+    loop {
+        let .Some(next) = read_frame(mut buf)? else { fail die("the browser closed the bridge") }
+        let what = jpath(next, "file")
+        if what == "close" { return .None }
+        if what == "check" {
+            answer_folder(next)?
+            continue
+        }
+        if what != "chunk" { return .Some(next) }
+        try {
+            let part = upload_chunk(file, at, size)?
+            at += part.len()
+            if at == size && upload_stamp(file)? != before { fail die("the file changed while it was being sent") }
+            reply(jraw(next, "n"), "chunk", ",\"data\":${q(std.enc.base64_str(part.view_of(), std.enc.Base64.Standard))}")?
+        } catch {
+            Fail { msg: why } => {
+                reply(jraw(next, "n"), "refused", ",\"error\":${q(why)}")?
+                return .None
+            }
+        }
+    }
+}
+
+priv fn for_host(msg: str, mut buf: std.bytes.Bytes, last: str) -> Option<str> needs { std.sys.Env, Env, std.os.Libc } fails { Fail } {
+    record(msg, last)?
+    let what = jpath(msg, "file")
+    if what == "check" { answer_folder(msg)? }
+    if what == "chunk" { reply(jraw(msg, "n"), "refused", ",\"error\":\"no file is open\"")? }
+    if what != "open" { return .None }
+    try {
+        send_file(msg, mut buf, last)?
+    } catch {
+        Fail { msg: why } => {
+            reply(jraw(msg, "n"), "refused", ",\"error\":${q(why)}")?
+            .None
+        }
+    }
+}
+
 /// The reply to `request`, skipping anything left over from a client that went away.
-priv fn ask_extension(request: str, mut buf: std.bytes.Bytes) -> str needs { Env } fails { Fail } {
+priv fn ask_extension(request: str, mut buf: std.bytes.Bytes, last: str) -> str needs { std.sys.Env, Env, std.os.Libc } fails { Fail } {
     let id = jraw(request, "id")
     write_frame(request)?
     loop {
         let .Some(reply) = read_frame(mut buf)? else { fail die("the browser closed the bridge") }
-        if jraw(reply, "id") == id { return reply }
+        if jpath(reply, "file").is_empty() {
+            record(reply, last)?
+            if jraw(reply, "id") == id { return reply }
+        } else if for_host(reply, mut buf, last)? is .Some(found) {
+            if jraw(found, "id") == id { return found }
+        }
     }
 }
 
 priv const BROWSER: u64 = 0
 priv const AGENT: u64 = 1
 
+struct Socket {
+    path: str
+    last: str
+    inode: u64
+}
+
+priv fn still_ours(socket: Socket) -> bool needs { std.sys.Fs } {
+    try { std.sys.Fs.stat(socket.path)?.inode == socket.inode } catch { std.sys.IoError { .. } => false }
+}
+
 /// Waits for something to read on `fd`, keeping whatever the browser sends meanwhile. False once
 /// the browser has closed its end, which is how the host learns that the browser is gone.
-priv fn wait_for(mut poller: std.sys.Poller, fd: i32, mut from_browser: std.bytes.Bytes) -> bool needs { Env } fails { std.sys.IoError } {
+priv fn wait_for(mut poller: std.sys.Poller, fd: i32, mut from_browser: std.bytes.Bytes, socket: Socket) -> bool needs { std.sys.Env, Env, std.os.Libc } fails { Fail, std.sys.IoError } {
     let events: Vec<std.sys.PollEvent> = []
     std.sys.Poll.register(mut poller, fd, std.sys.Token { raw: AGENT }, std.sys.Interest.of(.Readable))?
     defer std.sys.Poll.deregister(mut poller, fd) ?? ()
     loop {
-        std.sys.Poll.wait(mut poller, mut events, .None)?
+        std.sys.Poll.wait(mut poller, mut events, .Some(1000000000))?
+        if !still_ours(socket) { return false }
         let ready = false
         for event in events {
             if event.token.raw != BROWSER {
                 ready = true
-            } else if std.sys.Stdio.read_in(mut from_browser)? == 0 {
-                return false
+            } else {
+                if std.sys.Stdio.read_in(mut from_browser)? == 0 { return false }
+                while take_frame(mut from_browser) is .Some(msg) { let _ = for_host(msg, mut from_browser, socket.last)? }
             }
         }
         if ready { return true }
     }
 }
 
+priv fn take(held: std.os.Fd, lock: str) -> bool needs { std.sys.Clock, Env } fails { Fail } {
+    let until = std.sys.Clock.now() + 2000000000
+    loop {
+        try {
+            std.sys.Fs.lock(held, .ExclusiveNonBlocking)?
+            return true
+        } catch {
+            std.sys.IoError { kind, .. } => if !(kind is .WouldBlock) { fail die("cannot lock $lock: ${kind.message()}") },
+        }
+        if std.sys.Clock.now() > until { return false }
+        std.sys.Clock.sleep(std.time.millis(50))
+    }
+}
+
+priv fn call_only(request: str) -> str {
+    let id = jraw(request, "id")
+    if id.is_empty() { id = "0" }
+    let args = jraw(request, "args")
+    if args.is_empty() { args = "{}" }
+    "{\"id\":$id,\"tool\":${q(jpath(request, "tool"))},\"args\":$args}"
+}
+
 /// What Chrome runs. Serves one client at a time until the browser closes its end.
-pub fn bridge_host() needs { std.sys.Env, Env, std.sys.Unix } fails { Fail } {
+pub fn bridge_host() needs { std.sys.Env, std.sys.Clock, Env, std.sys.Unix, std.os.Libc } fails { Fail } {
     let path = bridge_socket()
     mkdirs(std.path.parent(path) ?? ".")?
+    let lock = "$path.lock"
     try {
+        let held = std.sys.Fs.open(lock, .ReadWriteCreateNoFollow)?
+        defer std.sys.Fs.close(move held) ?? ()
+        if !take(held, lock)? {
+            write_frame("{\"bridge\":\"held\"}")?
+            return
+        }
+        let last = "$path.last"
+        let previous = if exists(last) { std.text.from_utf8_lossy(std.sys.Fs.read(last)?) } else { "" }
+        write_frame("{\"bridge\":\"yours\",\"host\":${q(VERSION)},\"previous\":${q(previous)}}")?
         if exists(path) { std.sys.Fs.remove(path)? }
         let listener = std.sys.Unix.listen_with_mode(path, 8, 0o600)?
         defer std.sys.Net.close(move listener) ?? ()
@@ -92,17 +209,17 @@ pub fn bridge_host() needs { std.sys.Env, Env, std.sys.Unix } fails { Fail } {
         let poller = std.sys.Poll.open()?
         defer std.sys.Poll.close(mut poller) ?? ()
         std.sys.Poll.register(mut poller, 0, std.sys.Token { raw: BROWSER }, std.sys.Interest.of(.Readable))?
-        write_frame("{\"host\":${q(VERSION)}}")?
-        while wait_for(mut poller, listener.borrow().raw_fd(), mut from_browser)? {
+        let socket = Socket { path: path.clone(), last: last.clone(), inode: std.sys.Fs.stat(path)?.inode }
+        while wait_for(mut poller, listener.borrow().raw_fd(), mut from_browser, socket)? {
             let client = std.sys.Unix.accept(listener)?
             defer std.sys.Net.close(move client) ?? ()
             let lines = LineBuf.new()
             loop {
                 if lines.take_line() is .Some(request) {
-                    send_line(client, ask_extension(request, mut from_browser)?)?
+                    send_line(client, ask_extension(call_only(request), mut from_browser, last)?)?
                     continue
                 }
-                if !wait_for(mut poller, client.borrow().raw_fd(), mut from_browser)? { return }
+                if !wait_for(mut poller, client.borrow().raw_fd(), mut from_browser, socket)? { return }
                 // A client that went away badly is no reason to stop serving the others.
                 let got = try {
                     std.sys.Net.recv_upto(client, mut lines.bytes, 65536)?
@@ -126,7 +243,7 @@ pub fn bridge_call(tool: str, args: str) -> str needs { std.sys.Env, Env, std.sy
         defer std.sys.Net.close(move fd) ?? ()
         send_line(fd, "{\"id\":${std.sys.Clock.now()},\"tool\":${q(tool)},\"args\":$args}")?
         let buf = LineBuf.new()
-        let .Some(reply) = recv_line(fd, mut buf) else { fail die("the bridge hung up") }
+        let .Some(reply) = recv_line(fd, mut buf) else { fail die("the browser that had the bridge went away during the call; nothing else takes over by itself") }
         let err = jpath(reply, "error")
         if !err.is_empty() {
             let note = version_note(reply)
