@@ -1,0 +1,166 @@
+namespace bloodwork
+
+pub const UPLOAD_LIMIT: u64 = 104857600
+pub const UPLOAD_CHUNK: u64 = 524288
+priv const SCAN_LIMIT: u64 = 5000
+priv const MISSING: str = "no such file in the upload folder"
+priv const REPLACED: str = "the upload folder is gone or was replaced: pick it again in the popup"
+
+pub struct Folder {
+    pub path: str
+    pub dev: str
+    pub inode: str
+}
+
+priv fn id_of(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let st = std.sys.Fs.stat(path)?
+    "${st.dev}:${st.inode}"
+}
+
+priv fn prefixes(path: str) -> Vec<str> {
+    let out: Vec<str> = ["/"]
+    let so_far = ""
+    for part in path.split("/") {
+        if part.is_empty() { continue }
+        so_far.push("/")
+        so_far.push(part)
+        out.push(so_far.clone())
+    }
+    out
+}
+
+priv fn refused_here(dir: str, own: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    if std.sys.Fs.exists("$dir/Local State")? { return "a browser profile" }
+    if std.sys.Fs.exists("$dir/manifest.json")? {
+        if std.text.from_utf8_lossy(std.sys.Fs.read("$dir/manifest.json")?).contains("Bloodwork bridge") { return "the Bloodwork extension" }
+    }
+    for entry in std.sys.Fs.list(dir)? {
+        if entry.kind == .File && id_of("$dir/${entry.name}")? == own { return "bwork itself" }
+    }
+    ""
+}
+
+priv fn scan(root: str, own: str) needs { std.sys.Fs } fails { Fail, std.sys.IoError } {
+    let waiting: Vec<str> = [root.clone()]
+    let seen: u64 = 0
+    while waiting.len() > 0 {
+        let dir = waiting.pop() ?? ""
+        let found = refused_here(dir, own)?
+        if !found.is_empty() { fail die("that folder holds $found") }
+        for entry in std.sys.Fs.list(dir)? {
+            seen += 1
+            if seen > SCAN_LIMIT { fail die("too much in that folder to check: choose one that is only for uploads") }
+            if entry.kind == .Dir && !entry.name.starts_with(".") { waiting.push("$dir/${entry.name}") }
+        }
+    }
+}
+
+pub fn check_folder(typed: str, home: str, own: str) -> Folder needs { std.sys.Fs } fails { Fail } {
+    let path = typed.trim().clone()
+    if path.starts_with("~/") { path = "$home/${path[2..path.len()]}" }
+    if !path.starts_with("/") { fail die("write the whole path, starting with / or ~/") }
+    try {
+        let real = std.sys.Fs.resolve(path)?
+        if std.sys.Fs.stat(real)?.kind != .Dir { fail die("that is not a folder") }
+        for part in real.split("/") {
+            if part.starts_with(".") { fail die("a hidden folder, or one inside a hidden folder, cannot be used") }
+        }
+        let chain: Vec<str> = []
+        for step in prefixes(real) { chain.push(id_of(step)?) }
+        let here = chain[chain.len() - 1].clone()
+        let above = chain.slice(0, chain.len() - 1)
+        let parts = real.split("/")
+        let on_a_disk = real.starts_with("/Volumes/") && parts.len() > 3 && id_of("/Volumes/${parts[2]}")? != chain[0]
+        let at_home = id_of(std.sys.Fs.resolve(home)?)?
+        if !above.contains(at_home) && !on_a_disk { fail die("only a folder inside your home folder, or inside a disk in /Volumes") }
+        if std.sys.Fs.exists("$home/Library")? {
+            if chain.contains(id_of("$home/Library")?) { fail die("nothing in Library can be used") }
+        }
+        let binary = id_of(std.sys.Fs.resolve(own)?)?
+        for step in prefixes(real) {
+            if step == "/" { continue }
+            if std.sys.Fs.exists("$step/Local State")? { fail die("that folder is inside a browser profile") }
+            if std.sys.Fs.exists("$step/manifest.json")? {
+                if std.text.from_utf8_lossy(std.sys.Fs.read("$step/manifest.json")?).contains("Bloodwork bridge") { fail die("that folder is inside the Bloodwork extension") }
+            }
+        }
+        for step in prefixes(std.sys.Fs.resolve(own)?) {
+            if id_of(step)? == here { fail die("that folder holds bwork itself") }
+        }
+        scan(real, binary)?
+        let st = std.sys.Fs.stat(real)?
+        Folder { path: real, dev: "${st.dev}", inode: "${st.inode}" }
+    } catch {
+        std.sys.IoError { .. } => fail die("there is no folder at that path that can be read"),
+        _ => ?,
+    }
+}
+
+priv fn walk(dir: std.os.Fd, parts: Vec<str>, i: u64) -> std.os.Fd needs { std.os.Libc, std.sys.Fs } fails { std.os.Errno } {
+    let last = i + 1 == parts.len()
+    let nonblock: i32 = if std.os.linux() { 2048 } else { 4 }
+    let flags = std.os.o_nofollow() | if last { nonblock } else { std.os.o_directory() }
+    let next = std.os.openat(dir, parts[i], flags, 0)?
+    if last { return next }
+    defer std.sys.Fs.close(move next) ?? ()
+    walk(next, parts, i + 1)?
+}
+
+pub fn open_upload(folder: Folder, name: str) -> std.os.Fd needs { std.os.Libc, std.sys.Fs } fails { Fail } {
+    if name.is_empty() || name.starts_with("/") { fail die(MISSING) }
+    let parts = name.split("/")
+    for part in parts {
+        if part.is_empty() || part.starts_with(".") { fail die(MISSING) }
+    }
+    try {
+        let dir = std.sys.Fs.open(folder.path, .Read)?
+        defer std.sys.Fs.close(move dir) ?? ()
+        let held = std.sys.Fs.stat_fd(dir)?
+        if "${held.dev}" != folder.dev || "${held.inode}" != folder.inode { fail die(REPLACED) }
+        let file = try {
+            walk(dir, parts, 0)?
+        } catch {
+            std.os.Errno { .. } => fail die(MISSING),
+        }
+        errdefer std.sys.Fs.close(move file) ?? ()
+        let st = std.sys.Fs.stat_fd(file)?
+        if st.kind != .File || st.nlink != 1 { fail die(MISSING) }
+        if st.len > UPLOAD_LIMIT { fail die("that file is over the 100 MB limit") }
+        file
+    } catch {
+        std.sys.IoError { .. } => fail die(REPLACED),
+        _ => ?,
+    }
+}
+
+pub fn upload_size(file: std.os.Fd) -> u64 needs { std.sys.Fs } fails { Fail } {
+    try {
+        std.sys.Fs.size(file)?
+    } catch {
+        std.sys.IoError { .. } => fail die("the file changed while it was being sent"),
+    }
+}
+
+pub fn upload_stamp(file: std.os.Fd) -> str needs { std.sys.Fs } fails { Fail } {
+    try {
+        let st = std.sys.Fs.stat_fd(file)?
+        "${st.len}:${st.modified.ns}:${st.changed.ns}:${st.nlink}"
+    } catch {
+        std.sys.IoError { .. } => fail die("the file changed while it was being sent"),
+    }
+}
+
+pub fn upload_chunk(file: std.os.Fd, at: u64, size: u64) -> std.bytes.Bytes needs { std.sys.Fs } fails { Fail } {
+    let want = std.num.min(UPLOAD_CHUNK, size - at)
+    let buf = std.bytes.Bytes.new()
+    try {
+        while buf.len() < want {
+            let got = std.sys.Fs.read_at(file, at + buf.len(), want - buf.len(), mut buf)?
+            if got == 0 { fail die("the file changed while it was being sent") }
+        }
+    } catch {
+        std.sys.IoError { .. } => fail die("the file changed while it was being sent"),
+        _ => ?,
+    }
+    buf
+}

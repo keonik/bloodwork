@@ -4,6 +4,7 @@ summary: The native messaging host only relays; what an agent may see or touch i
 governs:
   - src/bridge.blood
   - src/main.blood
+  - src/upload.blood
   - extension/**
 ---
 
@@ -18,3 +19,5 @@ governs:
 - `wait_for` keeps reading the browser's pipe while it waits on an agent: that is how the host learns the browser is gone.
 - `ask_extension` matches replies by `id`, skipping anything left over from a client that went away.
 - A client that went away badly does not stop `bridge_host` serving the others.
+- `bridge_host` holds a lock, so one browser or profile has the bridge at a time; a second host says `held` and leaves.
+- Files are the one thing the host opens itself, because an extension cannot. It opens one only when the extension asks, by a path under the folder the person picked, with no hidden or linked part, and refuses if that folder is no longer the same one.

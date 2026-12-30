@@ -7,7 +7,7 @@ governs:
 
 # No bridge call is left unanswered
 
-The native pipe serves one call at a time, so a call that never answers stops all of them. `serve` ends every call after 60 s whatever else it waits on, and `limited` ends a tab's calls when anything asked of DevTools goes unanswered for 10 s (30 s for a navigation, which is rightly answered only once the server is).
+The native pipe serves one call at a time, so a call that never answers stops all of them. `serve` ends every call after 60 s (120 s for `tab_upload`) whatever else it waits on, and `limited` ends a tab's calls when anything asked of DevTools goes unanswered for 10 s (30 s for a navigation, which is rightly answered only once the server is).
 
 ## Rules
 

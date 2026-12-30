@@ -104,12 +104,14 @@ try {
   says(call('tabs_list'), false, 'no browser is connected', 'off until switched on');
 
   const popup = await open('chrome-extension://jajjpklmcabeffnboiefoloohcfflmbp/popup.html');
+  const listOf = (sites) => sites.split(/\s+/).filter(Boolean);
   const save = async (enabled, sites, mine) => {
-    await popup(`document.getElementById('enabled').checked=${enabled};document.getElementById('useMyTabs').checked=${mine};document.getElementById('sites').value=${JSON.stringify(sites)};document.getElementById('save').click()`);
+    await popup(`chrome.storage.local.set(${JSON.stringify({ enabled, sites: listOf(sites), useMyTabs: mine })})`);
     await sleep(600);
   };
   await save(true, `127.0.0.1:${port}`, false);
-  check((await popup(`document.getElementById('status').textContent`)).includes('Connected'), 'popup reports connected', await popup(`document.getElementById('status').textContent`));
+  for (let i = 0; i < 50 && !(await popup(`document.getElementById('state').textContent`)).includes('Connected'); i++) await sleep(100);
+  check((await popup(`document.getElementById('state').textContent`)).includes('Connected'), 'popup reports connected', await popup(`document.getElementById('state').textContent`));
   says(call('tabs_list'), true, 'no tabs', 'starts with no tabs of its own');
 
   const opened = call('tab_open', { url: `${base}/login` });
@@ -124,8 +126,7 @@ try {
   says(call('tab_open', { url: `http://localhost:${port}/login` }), false, 'not on the allow list', 'refuses a site not on the list');
   says(call('tab_goto', { tab, url: `http://localhost:${port}/login` }), false, 'not on the allow list', 'refuses navigating there');
   says(call('tab_goto', { tab, url: `${base}/away` }), false, 'not on the allow list', 'reports a redirect off the list');
-  says(call('tab_read', { tab }), false, 'not on the allow list', 'will not read where it was redirected');
-  says(call('tab_click', { tab, target: 'button' }), false, 'not on the allow list', 'refuses that tab entirely');
+  says(call('tab_read', { tab }), true, `<${base}/`, 'the tab is still on the listed page it was on');
 
   const s = call('tab_open', { url: `${base}/search` }).text.match(/tab (\d+)/)?.[1];
   call('tab_type', { tab: s, target: '#q', text: 'red' });
@@ -167,20 +168,50 @@ try {
     ['http://intranet.example', 'http://intranet.example:8080/', false], ['http://intranet.example:8080', 'http://intranet.example:8080/', true], ['intranet.example:8080', 'http://intranet.example:8080/', false],
     ['intranet.example:8443', 'https://intranet.example:8443/', true], ['localhost', 'http://app.localhost/', false], ['localhost:3000', 'http://localhost:3000/', true],
     ['[::1]', 'http://[::1]/', true], ['[::1]', 'http://[::1]:3000/', false], ['[::1]:3000', 'http://[::1]:3000/', true],
+    ['com', 'https://example.com/', false], ['http://com', 'http://example.com/', false], ['com.', 'https://example.com./', false], ['.com', 'https://example.com/', false],
+    ['intranet', 'https://intranet/', false], ['intranet:8443', 'https://intranet:8443/', false], ['localhost', 'https://app.localhost/', true],
+    ['1', 'https://10.0.0.1/', false], ['0.1', 'https://10.0.0.1/', false], ['168.1.1', 'https://192.168.1.1/', false], ['168.1.1:8443', 'https://192.168.1.1:8443/', false],
+    ['192.168.1.1', 'https://192.168.1.1/', true], ['co.uk', 'https://shop.co.uk/', true],
   ]) check(allowed(url, [entry]) === want, `"${entry}" ${want ? 'allows' : 'refuses'} ${url}`);
   const elsewhere = `127.0.0.1:${port} is not on the allow list`;
   await save(true, '127.0.0.1', false);
   says(call('tab_open', { url: `${base}/login` }), false, elsewhere, 'a host without a port does not open another port, and the refusal says which');
   says(call('tab_read', { tab: s }), false, elsewhere, 'nor read a tab on one');
   check((await popup(`document.body.textContent`)).includes('write http://'), 'the popup says how to list a plain-http site');
-  await save(true, 'HTTP://Intranet.Example/some/page https://secure.example/ plain.example', false);
-  check((await popup(`document.getElementById('sites').value`)) === 'http://intranet.example\nsecure.example\nplain.example', 'the popup keeps http:// and drops the rest', await popup(`document.getElementById('sites').value`));
+  const add = async (text) => {
+    await popup(`document.getElementById('new').value=${JSON.stringify(text)};document.getElementById('new').dispatchEvent(new Event('input'));document.getElementById('add').click()`);
+    await sleep(900);
+  };
+  const stored = async () => (await popup(`chrome.storage.local.get('sites').then((s) => s.sites.join(' '))`));
+  const note = () => popup(`document.getElementById('result').textContent`);
+  await save(true, '', false);
+  await add('HTTP://Intranet.Example/some/page https://secure.example/ plain.example');
+  check((await stored()) === 'http://intranet.example secure.example plain.example', 'the popup keeps http:// and drops the rest', await stored());
   for (const [url, entry] of [['http://plain.example/', 'http://plain.example'], ['http://other.example:8080/x', 'http://other.example:8080'], ['https://other.example/', 'other.example'], ['https://other.example:8443/', 'other.example:8443']]) {
     says(call('tab_open', { url }), false, `bwork:\x1b[0m ${entry} is not on the allow list`, `refusing ${url} says to add ${entry}`);
   }
+  await save(true, '', false);
+  await add('one.example,two.example, three.example');
+  check((await stored()) === 'one.example two.example three.example', 'commas separate entries', await stored());
+  await save(true, '', false);
+  await add('mall. com *.wild.example bücher.example 168.1.1 https://two.example?ref=1 user@two.example two.example. shop.example');
+  check((await stored()) === 'shop.example', 'entries that can match nothing are not saved', await stored());
+  const left = await note();
+  check(['Not added', 'mall. (', 'com (', 'wild.example (', 'write it as xn--bcher-kva.example', '168.1.1 (', 'two.example?ref=1 (', 'user@two.example (', 'two.example. ('].every((part) => left.includes(part)), 'and each is named', left);
+  await save(true, '', false);
+  await add('co.uk github.io');
+  check((await stored()) === '' && (await popup(`document.getElementById('add-ask').textContent`)).includes('co.uk, github.io'), 'a shared suffix is questioned before it is added', await stored());
+  await popup(`document.getElementById('add-yes').click()`);
+  await sleep(900);
+  check((await stored()) === 'co.uk github.io', 'and added once confirmed', await stored());
+  await popup(`chrome.storage.local.set({ sites: ['com', 'plain.example'] })`);
+  const older = await open('chrome-extension://jajjpklmcabeffnboiefoloohcfflmbp/popup.html');
+  check((await older(`document.getElementById('sites').textContent`)).includes('Allows nothing: a name without a dot'), 'an entry saved by an earlier version is named', await older(`document.getElementById('sites').textContent`));
+  says(call('tab_open', { url: 'https://example.com/' }), false, 'example.com is not on the allow list', 'and it lets nothing in');
+  says(call('tab_open', { url: 'https://intranet/' }), false, 'no entry can allow it', 'a short name is refused without advice that cannot work');
   await popup(`chrome.storage.local.set({ sites: ['127.0.0.1', 'localhost:${port}'] })`);
   const reopened = await open('chrome-extension://jajjpklmcabeffnboiefoloohcfflmbp/popup.html');
-  check((await reopened(`document.getElementById('sites').value`)) === `127.0.0.1\nlocalhost:${port}`, 'a saved list still loads');
+  check((await reopened(`[...document.querySelectorAll('#sites b')].map((b) => b.textContent).join(' ')`)) === `127.0.0.1 localhost:${port}`, 'a saved list still loads');
   says(call('tab_open', { url: `http://localhost:${port}/login` }), true, 'Log in', 'its entry with a port still opens');
   const closed = await new Promise((ok) => { const probe = createServer().listen(0, '127.0.0.1', () => { const { port: free } = probe.address(); probe.close(() => ok(free)); }); });
   await save(true, `127.0.0.1:${closed}`, false);
@@ -191,7 +222,9 @@ try {
   await save(true, `127.0.0.1:${port}`, true);
   says(call('tab_read', { tab: s }), true, '', 'writing the port allows it again');
 
-  speaks(['--browser', 'real'], 13, 'tabs_list', {}, 'agent', '--browser real');
+  speaks(['--browser', 'real'], 15, 'tabs_list', {}, 'agent', '--browser real');
+  const little = spawnSync(bwork, ['mcp', '--browser', 'real', '--small'], { env, input: '', encoding: 'utf8', timeout: 20000 });
+  check(little.status !== 0 && little.stderr.includes('not supported'), '--small with --browser real is refused, not ignored', `${little.status} ${little.stderr}`);
   speaks(['--browser', 'headless'], 17, 'browser_goto', { url: `${base}/login` }, 'ok', 'default');
   speaks(['--browser', 'chromium', '--small'], 6, 'goto', { url: `${base}/login` }, 'login', '--small');
 
@@ -225,9 +258,9 @@ try {
   check(await until(page.marked, 3000), 'the border is back after a click loads a new page');
   await page.go(`${base}/next.html`);
   check(await until(page.marked, 3000), 'the border comes back on load, with no tool call');
-  await page.go(`http://localhost:${port}/login`);
+  await cdp('Page.navigate', { url: `http://localhost:${port}/login` }, page.sessionId);
   await sleep(1000);
-  check(!(await page.marked()), 'no border on a page that is off the list');
+  check((await page.run('location.host')) === `127.0.0.1:${port}`, 'an agent tab does not go to a page off the list');
   await page.go(`${base}/search`);
   check(await until(page.marked, 3000), 'the border returns on the next allowed page');
   await page.go(`${base}/search?framed`);
@@ -243,9 +276,9 @@ try {
   check((await page.run(`document.getElementById('frame').contentDocument.getElementById('pick').value`)) === 'a', 'the select in the frame is untouched');
 
   await save(true, '127.0.0.1', false);
-  await page.go(`${base}/next.html`);
+  await cdp('Page.navigate', { url: `${base}/next.html` }, page.sessionId);
   await sleep(1000);
-  check(!(await page.marked()), 'no border on a port that was not written');
+  check((await page.run('location.pathname')) !== '/next.html', 'nor to a port that was not written');
   await save(true, `127.0.0.1:${port}`, false);
   await page.go(`${base}/search`);
 
@@ -253,7 +286,7 @@ try {
     await page.go(`${base}/search?${what.replace(' ', '')}`);
     await page.run(`document.body.innerHTML = '<a href="/away">Courier</a>'; document.querySelector('a').focus()`);
     const r = act();
-    check(!r.ok && r.text.includes('localhost') && r.text.includes('not on the allow list') && !/Log in|\/login|Password/.test(r.text), `a ${what} that leaves the list is refused by that call, without the title or text`, r.text.trim().slice(0, 300));
+    check(!r.ok && r.text.includes('localhost') && r.text.includes('not on the allow list') && !/Log in|Password/.test(r.text), `a ${what} that leaves the list is refused by that call, without the title or text`, r.text.trim().slice(0, 300));
   }
   await page.go(`${base}/search`);
 
@@ -345,7 +378,7 @@ try {
     call('tab_close', { tab: d.id });
   }
 
-  const press = (enabled, sites) => popup(`document.getElementById('enabled').checked=${enabled};document.getElementById('sites').value=${JSON.stringify(sites)};document.getElementById('save').click()`);
+  const press = (enabled, sites) => popup(`chrome.storage.local.set(${JSON.stringify({ enabled, sites: listOf(sites) })})`);
   const only = `127.0.0.1:${port}`;
   const slow = http.createServer((_, res) => setTimeout(() => res.end('<title>late</title>late'), 6000));
   await new Promise((ok) => slow.listen(0, '127.0.0.1', ok));
@@ -399,7 +432,7 @@ try {
     for (const [tool, args, at] of [
       ['tab_click', { target: '#d' }, 'DOM.getNodeForLocation'],
       ['tab_type', { target: '#f', text: 'typed' }, 'w.top'],
-      ['tab_press', { key: 'x' }, 'Fetch.enable'],
+      ['tab_press', { key: 'x' }, 'Page.getNavigationHistory'],
       ['tab_select', { target: '#o', value: 'b' }, 'w.top'],
       ['tab_scroll', {}, 'bwork is driving'],
     ]) {
@@ -432,9 +465,24 @@ try {
     const second = call('tab_read', { tab: d.id }).text.match(/<page-([0-9a-f]+)>/)?.[1];
     check(second && second !== mark, 'the mark is new each time', `${mark} ${second}`);
     const rows = call('tabs_list').text.trimEnd().split('\n');
-    check(rows.every((l) => /^\d+\t(agent|yours)\t/.test(l)), 'a title adds no rows to tabs_list', rows.join(' | ').slice(0, 300));
+    check(rows[0].startsWith('bwork settings: build ') && rows.slice(1).every((l) => /^\d+\t(agent|yours)\t/.test(l)), 'a title adds no rows to tabs_list', rows.join(' | ').slice(0, 300));
     const gone = call('tab_goto', { tab: d.id, url: `${base}/search?forged2` }).text.trim();
     check(!gone.includes('\n'), 'tab_goto answers in one line', gone);
+    call('tab_close', { tab: d.id });
+  }
+
+  {
+    const rows = [1, 2, 3].map((i) => `<tr><td>Item ${i}</td><td>${i}.50</td><td><button onclick="window.picked=${i}">Pick</button></td></tr>`).join('');
+    const d = await scene('table', `<table><tr><th>Name</th><th>Price</th><th></th></tr>${rows}</table><ul><li>Fruit<ul><li>Apple</li></ul></li><li>Tools</li></ul><form><label>User <input value="ada"></label><label for="p">Plan</label><select id="p"><option>Free</option></select></form>`);
+    const seen = call('tab_snapshot', { tab: d.id }).text;
+    const words = [...seen.matchAll(/"([^"]*)"/g)].map((m) => m[1]).join('|');
+    check(words.includes('Item 1|1.50|Pick|Item 2|2.50|Pick|Item 3|3.50|Pick'), 'each table row keeps its cells', seen);
+    check(words.indexOf('Fruit') < words.indexOf('Apple') && words.indexOf('Apple') < words.indexOf('Tools'), 'a nested list stays under its item', words);
+    check(words.indexOf('User') < words.indexOf('ada') && words.indexOf('ada') < words.indexOf('Plan') && words.indexOf('Plan') < words.indexOf('Free'), 'form labels stay with their controls', words);
+    check((seen.match(/"Item 2"/g) ?? []).length === 1 && !seen.includes('ListMarker'), 'nothing is said twice', seen);
+    const second = [...seen.matchAll(/button "Pick" \[ref=(\d+)\]/g)][1]?.[1];
+    says(call('tab_click', { tab: d.id, target: `ref=${second}` }), true, 'clicked', 'a ref from the snapshot clicks');
+    check((await d.run('window.picked')) === 2, 'and it is the button on that line', String(await d.run('window.picked')));
     call('tab_close', { tab: d.id });
   }
 

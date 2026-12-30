@@ -2,7 +2,7 @@
 
 > A stupidly fast way to find out your website is broken.
 
-A browser test driver written in [Blood](https://github.com/anomalyco/blood). One 3.3 MB binary (`bwork`: 3,254,274 bytes on Apple silicon, Blood 0.0.22), no Node.
+A browser test driver written in [Blood](https://github.com/anomalyco/blood). One 3.3 MB binary (`bwork`: 3,254,898 bytes on Apple silicon, Blood 0.0.27), no Node.
 
 ## Vision
 
@@ -10,12 +10,29 @@ Run browser tests near instantly, using whatever browser is already on the machi
 
 Speed comes first, and every speed claim here has a measured number beside it.
 
-## Use it
+## Set up
 
-Needs the [Blood](https://github.com/anomalyco/blood) toolchain (0.0.22) to build. The example server uses Node, and recording needs `ffmpeg` on `PATH` with `h264_videotoolbox` (macOS). Everything here has only been run on an Apple silicon Mac.
+You need an Apple silicon Mac with macOS 15 or later, the Xcode Command Line Tools (`xcode-select --install`) and Google Chrome. Nothing else has been run. Paste this into a terminal:
 
 ```sh
+git clone https://github.com/keonik/bloodwork.git
+cd bloodwork
+curl -fsSL https://raw.githubusercontent.com/anomalyco/blood/HEAD/tools/install/install.sh | sh -s -- --version 0.0.27
+export PATH="$HOME/.blood/bin:$PATH" BLOOD_CC=/usr/bin/clang
+blood pkg fetch
 blood build bloodwork.main -o build/bwork
+build/bwork --version
+```
+
+The result is `build/bwork`. The installer puts [Blood](https://github.com/anomalyco/blood) in `~/.blood` and makes this version your default; add the `export PATH` line to `~/.zshrc` to keep `blood` on your `PATH`. `BLOOD_CC` makes the build use Apple's clang, because another clang first on `PATH` can fail to link with `library 'System' not found`.
+
+To drive the Chrome you already use, carry on with [docs/real-browser.md](docs/real-browser.md). An installer that needs no build is ready for the first release: [docs/install.md](docs/install.md).
+
+## Use it
+
+The example server needs Node, and recording needs `ffmpeg` on `PATH` with `h264_videotoolbox` (macOS).
+
+```sh
 node examples/serve.mjs &                        # demo site on 127.0.0.1:8765
 build/bwork serve &                              # optional: warm browsers
 build/bwork test --base http://127.0.0.1:8765 -j 4 examples/smoke.bwork
@@ -227,13 +244,13 @@ To enable Safari, run once: `sudo safaridriver --enable`.
 
 `bwork mcp` speaks MCP on stdio: `browser_goto`, `browser_snapshot`, `browser_click`, `browser_fill` and the rest, plus `browser_save_test`, `brecord_start` and `brecord_stop`. It uses the daemon's browser when one is running. A click on `ref=N` is saved to the test file as a stable selector.
 
-**Small models.** `bwork mcp --small` serves six tools, a page as short lines with stable refs, and answers every action with the page it left: 825 tokens of tool definitions against 1,897, and 358 against 2,031 for one page. `bwork agent` with `bwork do` or `bwork ext` offers the same from a shell or a Blood Lite extension. Measurements and the eval: [docs/agent-eval.md](docs/agent-eval.md).
+**Small models.** `bwork mcp --small` serves six tools, a page as short lines with stable refs, and answers every action with the page it left: 825 tokens of tool definitions against 1,897, and 358 against 2,031 for one page. `bwork agent` with `bwork do` or `bwork ext` offers the same from a shell or a Blood Lite extension. Measurements and the eval: [docs/agent-eval.md](docs/agent-eval.md). `--small` does not work with `--browser real` yet, and `bwork` says so.
 
 `bwork record URL -o FILE` opens a window and writes your clicks, edits and Enter presses as a test. Ctrl-C or closing the window ends it.
 
 ## Your own browser
 
-`bwork mcp --browser real` drives the Chrome you already use, with your sign-ins, through a small extension. Off until you switch it on, limited to the sites you list, in its own window. Setup and the security model: [docs/real-browser.md](docs/real-browser.md).
+`bwork mcp --browser real` drives the Chrome you already use, with your sign-ins, through a small extension. Off until you switch it on, limited to the sites your list covers (subdomains included), and in its own window unless you also allow your other tabs. Setup and the security model: [docs/real-browser.md](docs/real-browser.md).
 
 ## Blood Record (recording)
 
@@ -260,6 +277,13 @@ Off unless you ask (`--shot DIR`). Screencast frames are piped to ffmpeg (`h264_
 
 Unreleased
 
+- Added: in `--browser real`, `tab_steps` runs several actions in one call and stops at the first that fails.
+- Added: in `--browser real`, `tab_upload` gives a file input a file from a folder you pick in the popup. Off until you pick one. See [docs/real-browser.md](docs/real-browser.md#sending-files). Reload the extension and rebuild `bwork` together.
+- **Breaking:** in `--browser real`, only one browser or profile holds the bridge at a time, and it changes only when you switch another one on again. Reload the extension and rebuild `bwork` together.
+- **Breaking:** in `--browser real`, the agent's page can no longer move to a site off the list, and pages in its tabs cannot open new windows. Reload the extension once: it asks for host permissions, with the same warning as before. See [docs/real-browser.md](docs/real-browser.md#what-an-agents-tab-is-held-to).
+- **Breaking:** in the `--browser real` allow list, a name without a dot (other than `localhost`) and part of an IP address now allow nothing, and IP addresses match only in full. Commas separate entries, and the popup names entries that cannot match.
+- The `--browser real` popup has no Save button: each press takes effect at once and it shows what is stored. `tabs_list` now begins with one line giving the settings in effect.
+- Anything that changes `extension/` must be followed by `node bench/build-id.mjs`; `bench/popup-test.mjs` fails otherwise.
 - Added: `--browser blood-browser`, an experimental engine that is used only when asked for, and `bwork install blood-browser`.
 - **Breaking:** the recording layer is now called Blood Record (it was Bloodshot), and its MCP tools are renamed: `bloodshot_start` is `brecord_start`, and `bloodshot_stop` is `brecord_stop`. The old names are gone. The `--shot` and `--pace` flags have not changed.
 - Fixed: `bwork` killed while its browser was starting left that browser running.

@@ -21,16 +21,23 @@ priv struct Args {
     headed: bool,
     headless: bool,
     no_daemon: bool,
+    dry_run: bool,
+    no_register: bool,
+    replace: bool,
 }
 
 priv fn parse_args(argv: Vec<str>) -> Args fails { Fail } {
-    let a = Args { rest: [], browser: "auto", base: "", out: "", shot: "", artifacts: "", script: "", profile: "", trace: "", retries: 0, repeat: 1, fail_flaky: false, small: false, workers: 4, timeout_ms: 5000, pace_ms: 300, seconds: 0, headed: false, headless: false, no_daemon: false }
+    let a = Args { rest: [], browser: "auto", base: "", out: "", shot: "", artifacts: "", script: "", profile: "", trace: "", retries: 0, repeat: 1, fail_flaky: false, small: false, workers: 4, timeout_ms: 5000, pace_ms: 300, seconds: 0, headed: false, headless: false, no_daemon: false, dry_run: false, no_register: false, replace: false }
     let i: u64 = 0
     while i < argv.len() {
         let w = argv[i].clone()
         let next = if i + 1 < argv.len() { argv[i + 1].clone() } else { "" }
         match w {
+            "--version" => a.rest.push("version"),
             "--headed" => a.headed = true,
+            "--dry-run" => a.dry_run = true,
+            "--no-register" => a.no_register = true,
+            "--replace" => a.replace = true,
             "--fail-flaky" => a.fail_flaky = true,
             "--small" => a.small = true,
             "--headless" => a.headless = true,
@@ -68,7 +75,7 @@ priv fn parse_args(argv: Vec<str>) -> Args fails { Fail } {
 priv fn usage() -> str {
     let red = "\x1b[38;5;160m"
     let off = "\x1b[0m"
-    "$red$PRODUCT$off $VERSION: $TAGLINE\n\n  ${red}$CLI browsers$off                 what is installed to drive\n  ${red}$CLI install$off [chromium|headless-shell]  fetch a browser (Chrome for Testing)\n  ${red}$CLI install$off blood-browser   fetch Blood Browser (experimental)\n  ${red}$CLI test$off FILE...             run test files\n      -j N  --base URL  --timeout MS  --artifacts DIR  --no-daemon\n      --retries N  --repeat N  --fail-flaky   find flaky tests\n      --shot DIR  --pace MS          record each test with $SHOT\n  ${red}$CLI serve$off                    keep -j browsers warm (unix socket, JSON-RPC)\n  ${red}$CLI stop$off                     stop the daemon and its browser\n  ${red}$CLI bench$off URL               time launch, contexts and actions\n  ${red}$CLI mcp$off                      MCP server on stdio, for agents (--base URL, --trace FILE)\n      --small                        six short tools, for small models\n      --browser real                 drive your own browser through the extension\n  ${red}$CLI bridge$off install|uninstall  set up that extension's host\n  ${red}$CLI bridge$off TOOL name=value    one call to it (tabs_list, tab_open url=...)\n  ${red}$CLI agent$off                    hold a page for `$CLI do TOOL ...`\n  ${red}$CLI codegen$off TRACE -o FILE     a test from an agent's action trace\n  ${red}$CLI record$off URL -o FILE       turn your clicks into a test (--seconds N)\n\n  --browser chrome|edge|brave|chromium|safari|headless|blood-browser|/path\n      default: first installed Chromium, else headless. blood-browser only by name.\n  --headed                        show the window\n"
+    "$red$PRODUCT$off $VERSION: $TAGLINE\n\n  ${red}$CLI browsers$off                 what is installed to drive\n  ${red}$CLI install$off [chromium|headless-shell]  fetch a browser (Chrome for Testing)\n  ${red}$CLI install$off blood-browser   fetch Blood Browser (experimental)\n  ${red}$CLI test$off FILE...             run test files\n      -j N  --base URL  --timeout MS  --artifacts DIR  --no-daemon\n      --retries N  --repeat N  --fail-flaky   find flaky tests\n      --shot DIR  --pace MS          record each test with $SHOT\n  ${red}$CLI serve$off                    keep -j browsers warm (unix socket, JSON-RPC)\n  ${red}$CLI stop$off                     stop the daemon and its browser\n  ${red}$CLI bench$off URL               time launch, contexts and actions\n  ${red}$CLI mcp$off                      MCP server on stdio, for agents (--base URL, --trace FILE)\n      --small                        six short tools, for small models\n      --browser real                 drive your own browser through the extension\n  ${red}$CLI setup$off                    finish an install.sh install (--dry-run, --no-register)\n  ${red}$CLI uninstall$off                remove what setup installed (--dry-run)\n  ${red}$CLI bridge$off install|uninstall  set up that extension's host (--replace)\n  ${red}$CLI bridge$off TOOL name=value    one call to it (tabs_list, tab_open url=...)\n  ${red}$CLI agent$off                    hold a page for `$CLI do TOOL ...`\n  ${red}$CLI codegen$off TRACE -o FILE     a test from an agent's action trace\n  ${red}$CLI record$off URL -o FILE       turn your clicks into a test (--seconds N)\n\n  --browser chrome|edge|brave|chromium|safari|headless|blood-browser|/path\n      default: first installed Chromium, else headless. blood-browser only by name.\n  --headed                        show the window\n"
 }
 
 priv fn pick_for(a: Args) -> Found needs { std.sys.Fs, std.sys.Env } fails { Fail } {
@@ -219,11 +226,23 @@ priv fn cmd_record(a: Args) needs { std.sys.Env, Env, std.sys.Signals, std.tasks
     }
 }
 
-priv fn run(a: Args) -> u8 needs { std.sys.Env, Env, std.sys.Unix, std.sys.Signals, std.tasks.Tasks } fails { Fail } {
+priv fn run(a: Args) -> u8 needs { std.sys.Env, Env, std.sys.Unix, std.sys.Signals, std.tasks.Tasks, std.os.Libc } fails { Fail } {
     let verb = if a.rest.is_empty() { "help" } else { a.rest[0].clone() }
     match verb {
         "browsers" => {
             for f in detect() { say("${f.name}\t${f.path}") }
+            0
+        },
+        "version" => {
+            say("$CLI $VERSION")
+            0
+        },
+        "setup" => {
+            setup(a.dry_run, !a.no_register)?
+            0
+        },
+        "uninstall" => {
+            uninstall(a.dry_run)?
             0
         },
         "test" => cmd_test(a)?,
@@ -269,11 +288,13 @@ priv fn run(a: Args) -> u8 needs { std.sys.Env, Env, std.sys.Unix, std.sys.Signa
         "bridge" => {
             let what = a.rest.slice(1, a.rest.len()).get_cloned(0) ?? ""
             match what {
-                "install" => bridge_install(a.profile, false)?,
-                "uninstall" => bridge_install(a.profile, true)?,
+                "install" => bridge_install(a.profile, false, a.replace)?,
+                "uninstall" => bridge_install(a.profile, true, a.replace)?,
                 "" => fail die("usage: $CLI bridge install|uninstall|TOOL name=value..."),
                 tool => {
                     let reply = bridge_call(tool, json_args(a.rest.slice(2, a.rest.len()))?)?
+                    let note = version_note(reply)
+                    if !note.is_empty() { std.sys.Stdio.eprintln("$CLI: $note") }
                     let image = jpath(reply, "image")
                     if image.is_empty() {
                         say(jpath(reply, "result"))
@@ -326,6 +347,7 @@ priv fn run(a: Args) -> u8 needs { std.sys.Env, Env, std.sys.Unix, std.sys.Signa
         },
         "mcp" => {
             if a.browser == "real" {
+                if a.small { fail die("--small is not supported with --browser real yet; leave it out") }
                 mcp_real()
                 return 0
             }
@@ -359,7 +381,7 @@ priv fn run(a: Args) -> u8 needs { std.sys.Env, Env, std.sys.Unix, std.sys.Signa
 }
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, http.DnsLookup, std.tasks.PoolTasks } {
+    provide { std.sys.Host, std.os.Libc, http.DnsLookup, std.tasks.PoolTasks, tls.Unaudited } {
         try {
             run(parse_args(std.os.args())?)?
         } catch {
