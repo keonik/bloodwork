@@ -461,7 +461,6 @@ try {
     call('tab_close', { tab: d.id });
   }
 
-  // A snapshot reads in the order of the page, and each ref is the element its line says.
   {
     const rows = [1, 2, 3].map((i) => `<tr><td>Item ${i}</td><td>${i}.50</td><td><button onclick="window.picked=${i}">Pick</button></td></tr>`).join('');
     const d = await scene('table', `<table><tr><th>Name</th><th>Price</th><th></th></tr>${rows}</table><ul><li>Fruit<ul><li>Apple</li></ul></li><li>Tools</li></ul><form><label>User <input value="ada"></label><label for="p">Plan</label><select id="p"><option>Free</option></select></form>`);
