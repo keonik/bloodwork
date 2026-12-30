@@ -37,6 +37,10 @@ jobs:
           version=${version#bwork }
           grep -qF "\"version\": \"$version\"" extension/manifest.json
           if [ "$GITHUB_REF_TYPE" = tag ]; then test "$GITHUB_REF_NAME" = "v$version"; fi
+      - name: Extension and host, end to end
+        run: |
+          build/bwork install chromium
+          node bench/bridge-test.mjs
       - name: Install, update and uninstall from an empty HOME
         run: sh scripts/check-install.sh
       - name: Package
