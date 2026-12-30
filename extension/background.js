@@ -146,7 +146,7 @@ async function sync() {
 // across restarts too, until the person switches it off and on: nothing moves an agent unasked.
 let claim = Promise.resolve();
 function holder(m) {
-  claim = claim.then(async () => {
+  claim = claim.catch(() => {}).then(async () => {
     if (m.bridge === 'held') {
       await chrome.storage.local.set({ held: true });
       await release();
