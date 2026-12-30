@@ -233,7 +233,7 @@ To enable Safari, run once: `sudo safaridriver --enable`.
 
 ## Your own browser
 
-`bwork mcp --browser real` drives the Chrome you already use, with your sign-ins, through a small extension. Off until you switch it on, limited to the sites you list, in its own window. Setup and the security model: [docs/real-browser.md](docs/real-browser.md).
+`bwork mcp --browser real` drives the Chrome you already use, with your sign-ins, through a small extension. Off until you switch it on, limited to the sites your list covers (subdomains included), and in its own window unless you also allow your other tabs. Setup and the security model: [docs/real-browser.md](docs/real-browser.md).
 
 ## Blood Record (recording)
 
@@ -260,6 +260,7 @@ Off unless you ask (`--shot DIR`). Screencast frames are piped to ffmpeg (`h264_
 
 Unreleased
 
+- **Breaking:** in the `--browser real` allow list, a name without a dot (other than `localhost`) and part of an IP address now allow nothing, and IP addresses match only in full. Commas separate entries, and the popup names entries that cannot match.
 - Added: `--browser blood-browser`, an experimental engine that is used only when asked for, and `bwork install blood-browser`.
 - **Breaking:** the recording layer is now called Blood Record (it was Bloodshot), and its MCP tools are renamed: `bloodshot_start` is `brecord_start`, and `bloodshot_stop` is `brecord_stop`. The old names are gone. The `--shot` and `--pace` flags have not changed.
 - Fixed: `bwork` killed while its browser was starting left that browser running.

@@ -1,11 +1,12 @@
 <!doctype html>
 <meta charset="utf-8">
 <title>Bloodwork bridge</title>
-<style>body{width:320px;background:#111;color:#eee;font:13px system-ui;margin:14px}h1{font-size:15px;margin:0 0 4px;color:#e5484d}textarea{width:100%;box-sizing:border-box;background:#1b1b1b;color:#eee;border:1px solid #444}label{display:block;margin:10px 0}small{display:block;color:#999;font-size:12px;margin-top:2px}button{background:#c8102e;color:#fff;border:0;border-radius:4px;padding:6px 14px}#status{color:#999}</style>
+<style>body{width:320px;background:#111;color:#eee;font:13px system-ui;margin:14px}h1{font-size:15px;margin:0 0 4px;color:#e5484d}textarea{width:100%;box-sizing:border-box;background:#1b1b1b;color:#eee;border:1px solid #444}label{display:block;margin:10px 0}small{display:block;color:#999;font-size:12px;margin-top:2px}button{background:#c8102e;color:#fff;border:0;border-radius:4px;padding:6px 14px}#status{color:#999}#note{white-space:pre-line;overflow-wrap:anywhere;color:#ffb4b4}#note:empty{margin:0}</style>
 <h1>Bloodwork bridge</h1>
 <div id="status"></div>
 <label><input type="checkbox" id="enabled"> Let a local agent drive this browser</label>
-<label>Sites it may open, read and click, one per line<textarea id="sites" rows="5" placeholder="example.com"></textarea><small>https only, except on this machine: for plain http elsewhere, write http://. Without a port, only the usual one: write any other, as in 127.0.0.1:8765.</small></label>
+<label>Sites it may open, read and click, one per line or with commas<textarea id="sites" rows="5" placeholder="example.com"></textarea><small>https only, except on this machine: for plain http elsewhere, write http://. Without a port, only the usual one: write any other, as in 127.0.0.1:8765.</small></label>
 <label><input type="checkbox" id="useMyTabs"> Also let it use my own tabs on those sites<small>Protection is weaker in your own tabs. Leave this off unless you need it.</small></label>
 <button id="save">Save</button>
+<p id="note" role="status"></p>
 <script src="popup.js"></script>
