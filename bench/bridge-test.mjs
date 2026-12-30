@@ -191,12 +191,12 @@ try {
   }
   const value = (id) => popup(`document.getElementById('${id}').value`);
   const note = () => popup(`document.getElementById('note').textContent`);
-  await save(true, 'linkedin.com,x.com, example.org', false);
-  check((await value('sites')) === 'linkedin.com\nx.com\nexample.org', 'commas separate entries', await value('sites'));
-  await save(true, 'linkedin. com\n*.youtube.com\nbücher.example\n168.1.1\nhttps://x.com?ref=1\nuser@x.com\nx.com.\nshop.example', false);
+  await save(true, 'one.example,two.example, three.example', false);
+  check((await value('sites')) === 'one.example\ntwo.example\nthree.example', 'commas separate entries', await value('sites'));
+  await save(true, 'mall. com\n*.wild.example\nbücher.example\n168.1.1\nhttps://two.example?ref=1\nuser@two.example\ntwo.example.\nshop.example', false);
   check((await value('sites')) === 'shop.example', 'entries that can match nothing are not saved', await value('sites'));
   const left = await note();
-  check(['Left out, not saved', 'linkedin. (', 'com (', '*.youtube.com (', 'write it as xn--bcher-kva.example', '168.1.1 (', 'x.com?ref=1 (', 'user@x.com (', 'x.com. ('].every((part) => left.includes(part)), 'and each is named', left);
+  check(['Left out, not saved', 'mall. (', 'com (', '*.wild.example (', 'write it as xn--bcher-kva.example', '168.1.1 (', 'two.example?ref=1 (', 'user@two.example (', 'two.example. ('].every((part) => left.includes(part)), 'and each is named', left);
   await save(true, 'co.uk github.io', false);
   check((await note()).includes('Not one website: co.uk, github.io'), 'a shared suffix is questioned', await note());
   await save(true, 'plain.example', false);
