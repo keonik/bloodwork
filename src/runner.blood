@@ -4,7 +4,6 @@ pub struct Outcome {
     pub index: u64,
     pub ms: f64,
     pub setup_ms: f64,
-    /// `""` when the case passed.
     pub error: str,
 }
 
@@ -12,9 +11,7 @@ pub struct RunConfig {
     pub base: str,
     pub workers: u64,
     pub timeout_ms: u64,
-    /// Directory for failure screenshots, or `""`.
     pub artifacts: str,
-    /// Directory for one Blood Record video per case, or `""`.
     pub shot: str,
     pub pace_ms: u64,
 }
@@ -28,7 +25,6 @@ priv fn run_case(mut page: Page, k: Case, index: u64, total: u64, cfg: RunConfig
         if page.kind == .Cdp {
             page.tabs[0].reset()
             page.tabs[0].open_page()?
-            // Only while there is another case to use it.
             if index + 1 < total { page.tabs[0].prepare_spare()? }
             if !cfg.shot.is_empty() {
                 page.tabs[0].shot_start("${cfg.shot}/${slug(k.name)}.mp4", cfg.pace_ms)?
@@ -50,7 +46,6 @@ priv fn run_case(mut page: Page, k: Case, index: u64, total: u64, cfg: RunConfig
             if !cfg.artifacts.is_empty() {
                 try {
                     mkdirs(cfg.artifacts)?
-                    // No pixels headless, so keep the page itself.
                     if page.kind == .Headless {
                         write_text("${cfg.artifacts}/${slug(k.name)}.html", page.web[0].html())?
                     } else {
@@ -85,9 +80,6 @@ pub fn slug(s: str) -> str {
     std.text.from_utf8_lossy(out)
 }
 
-/// One worker: its own websocket, a fresh browser context per case. With `url` empty it
-/// launches a browser of its own, which is what lets parallel workers scale: one browser
-/// process creates contexts one at a time.
 priv fn work(url: str, dir: str, bin: str, headed: bool, cases: Vec<Case>, next: std.sync.Atomic<u64>, cfg: RunConfig) -> Vec<Outcome> needs { Env, std.tasks.Tasks } {
     let done: Vec<Outcome> = []
     try {
@@ -126,8 +118,6 @@ pub fn Page.close(move p: Page) needs { Env } {
     Vec.drain_with(move tabs) { move t => t.hangup() }
 }
 
-/// Runs `cases` across `cfg.workers` parallel workers. `urls` are warm browsers to share out;
-/// when empty, each worker launches `bin`.
 pub fn run_cdp(urls: Vec<str>, dir: str, bin: str, headed: bool, cases: Vec<Case>, cfg: RunConfig) -> Vec<Outcome> needs { Env, std.tasks.Tasks } {
     let next: std.sync.Atomic<u64> = std.sync.Atomic.new(0)
     let n = std.num.min(std.num.max(cfg.workers, 1), cases.len())
@@ -154,7 +144,6 @@ pub fn run_safari(port: u16, cases: Vec<Case>, cfg: RunConfig) -> Vec<Outcome> n
             let out = run_case(mut page, cases[i], i, cases.len(), cfg)
             page.safari.close()?
             page.close()
-            // A Safari test's context is its whole WebDriver session, so time it too.
             all.push(Outcome { index: i, ms: ms_since(start), setup_ms: opened, error: out.error.clone() })
         } catch {
             Fail { msg } => all.push(Outcome { index: i, ms: 0.0, setup_ms: 0.0, error: msg }),
@@ -163,8 +152,6 @@ pub fn run_safari(port: u16, cases: Vec<Case>, cfg: RunConfig) -> Vec<Outcome> n
     all
 }
 
-/// Headless cases share nothing, so each worker just takes the next one. A case's context is a
-/// new document and cookie jar.
 pub fn run_headless(cases: Vec<Case>, cfg: RunConfig) -> Vec<Outcome> needs { Env, std.tasks.Tasks } {
     let next: std.sync.Atomic<u64> = std.sync.Atomic.new(0)
     let n = std.num.min(std.num.max(cfg.workers, 1), cases.len())
@@ -196,7 +183,6 @@ priv fn headless_case(cases: Vec<Case>, i: u64, cfg: RunConfig) -> Outcome needs
     }
 }
 
-/// How one test fared over all the times it ran.
 pub struct Verdict {
     pub index: u64,
     pub passed: u64,
@@ -206,7 +192,6 @@ pub struct Verdict {
     pub error: str,
 }
 
-/// Folds runs into one verdict per test. `origin[i]` is the test that run `i` of `results` was.
 pub fn tally(mut verdicts: Vec<Verdict>, origin: Vec<u64>, results: Vec<Outcome>) {
     for r in results {
         if r.index >= origin.len() { continue }

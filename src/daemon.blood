@@ -6,7 +6,6 @@ pub fn socket_path() -> str needs { std.sys.Env, std.sys.Fs } fails { Fail } {
     "${state_dir()?}/daemon.sock"
 }
 
-/// Newline-framed reads from a socket or stdin.
 pub struct LineBuf {
     pub bytes: std.bytes.Bytes,
     pub start: u64,
@@ -52,7 +51,6 @@ pub fn recv_line(fd: std.os.Fd, mut b: LineBuf) -> Option<str> needs { Env } {
     }
 }
 
-/// One JSON-RPC call to a running daemon; `.None` when none is listening.
 pub fn daemon_call(method: str, params: str) -> Option<str> needs { std.sys.Env, Env, std.sys.Unix } fails { Fail } {
     let path = socket_path()?
     if !exists(path) { return .None }
@@ -75,7 +73,6 @@ pub fn daemon_call(method: str, params: str) -> Option<str> needs { std.sys.Env,
     }
 }
 
-/// `{"args":[...]}` as strings.
 pub fn str_list(json: str, key: str) -> Vec<str> {
     let out: Vec<str> = []
     let b: [u8] = json
@@ -94,9 +91,7 @@ pub fn str_list(json: str, key: str) -> Vec<str> {
 }
 
 priv struct Served {
-    /// The first browser, which agent sessions use.
     url: str,
-    /// Every warm browser as a JSON array, for test workers to share out.
     urls: str,
     browser: str,
     pid: u32,
@@ -186,8 +181,6 @@ priv fn accept_loop(listener: std.os.Fd, info: Served, stop: std.sync.Atomic<u64
     }
 }
 
-/// Keeps one browser warm and serves fresh contexts over a unix socket until `shutdown`,
-/// SIGINT or SIGTERM.
 pub fn serve(found: Found, headed: bool, count: u64) needs { std.sys.Env, Env, std.sys.Unix, std.sys.Signals, std.tasks.Tasks } fails { Fail } {
     if daemon_call("browser.info", "{}")? is .Some(_) { fail die("a daemon is already running") }
     let path = socket_path()?
@@ -226,7 +219,6 @@ pub fn serve(found: Found, headed: bool, count: u64) needs { std.sys.Env, Env, s
     }
 }
 
-/// Waits up to 50ms for a stop signal; a broken watcher counts as one, so the browser is stopped.
 priv fn signalled(w: std.sys.SignalWatcher) -> bool needs { std.sys.Signals } {
     try {
         std.sys.Signals.wait(w, .Some(50000000))? is .Some(_)

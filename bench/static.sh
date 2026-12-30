@@ -1,6 +1,4 @@
 #!/bin/sh
-# The headless engine against headless Chrome on server-rendered pages. Run from the repo root
-# after `blood build bloodwork.main -o build/bwork` and `build/bwork install headless-shell`.
 set -eu
 log=$(mktemp)
 node examples/serve.mjs 0 > "$log" & server=$!
@@ -17,5 +15,4 @@ for br in headless headless-shell chrome; do
   done
   calm; echo "$br, operations"; build/bwork bench $base --browser $br
 done
-# `ps` sampling misses a process this short-lived.
 for f in static1 static50; do /usr/bin/time -l build/bwork test --browser headless --base $base bench/$f.bwork; done

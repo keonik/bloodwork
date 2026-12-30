@@ -1,9 +1,3 @@
-// Runs the tasks with an agent and scores them.
-//   node eval/run.mjs claude haiku|sonnet|... [--only id,id]
-//   node eval/run.mjs claude-full haiku        (the ordinary `bwork mcp` surface, to compare)
-//   BLOOD_LITE_BASE_URL=... BLOOD_LITE_API_KEY=... node eval/run.mjs lite MODEL [--only id,id]
-// SIGTERM stops it cleanly; the task it was on leaves nothing behind, so --only can redo it.
-// Writes eval/traces/<model>/<task>.jsonl (a summary line, then one line per tool call).
 import { spawn } from 'node:child_process';
 import http from 'node:http';
 import https from 'node:https';
@@ -27,7 +21,6 @@ const MAX_TURNS = 20;
 const system = 'You operate a web browser with the tools given. Start with goto /. Every action returns the page as it is afterwards; elements have refs like e3. Do exactly what the task asks and no more. When done, reply with the answer or a one-line confirmation.';
 const names = full ? ['browser_goto', 'browser_snapshot', 'browser_click', 'browser_fill', 'browser_type', 'browser_press', 'browser_select', 'browser_wait'] : ['look', 'goto', 'click', 'fill', 'select', 'press'];
 const fullSystem = 'You operate a web browser with the tools given. Start with browser_goto /. browser_snapshot shows the page; elements have refs, used as the selector ref=N. Do exactly what the task asks and no more. When done, reply with the answer or a one-line confirmation.';
-// Stopped from outside: take the children down too and leave no trace for the unfinished task.
 const children = new Set();
 let current = null;
 for (const signal of ['SIGTERM', 'SIGINT']) {
@@ -50,8 +43,6 @@ function run(cmd, args, env, cwd) {
     child.on('close', (code) => { clearTimeout(timer); ok({ code, stdout, stderr }); });
   });
 }
-// Blood Lite's event stream carries no token counts, so a pass-through on loopback reads them
-// off the model server's replies. It forwards headers as they are and keeps none of them.
 async function meter(upstream) {
   const use = { requests: 0, input: 0, output: 0 };
   const target = new URL(upstream);
@@ -90,7 +81,6 @@ async function claude(prompt, base, trace, work) {
 }
 
 async function bloodLite(prompt, base, trace, work) {
-  // A home of its own, so the person's Blood Lite settings are neither read nor changed.
   const home = path.join(work, 'home');
   const ext = path.join(home, '.blood-lite/extensions/bwork');
   mkdirSync(ext, { recursive: true });

@@ -1,8 +1,3 @@
-// Kills bwork while its browser is starting and checks that the browser goes too.
-// Needs `blood build` and `build/bwork install headless-shell`. Run from the repo root:
-//   node bench/orphan-test.mjs [path to bwork]
-// The browser is run through a script that writes down its own PID before becoming the browser,
-// so every check is on a PID this test started. Nothing is looked up or killed by name.
 import { spawn } from 'node:child_process';
 import { chmodSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
@@ -17,7 +12,6 @@ const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { retu
 const until = async (test, ms) => { const end = Date.now() + ms; while (!test()) { if (Date.now() > end) return false; await sleep(2); } return true; };
 let failures = 0;
 
-// `then`: what the script does after noting its PID. `delay`: ms from that note to the kill.
 async function trial(name, then, signal, delay) {
   const dir = mkdtempSync(path.join(work, 'run.'));
   const note = path.join(dir, 'pid');
@@ -42,11 +36,9 @@ async function trial(name, then, signal, delay) {
 
 const runs = [];
 for (const signal of ['SIGKILL', 'SIGTERM']) {
-  // Never opens its port, so bwork is certain to be waiting for it when it dies.
   runs.push(() => trial('browser stuck starting', 'exec sleep 60', signal, 0));
   for (const delay of [0, 10, 30, 60, 100, 400]) runs.push(() => trial('headless shell', `exec '${real}' "$@"`, signal, delay));
 }
-// A few at a time: most of each trial is waiting.
 await Promise.all([0, 1, 2].map(async () => { while (runs.length) await runs.shift()(); }));
 rmSync(work, { recursive: true, force: true });
 console.log(failures ? `${failures} failed` : 'all passed');

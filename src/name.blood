@@ -1,11 +1,7 @@
 namespace bloodwork
 
-/// The product's names, in one place: a rename touches this file, `package.blood` and the
-/// `namespace` lines.
 pub const PRODUCT: str = "Bloodwork"
 pub const CLI: str = "bwork"
-/// The recording and presentation layer.
-/// The one engine that is somebody else's: https://github.com/context-dot-dev/blood-browser
 pub const BLOOD_BROWSER: str = "blood-browser"
 pub const SHOT: str = "Blood Record"
 pub const VERSION: str = "0.1.0"

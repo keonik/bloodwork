@@ -1,4 +1,3 @@
-# Only actions every backend has: this one runs on Safari too.
 goto /
 
 test "fill, select, click"

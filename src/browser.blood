@@ -22,7 +22,6 @@ priv const CANDIDATES: [(str, str); 6] = [
     ("safari", "/usr/bin/safaridriver"),
 ]
 
-/// Installed browsers, best first. `headless` is always listed and always last.
 pub fn detect() -> Vec<Found> needs { std.sys.Fs, std.sys.Env } {
     let out: Vec<Found> = []
     for c in CANDIDATES {
@@ -30,7 +29,6 @@ pub fn detect() -> Vec<Found> needs { std.sys.Fs, std.sys.Env } {
             out.push(Found { name: c.0.clone(), path: c.1.clone(), kind: if c.0 == "safari" { .Safari } else { .Cdp } })
         }
     }
-    // What `bwork install` fetched comes after anything the system already has.
     let dir = browsers_dir()
     for name in ["chromium", "headless-shell"] {
         let at = installed_path(dir, name)
@@ -47,7 +45,6 @@ pub fn detect() -> Vec<Found> needs { std.sys.Fs, std.sys.Env } {
     out
 }
 
-/// What `bwork install` fetched, else `~/.local/bin`, else `PATH`.
 priv fn blood_browser(dir: str) -> Option<str> needs { std.sys.Fs, std.sys.Env } {
     let at = installed_path(dir, BLOOD_BROWSER)
     if exists(at) {
@@ -61,7 +58,6 @@ priv fn blood_browser(dir: str) -> Option<str> needs { std.sys.Fs, std.sys.Env }
     let dirs: Vec<str> = ["${std.sys.Env.var("HOME") ?? ""}/.local/bin"]
     for d in (std.sys.Env.var("PATH") ?? "").split(":") { dirs.push(d.clone()) }
     for d in dirs {
-        // A relative entry would run whatever the current directory holds.
         if !d.starts_with("/") { continue }
         let path = "$d/$BLOOD_BROWSER"
         if exists(path) { return .Some(path) }
@@ -69,8 +65,6 @@ priv fn blood_browser(dir: str) -> Option<str> needs { std.sys.Fs, std.sys.Env }
     .None
 }
 
-/// The first of `installed` that `name` asks for. `auto` takes the first Chromium, else the
-/// built-in engine; Safari and Blood Browser are only by name.
 pub fn choose(installed: Vec<Found>, name: str) -> Option<Found> {
     let chromium = installed.filter { f => f.kind == .Cdp && f.name != BLOOD_BROWSER }.len() > 0
     for f in installed {
@@ -80,7 +74,6 @@ pub fn choose(installed: Vec<Found>, name: str) -> Option<Found> {
     .None
 }
 
-/// The browser `--browser NAME` asks for; an absolute path is taken as a Chromium binary.
 pub fn pick(name: str) -> Found needs { std.sys.Fs, std.sys.Env } fails { Fail } {
     if name.starts_with("/") {
         return Found { name: "custom", path: name.clone(), kind: .Cdp }
@@ -96,7 +89,6 @@ pub fn state_dir() -> str needs { std.sys.Env, std.sys.Fs } fails { Fail } {
     dir
 }
 
-/// A Chromium this process started. Only this PID is ever signalled.
 pub linear struct Browser {
     pub child: std.sys.IoChild,
     pub url: str,
@@ -104,12 +96,6 @@ pub linear struct Browser {
     pub pid: u32,
 }
 
-/// A killed `bwork` cannot stop its browser, and clients do kill: an MCP host ends its server
-/// with a signal. So the browser is started by a shell that first leaves a watcher behind, then
-/// becomes the browser (`exec`, same PID). There is no moment when the browser runs unwatched.
-/// The watcher kills the browser and removes its profile if `bwork` goes first, ignores signals
-/// meant for the group, and ends within a second of the browser.
-/// Arguments: this process's PID as `$0`, the profile, then the browser's command line.
 priv const WATCHED: str = r##"b=$$ p=$1; shift
 (trap '' HUP INT TERM
 while kill -0 $b; do kill -0 $0 || { kill $b; sleep 1; rm -rf "$p"; break; }; sleep 1; done) >/dev/null 2>&1 &
@@ -119,10 +105,7 @@ pub fn launch(bin: str, headed: bool) -> Browser needs { std.sys.Env, Env, std.t
     launch_in(state_dir()?, bin, headed)?
 }
 
-/// `launch` with the state directory already known, for workers, which cannot read the
-/// environment.
 pub fn launch_in(dir: str, bin: str, headed: bool) -> Browser needs { Env, std.tasks.Tasks } fails { Fail } {
-    // The shell would only report a missing browser to the log.
     if !exists(bin) { fail die("cannot start $bin: no such file") }
     let profile = "$dir/profile-${std.sys.Process.pid()}-${std.sys.Clock.now()}"
     mkdirs(profile)?
@@ -188,9 +171,6 @@ pub fn launch_in(dir: str, bin: str, headed: bool) -> Browser needs { Env, std.t
     }
 }
 
-/// Kills this launch's own PID and removes its profile. A graceful `Browser.close` takes about
-/// two seconds and the profile is thrown away, so there is nothing to save; Chrome's helper
-/// processes exit on their own when the parent goes.
 pub fn Browser.stop(move b: Browser) needs { Env, std.tasks.Tasks } {
     let Browser { child, profile, .. } = move b
     std.sys.IoChild.abort(move child)
@@ -229,4 +209,10 @@ test "blood-browser is picked by name and never by auto" {
     assert picked(no_chrome, "auto") == "headless"
     let without: Vec<Found> = [fake("headless", .Headless)]
     assert choose(without, BLOOD_BROWSER) is .None
+}
+
+test "safari is picked by name and never by auto" {
+    let only: Vec<Found> = [fake("safari", .Safari), fake("headless", .Headless)]
+    assert picked(only, "auto") == "headless"
+    assert picked(only, "safari") == "safari"
 }

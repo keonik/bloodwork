@@ -1,10 +1,7 @@
 namespace bloodwork
 
-/// Everything a driver action needs from the machine. Spelled out rather than `std.sys.Host`
-/// so that only shareable services cross into parallel test workers.
-pub bundle Env = { std.sys.SystemFs, std.sys.Clock.Live, std.sys.SystemProcess, std.sys.Net.Live, std.sys.Dns.Live, std.sys.Poll.Live, std.sys.SystemStdio, std.sys.Random.Live, std.sys.TlsRoots.Live, http.DnsLookup }
+pub bundle Env = { std.sys.SystemFs, std.sys.Clock.Live, std.sys.SystemProcess, std.sys.Net.Live, std.sys.Dns.Live, std.sys.Poll.Live, std.sys.SystemStdio, std.sys.Random.Live, std.sys.TlsRoots.Live, http.DnsLookup, tls.Unaudited }
 
-/// The one failure type of the driver: a message a person can act on.
 @derive(std.Show)
 pub struct Fail {
     pub msg: str
@@ -14,7 +11,6 @@ pub fn die(msg: str) -> Fail { Fail { msg: msg.clone() } }
 
 pub fn now_ns() -> u64 needs { std.sys.Clock } { std.sys.Clock.now() }
 
-/// `s` as a JSON string literal, quotes included.
 pub fn q(s: str) -> str {
     let w = std.json.Writer.new()
     w.str(s)
@@ -30,7 +26,6 @@ pub fn fmt_ms(ms: f64) -> str {
     "${tenths / 10}.${tenths % 10}ms"
 }
 
-/// String field of a JSON object, or `""` when absent or not a string.
 pub fn jstr(json: str, key: str) -> str {
     let b: [u8] = json
     try {
@@ -40,7 +35,6 @@ pub fn jstr(json: str, key: str) -> str {
     }
 }
 
-/// Raw JSON text at a dotted `path` of object keys, or `""`.
 pub fn jraw(json: str, path: str) -> str {
     let b: [u8] = json
     let keys = path.split(".")
@@ -57,7 +51,6 @@ priv fn jdig(cur: std.json.Cursor, keys: Vec<str>, i: u64) -> str fails { std.js
     jdig(cur.field(keys[i])?, keys, i + 1)?
 }
 
-/// String at a dotted `path`, unescaped, or `""`.
 pub fn jpath(json: str, path: str) -> str {
     let raw = jraw(json, path)
     if raw.starts_with("\"") {

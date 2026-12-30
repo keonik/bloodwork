@@ -273,7 +273,7 @@ try {
   browser.kill();
   await new Promise((ok) => (browser.exitCode === null ? browser.once('exit', ok) : ok()));
   site.close();
-  rmSync(work, { recursive: true, force: true });
+  rmSync(work, { recursive: true, force: true, maxRetries: 10 });
 }
 console.log(failures ? `${failures} FAILED` : 'all passed');
 process.exitCode = failures ? 1 : 0;

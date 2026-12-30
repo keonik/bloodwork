@@ -2,14 +2,10 @@ namespace bloodwork
 
 priv const MAX_HOPS: u64 = 20
 
-/// The Blood headless engine: HTTP, cookies, redirects and forms over aloha-html's DOM. No scripts,
-/// no layout and no pixels. One `Web` is one isolated context.
 pub struct Web {
     pub doc: aloha.Document,
-    /// `""` until the first `goto`.
     pub url: str,
     pub jar: http.CookieJar,
-    /// The element last clicked or typed into, or `0`.
     pub focus: u32,
     pub net: Vec<str>,
 }
@@ -45,7 +41,6 @@ priv fn path_of(target: str) -> str {
 
 priv fn now_secs() -> i64 needs { std.sys.Clock } { std.sys.Clock.wall().ns / 1_000_000_000i64 }
 
-/// One request without following anything.
 priv fn exchange(req: http.ClientRequest) -> http.ClientResponse needs { Env } fails { Fail } {
     let config = http.ClientFetchConfig { allow_http: true, allow_private_ips: true }
     try {
@@ -105,7 +100,6 @@ priv fn Web.request(mut w: Web, method: str, url: str, form: str) -> Fetched nee
     fail die("more than $MAX_HOPS redirects, last to $at")
 }
 
-/// `href` against `base`, as a full URL. A fragment is kept for `expect url`.
 priv fn resolve(base: str, href: str) -> str fails { Fail } {
     let link = href.trim()
     let hash = link.find("#") ?? link.len()
@@ -129,9 +123,6 @@ priv fn Web.load(mut w: Web, method: str, url: str, form: str) needs { Env } fai
     w.focus = 0
 }
 
-// ---- DOM reads -----------------------------------------------------------
-
-/// The node after `n` in tree order within `scope`, or `0`.
 priv fn Web.following(w: Web, n: u32, scope: u32) -> u32 {
     let first = w.doc.first_child(n)
     if first != 0 { return first }
@@ -181,7 +172,6 @@ priv fn lower(s: str) -> str {
     std.text.from_utf8_lossy(out)
 }
 
-/// Only what HTML alone says: stylesheets are not applied.
 priv fn Web.visible(w: Web, n: u32) -> bool {
     let at = n
     let child: u32 = 0
@@ -224,7 +214,6 @@ priv fn Web.option_value(w: Web, option: u32) -> str {
     w.doc.attribute(option, "value") ?? w.doc.text_content(option).trim().clone()
 }
 
-/// What a script would read as `.value`.
 priv fn Web.value(w: Web, n: u32) -> str {
     match w.tag(n) {
         "input" => w.attr(n, "value"),
@@ -256,7 +245,6 @@ priv fn Web.interactive(w: Web, n: u32) -> bool {
 
 priv fn Web.contains(w: Web, outer: u32, inner: u32) -> bool { w.doc.is_inclusive_ancestor(outer, inner) }
 
-/// The same choice the in-page `find` makes for a CSS or `text=` selector.
 priv fn Web.find(w: Web, sel: str) -> Option<u32> fails { Fail } {
     if w.url.is_empty() { fail die("nothing is loaded yet: goto first") }
     if sel.starts_with("ref=") {
@@ -296,7 +284,6 @@ priv fn Web.find(w: Web, sel: str) -> Option<u32> fails { Fail } {
     .None
 }
 
-/// Every element a CSS selector matches, shown or not.
 priv fn Web.matches(w: Web, sel: str) -> Vec<u32> fails { Fail } {
     let compiled = try {
         aloha.compile(sel)?
@@ -308,7 +295,6 @@ priv fn Web.matches(w: Web, sel: str) -> Vec<u32> fails { Fail } {
 
 priv fn Web.count(w: Web, sel: str) -> u64 fails { Fail } { w.matches(sel)?.len() }
 
-/// The one element an action means: a CSS selector matching several is refused.
 priv fn Web.one(w: Web, sel: str) -> u32 fails { Fail } {
     if !sel.starts_with("text=") && !sel.starts_with("ref=") {
         let shown: u64 = 0
@@ -320,7 +306,6 @@ priv fn Web.one(w: Web, sel: str) -> u32 fails { Fail } {
     w.need(sel)?
 }
 
-/// Appended to failures on pages that carry scripts, the usual reason something is missing.
 priv fn Web.js_hint(w: Web) -> str {
     let scripts: u64 = 0
     for n in w.elements(w.doc.root()) {
@@ -337,8 +322,6 @@ priv fn Web.need(w: Web, sel: str) -> u32 fails { Fail } {
     if w.find(sel)? is .Some(n) { return n }
     fail die("no element matches $sel${w.js_hint()}")
 }
-
-// ---- actions -------------------------------------------------------------
 
 priv fn form_escape(s: str, mut out: str) {
     let b: [u8] = s.replace("\r\n", "\n").replace("\n", "\r\n")
@@ -393,7 +376,6 @@ priv fn Web.is_submit(w: Web, n: u32) -> bool {
     tag == "input" && (w.input_type(n) == "submit" || w.input_type(n) == "image")
 }
 
-/// Would a browser block this submission? Only `required` and a missing `@` are checked.
 priv fn Web.invalid(w: Web, controls: Vec<u32>) -> bool {
     for n in controls {
         if w.disabled(n) { continue }
@@ -408,7 +390,6 @@ priv fn Web.invalid(w: Web, controls: Vec<u32>) -> bool {
     false
 }
 
-/// Submits `form` as if `submitter` (or `0`) had been activated.
 priv fn Web.submit(mut w: Web, form: u32, submitter: u32) needs { Env } fails { Fail } {
     let method = lower(if submitter != 0 && w.has(submitter, "formmethod") { w.attr(submitter, "formmethod") } else { w.attr(form, "method") })
     if method == "dialog" { fail die("a dialog form needs JavaScript-capable rendering; use --browser chrome") }
@@ -466,7 +447,6 @@ priv fn needs_js(sel: str, why: str) -> Fail {
     die("clicking $sel $why, so it needs JavaScript; use --browser chrome")
 }
 
-/// The default action of a click, the only kind there is without scripts.
 priv fn Web.activate(mut w: Web, n: u32, sel: str) needs { Env } fails { Fail } {
     let at = n
     while at != 0 && w.doc.kind(at) == .Element {
@@ -654,8 +634,6 @@ priv fn Web.download(mut w: Web, sel: str, dir: str) -> str needs { Env } fails 
     out
 }
 
-// ---- snapshot --------------------------------------------------------------
-
 priv fn collapse(s: str) -> str {
     let out: Vec<u8> = []
     let b: [u8] = s
@@ -769,7 +747,6 @@ priv fn Web.walk(w: Web, n: u32, depth: u64, named: bool, mut out: str) {
     }
 }
 
-/// `visible`, given that `parent` already is.
 priv fn Web.visible_here(w: Web, n: u32, parent: u32) -> bool {
     let tag = w.tag(n)
     if tag == "head" || tag == "script" || tag == "style" || tag == "template" || w.has(n, "hidden") { return false }
@@ -786,7 +763,6 @@ pub fn Web.snapshot(w: Web) -> str {
     out
 }
 
-/// A CSS or `text=` selector that finds `ref=N` again, for generated tests.
 pub fn Web.stable_selector(w: Web, sel: str) -> str fails { Fail } {
     let n = w.need(sel)?
     let id = w.attr(n, "id")
@@ -823,7 +799,6 @@ pub fn Web.perform(mut w: Web, c: Cmd, o: Opts) -> str needs { Env } fails { Fai
         "press" => { w.press(c.arg(0)?)? },
         "select" => { w.choose(c.arg(0)?, c.arg(1)?)? },
         "wait" => {
-            // Nothing changes on its own here, so a wait is only a presence check.
             let what = c.arg(0)?
             if what != "networkidle" && parse_u64_or(what, 0) == 0 {
                 let _ = w.need(what)?
@@ -855,7 +830,7 @@ test "links resolve against the page" {
 }
 
 test "find and snapshot read what HTML shows" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, http.DnsLookup, tls.Unaudited } {
         let w = Web.new()?
         w.doc = aloha.parse("<title>T</title><p hidden id=h>no</p><a href=/x><b>Go</b></a><p>Go away</p>")
         w.url = "http://h/"
@@ -863,5 +838,71 @@ test "find and snapshot read what HTML shows" {
         let hit = w.need("text=Go")?
         assert w.tag(w.closest(hit, "a")) == "a"
         assert w.snapshot().contains("link \"Go\"")
+    }
+}
+
+test "headless applies no stylesheet: only hidden and inline style hide an element" {
+    provide { std.sys.Host } {
+        let w = Web.new()?
+        w.doc = aloha.parse("<style>#a{display:none}</style><p id=a>x</p><p id=b style='display: none'>y</p><p id=c hidden>z</p>")
+        w.url = "http://h/"
+        assert w.find("#a")?.is_some()
+        assert w.find("#b")?.is_none()
+        assert w.find("#c")?.is_none()
+    }
+}
+
+test "text= takes an exact match over a partial one, and a control over plain text, as the in-page find does" {
+    provide { std.sys.Host } {
+        let w = Web.new()?
+        w.doc = aloha.parse("<p id=part>Go away</p><p id=plain>Go</p><button id=control>Go</button>")
+        w.url = "http://h/"
+        assert w.attr(w.need("text=Go")?, "id") == "control"
+        w.doc = aloha.parse("<p id=part>Go away</p><p id=plain>Go</p>")
+        assert w.attr(w.need("text=Go")?, "id") == "plain"
+    }
+}
+
+test "an action refuses a css selector matching several visible elements, and hidden ones do not count" {
+    provide { std.sys.Host } {
+        let w = Web.new()?
+        w.doc = aloha.parse("<i class=a>1</i><i class=a>2</i><b class=b>1</b><b class=b hidden>2</b>")
+        w.url = "http://h/"
+        let refused = try { w.one(".a")? } catch { Fail { .. } => 0, }
+        assert refused == 0
+        assert w.one(".b")? != 0
+    }
+}
+
+test "only required and a missing @ block a form submission" {
+    provide { std.sys.Host } {
+        let w = Web.new()?
+        w.url = "http://h/"
+        w.doc = aloha.parse("<form><input type=number min=5 value=1><input pattern='[0-9]+' value=abc><input minlength=5 value=a></form>")
+        assert !w.invalid(w.controls(w.need("form")?))
+        w.doc = aloha.parse("<form><input required></form>")
+        assert w.invalid(w.controls(w.need("form")?))
+        w.doc = aloha.parse("<form><input type=email value=ada></form>")
+        assert w.invalid(w.controls(w.need("form")?))
+    }
+}
+
+test "a headless wait never sleeps: a time or networkidle returns at once, a selector must already be there" {
+    provide { std.sys.Host, http.DnsLookup, tls.Unaudited } {
+        let w = Web.new()?
+        w.url = "http://h/"
+        w.doc = aloha.parse("<p id=a>x</p>")
+        let start = std.sys.Clock.now()
+        let _ = w.perform(Cmd { verb: "wait", args: ["60000"] }, Opts {})?
+        let _ = w.perform(Cmd { verb: "wait", args: ["networkidle"] }, Opts {})?
+        let _ = w.perform(Cmd { verb: "wait", args: ["#a"] }, Opts {})?
+        let missing = try {
+            let _ = w.perform(Cmd { verb: "wait", args: ["#b"] }, Opts {})?
+            false
+        } catch {
+            Fail { .. } => true,
+        }
+        assert missing
+        assert ms_since(start) < 1000.0
     }
 }

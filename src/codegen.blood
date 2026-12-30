@@ -1,6 +1,5 @@
 namespace bloodwork
 
-/// A JS function from an element to the most stable selector we can give it.
 pub const SELECTOR_JS: str = r##"(e=>{const uniq=s=>{try{return document.querySelectorAll(s).length===1}catch{return false}};
 if(e.id&&uniq('#'+CSS.escape(e.id)))return '#'+CSS.escape(e.id);const tag=e.tagName.toLowerCase();
 for(const a of ['data-testid','data-test','name','aria-label','placeholder']){const v=e.getAttribute(a);if(v){const s=tag+'['+a+'='+JSON.stringify(v)+']';if(uniq(s))return s}}
@@ -9,7 +8,6 @@ const path=[];for(let n=e;n&&n.nodeType===1&&n!==document.body;n=n.parentElement
 let i=1;for(let s=n.previousElementSibling;s;s=s.previousElementSibling)if(s.tagName===n.tagName)i++;path.unshift(n.tagName.toLowerCase()+':nth-of-type('+i+')')}
 return 'body > '+path.join(' > ')})"##
 
-/// Reports a person's clicks, edits and Enter presses through the `__step` binding.
 priv const LISTENER_JS: str = r##"(()=>{if(window.__listening)return;window.__listening=true;const last=new WeakMap();
 const send=(...a)=>window.__step(JSON.stringify(a));const typed=e=>e.matches('textarea,input:not([type]),input[type=text],input[type=email],input[type=password],input[type=search],input[type=url],input[type=tel],input[type=number]')||e.isContentEditable;
 const fill=e=>{const v=e.isContentEditable?e.textContent:e.value;if(last.get(e)!==v){last.set(e,v);send('fill',SEL(e),v)}};
@@ -39,13 +37,11 @@ pub fn Tab.listen(mut t: Tab) needs { Env } fails { Fail } {
     let _ = t.call("Page.addScriptToEvaluateOnNewDocument", "{\"source\":${q(script)}}")?
 }
 
-/// Moves the reported actions into `log`.
 pub fn Tab.take_steps(mut t: Tab, mut log: Vec<Cmd>) fails { Fail } {
     for i in 0..t.actions.len() { log.push(step_of(t.actions[i])?) }
     t.actions.clear()
 }
 
-/// The part of a URL a generated test asserts on: path and query, or `""` for none.
 pub fn url_path(url: str) -> str {
     let after = url.find("://") catch { std.NotFound { .. } => url.len(), }
     if after == url.len() { return "" }
@@ -54,8 +50,6 @@ pub fn url_path(url: str) -> str {
     rest[slash..].clone()
 }
 
-/// A test from an action trace (one JSON object per line, as `mcp --trace` writes): the actions
-/// that worked, and an `expect url` wherever one of them moved the page.
 pub fn from_trace(trace: str) -> Vec<Cmd> {
     let out: Vec<Cmd> = []
     let at = ""

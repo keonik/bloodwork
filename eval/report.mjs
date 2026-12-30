@@ -1,4 +1,3 @@
-// Sums up eval/traces: one line per model, then its failures and failed tool calls.
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 const root = path.join(path.dirname(new URL(import.meta.url).pathname), 'traces');

@@ -3,13 +3,11 @@ namespace bloodwork
 priv const ELEMENT_KEY: str = "element-6066-11e4-a52e-4f735466cecf"
 pub const SAFARI_ENABLE_HINT: str = "Safari automation is off. Run once, in a terminal: `sudo safaridriver --enable` (or tick Safari > Settings > Developer > Allow Remote Automation)."
 
-/// A WebDriver session. safaridriver allows one at a time, so Safari tests run serially.
 pub struct SafariPage {
     pub port: u16 = 0,
     pub session: str = "",
 }
 
-/// Starts safaridriver on `port` as a child of this process.
 pub fn safari_driver(port: u16) -> std.sys.IoChild needs { Env, std.tasks.Tasks } fails { Fail } {
     let cmd = std.sys.command("/usr/bin/safaridriver")
     std.sys.arg(mut cmd, "-p")
@@ -51,7 +49,6 @@ pub fn SafariPage.open(port: u16) -> SafariPage needs { Env } fails { Fail } {
     s
 }
 
-/// One WebDriver command in this session; returns the raw `value`.
 pub fn SafariPage.wd(s: SafariPage, method: str, path: str, body: str) -> str needs { Env } fails { Fail } {
     let (status, res) = local_http(s.port, method, "/session/${s.session}$path", body)?
     if status != 200 { fail die(jpath(res, "value.message")) }
@@ -72,7 +69,6 @@ priv fn SafariPage.script(s: SafariPage, src: str) -> str needs { Env } fails { 
     jraw(res, "ok")
 }
 
-/// `script`, run again while a navigation pulls the page out from under it.
 priv fn SafariPage.stable(s: SafariPage, src: str, timeout_ms: u64) -> str needs { Env } fails { Fail } {
     let deadline = std.sys.Clock.now() + timeout_ms * 1000000
     loop {
@@ -84,7 +80,6 @@ priv fn SafariPage.stable(s: SafariPage, src: str, timeout_ms: u64) -> str needs
         match move out {
             .Ok(v) => return v,
             .Err(e) => {
-                // safaridriver reports a torn-down page with no message at all.
                 let navigating = e.msg.is_empty() || e.msg.contains("navigat") || e.msg.contains("unloaded") || e.msg.contains("context")
                 if !navigating || std.sys.Clock.now() > deadline { fail e }
             },
@@ -167,9 +162,6 @@ pub fn SafariPage.perform(mut s: SafariPage, c: Cmd, o: Opts) -> str needs { Env
     ""
 }
 
-/// When its window is not on screen (locked Mac, sleeping display), safaridriver drops native
-/// clicks and some typed characters without an error. Then the page does the work itself: the
-/// same checks, but the events are not `isTrusted`.
 pub fn SafariPage.click(s: SafariPage, sel: str, o: Opts) needs { Env } fails { Fail } {
     let then = "e=>document.visibilityState==='visible'?e:(point(e)?(e.click(),'scripted'):null)"
     let v = s.stable(js("until(()=>{const e=find(${q(sel)});return e?(($then)(e)):null},${o.timeout_ms},${q(sel)})"), o.timeout_ms)?
@@ -198,7 +190,6 @@ pub fn SafariPage.press(s: SafariPage, key: str) needs { Env } fails { Fail } {
     let _ = s.wd("POST", "/element/$id/value", "{\"text\":${q(webdriver_key(key))}}")?
 }
 
-/// An approximation of an accessibility tree from the DOM, for engines that expose none.
 const DOM_SNAPSHOT: str = r##"(()=>{const roles={A:'link',BUTTON:'button',H1:'heading',H2:'heading',H3:'heading',INPUT:'textbox',SELECT:'combobox',TEXTAREA:'textbox',IMG:'image',NAV:'navigation',MAIN:'main',FORM:'form',LI:'listitem',UL:'list',LABEL:'label',P:'paragraph'};
 const out=[];const walk=(e,d)=>{const s=getComputedStyle(e);if(s.display==='none'||s.visibility==='hidden')return;
 let role=e.getAttribute('role')||roles[e.tagName];if(e.tagName==='INPUT'&&/^(button|submit)$/.test(e.type))role='button';if(e.tagName==='INPUT'&&/^(checkbox|radio)$/.test(e.type))role=e.type;

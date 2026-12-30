@@ -2,7 +2,7 @@
 
 > A stupidly fast way to find out your website is broken.
 
-A browser test driver written in [Blood](https://github.com/anomalyco/blood). One 3.3 MB binary (`bwork`: 3,254,274 bytes on Apple silicon, Blood 0.0.22), no Node.
+A browser test driver written in [Blood](https://github.com/anomalyco/blood). One 3.4 MB binary (`bwork`: 3,387,394 bytes on Apple silicon, Blood 0.0.27), no Node.
 
 ## Vision
 
@@ -10,12 +10,29 @@ Run browser tests near instantly, using whatever browser is already on the machi
 
 Speed comes first, and every speed claim here has a measured number beside it.
 
-## Use it
+## Set up
 
-Needs the [Blood](https://github.com/anomalyco/blood) toolchain (0.0.22) to build. The example server uses Node, and recording needs `ffmpeg` on `PATH` with `h264_videotoolbox` (macOS). Everything here has only been run on an Apple silicon Mac.
+You need an Apple silicon Mac with macOS 15 or later, the Xcode Command Line Tools (`xcode-select --install`) and Google Chrome. Nothing else has been run. Paste this into a terminal:
 
 ```sh
+git clone https://github.com/keonik/bloodwork.git
+cd bloodwork
+curl -fsSL https://raw.githubusercontent.com/anomalyco/blood/HEAD/tools/install/install.sh | sh -s -- --version 0.0.27
+export PATH="$HOME/.blood/bin:$PATH" BLOOD_CC=/usr/bin/clang
+blood pkg fetch
 blood build bloodwork.main -o build/bwork
+build/bwork --version
+```
+
+The result is `build/bwork`. The installer puts [Blood](https://github.com/anomalyco/blood) in `~/.blood` and makes this version your default; add the `export PATH` line to `~/.zshrc` to keep `blood` on your `PATH`. `BLOOD_CC` makes the build use Apple's clang, because another clang first on `PATH` can fail to link with `library 'System' not found`.
+
+To drive the Chrome you already use, carry on with [docs/real-browser.md](docs/real-browser.md). An installer that needs no build is ready for the first release: [docs/install.md](docs/install.md).
+
+## Use it
+
+The example server needs Node, and recording needs `ffmpeg` on `PATH` with `h264_videotoolbox` (macOS).
+
+```sh
 node examples/serve.mjs &                        # demo site on 127.0.0.1:8765
 build/bwork serve &                              # optional: warm browsers
 build/bwork test --base http://127.0.0.1:8765 -j 4 examples/smoke.bwork
