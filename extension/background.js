@@ -25,8 +25,12 @@ function allowed(url, sites) {
     const plain = entry.startsWith('http://');
     const s = plain ? entry.slice(7) : entry;
     if (!secure && !plain && !local) return false;
+    const name = s.replace(/:\d+$/, '');
+    if (name !== 'localhost' && !name.startsWith('[') && !/[^.]\.[^.]/.test(name)) return false;
+    if (/^[\d.]+$/.test(name) && !/^(\d+\.){3}\d+$/.test(name)) return false;
     // Without a port: the default one only, and subdomains too.
-    return /:\d+$/.test(s) ? written === s : u.port === '' && (u.hostname === s || u.hostname.endsWith('.' + s));
+    if (/:\d+$/.test(s)) return written === s;
+    return u.port === '' && (u.hostname === s || (!/^[\d.]+$/.test(u.hostname) && u.hostname.endsWith('.' + s)));
   });
 }
 /** The entry that would let `url` in, which is what the person is told to add. */
@@ -37,7 +41,27 @@ const entryFor = (url) => {
     return u.protocol === 'http:' && !allowed(url, [u.host]) ? `http://${u.host}` : u.host;
   } catch { return url; }
 };
-const blocked = (url) => new Error(`${entryFor(url)} is not on the allow list; the person at this browser can add it in the Bloodwork popup`);
+const blocked = (url) => {
+  const entry = entryFor(url);
+  const can = allowed(url, [entry]) ? 'the person at this browser can add it in the Bloodwork popup' : 'and no entry can allow it: the list takes full names, addresses and localhost';
+  return new Error(`${entry} is not on the allow list; ${can}`);
+};
+const SHARED = /^((co|com|net|org|ac|gov|edu)\.[a-z]{2}|(github|gitlab)\.io|(pages|workers)\.dev|(vercel|netlify|web)\.app|(appspot|herokuapp|amazonaws|azurewebsites|blogspot)\.com|cloudfront\.net)$/;
+const flaw = (entry) => {
+  const plain = entry.startsWith('http://');
+  const s = plain ? entry.slice(7) : entry;
+  const name = s.replace(/:\d+$/, '');
+  if (s.includes('*')) return 'no wildcards: a name already covers its subdomains';
+  if (name !== 'localhost' && !name.startsWith('[') && !/[^.]\.[^.]/.test(name)) return 'a name without a dot allows nothing, localhost apart';
+  if (/^[\d.]+$/.test(name) && !/^(\d+\.){3}\d+$/.test(name)) return 'part of an address allows nothing: write all four numbers';
+  if (name.startsWith('.') || name.endsWith('.')) return 'remove the dot at the start or end';
+  let host;
+  try { host = new URL(`http://${s}`).hostname; } catch { return 'not a site name'; }
+  if (/[^\x20-\x7e]/.test(name) && host !== name) return `write it as ${host}`;
+  if (/[^a-z0-9._:[\]-]/.test(s) || !allowed(`${plain ? 'http' : 'https'}://${s}`, [entry])) return 'matches no address: write a name, and a port if needed';
+  return '';
+};
+const check = (entry) => ({ entry, flaw: flaw(entry), shared: SHARED.test(entry.replace(/^http:\/\//, '')) });
 const off = () => new Error('the bridge is switched off');
 /** Why the settings no longer let this tab be touched, if they do not. */
 const refusal = (tab, now, mine) => {
@@ -146,6 +170,7 @@ chrome.debugger.onEvent.addListener(({ tabId }, method, { type, message } = {}) 
 });
 chrome.runtime.onMessage.addListener((m, _, reply) => {
   if (m === 'status') reply({ connected: !!port, lastError });
+  if (m?.check) reply(m.check.map(check));
 });
 sync();
 
