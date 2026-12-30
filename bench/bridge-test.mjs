@@ -114,7 +114,9 @@ try {
     await popup(`document.getElementById('enabled').checked=${enabled};document.getElementById('useMyTabs').checked=${mine};document.getElementById('sites').value=${JSON.stringify(sites)};document.getElementById('save').click()`);
     await sleep(600);
   };
+  for (let i = 0; i < 100 && (await popup(`document.getElementById('status').textContent`)) !== 'Off.'; i++) await sleep(100);
   await save(true, `127.0.0.1:${port}`, false);
+  for (let i = 0; i < 50 && !(await popup(`document.getElementById('status').textContent`)).includes('Connected'); i++) await sleep(100);
   check((await popup(`document.getElementById('status').textContent`)).includes('Connected'), 'popup reports connected', await popup(`document.getElementById('status').textContent`));
   says(call('tabs_list'), true, 'no tabs', 'starts with no tabs of its own');
 
