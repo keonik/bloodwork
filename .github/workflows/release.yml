@@ -37,12 +37,6 @@ jobs:
           version=${version#bwork }
           grep -qF "\"version\": \"$version\"" extension/manifest.json
           if [ "$GITHUB_REF_TYPE" = tag ]; then test "$GITHUB_REF_NAME" = "v$version"; fi
-      - name: Extension and host, end to end
-        run: |
-          build/bwork install chromium
-          node bench/bridge-test.mjs
-      - name: Install, update and uninstall from an empty HOME
-        run: sh scripts/check-install.sh
       - name: Package
         run: sh scripts/package.sh build/bwork extension dist
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -51,6 +45,12 @@ jobs:
           name: dist
           path: dist/
           if-no-files-found: error
+      - name: Extension and host, end to end
+        run: |
+          build/bwork install chromium
+          node bench/bridge-test.mjs
+      - name: Install, update and uninstall from an empty HOME
+        run: sh scripts/check-install.sh
   draft:
     if: github.event_name == 'push' && github.ref_type == 'tag'
     needs: build
