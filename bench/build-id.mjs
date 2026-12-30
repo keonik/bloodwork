@@ -6,7 +6,7 @@ const stamp = /^const BUILD = '[0-9a-f]{8}';$/m;
 export const look = () => {
   const source = readFileSync(new URL('../src/agent.blood', import.meta.url), 'utf8');
   const raw = (name) => source.match(new RegExp(`priv const ${name}: str = r##"([\\s\\S]*?)"##`))[1];
-  return `const LOOK = ${JSON.stringify(raw('LOOK_JS'))};\nconst SETTLE = ${JSON.stringify(raw('SETTLE_JS'))};\n`;
+  return `const LOOK = ${JSON.stringify(raw('LOOK_JS'))};\nconst SETTLE = ${JSON.stringify(raw('SETTLE_JS'))};\nconst MANY = ${JSON.stringify(raw('MANY_JS'))};\n`;
 };
 export const buildId = () => {
   const hash = createHash('sha256');

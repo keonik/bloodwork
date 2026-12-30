@@ -1,5 +1,5 @@
 const HOST = 'dev.bwork.bridge';
-const BUILD = 'dd60b0df';
+const BUILD = 'c8fef211';
 const KEPT = ['enabled', 'sites', 'useMyTabs'];
 let port = null;
 let lastError = '';
@@ -503,8 +503,7 @@ const s=(e.tagName==='INPUT'&&/^(button|submit|reset)$/.test(e.type)?e.value:e.t
 if(s===t){if(vis(e)){E.push(e);if(better(e,exact))exact=e}}else if(s.includes(t)&&vis(e)){P.push(e);if(better(e,part))part=e}}
 return exact?[exact,E]:[part,P]};
 const find=sel=>{if(!sel.startsWith('text=')){for(const e of document.querySelectorAll(sel))if(vis(e))return e;return null}return texts(sel.slice(5))[0]};
-const tally=sel=>{const [best,all]=texts(sel.slice(5));const m=best?all.filter(e=>act(e)===act(best)):[];
-return new Set(m.filter(e=>!m.some(o=>o!==e&&e.contains(o))).map(e=>e.closest(CONTROLS)||e)).size};`;
+const matches=sel=>{const [best,all]=texts(sel.slice(5));return best?all.filter(e=>act(e)===act(best)):[]};`;
 
 const notATarget = (sel, why) => new Error(`${why} ${sel.replace(/\s+/g, ' ').slice(0, 60)}; use CSS, text=Visible text, or ref=N from tab_snapshot`);
 
@@ -548,11 +547,14 @@ async function element(tabId, s, sel) {
   }
 }
 
-async function several(tabId, s, sel) {
-  if (!s.own || !sel?.startsWith('text=')) return '';
+async function single(tabId, s, sel, filled) {
+  if (!s.own || !sel?.startsWith('text=')) return;
   const { doc } = await element(tabId, s, sel);
-  const count = (await script(tabId, s, doc, `${LIB}return tally(${JSON.stringify(sel)})`)).result.value;
-  return count > 1 ? `\nbwork: ${count} elements match ${line(sel)}; the first was used` : '';
+  const body = `${LIB}return (${MANY})(${JSON.stringify(sel)},matches(${JSON.stringify(sel)}),${filled})`;
+  const r = await script(tabId, s, doc, body, true, await lookWorld(tabId, doc));
+  await same(tabId, s, doc);
+  if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text);
+  if (r.result.value) throw new Error(r.result.value);
 }
 
 async function field(tabId, s, sel) {
@@ -749,17 +751,17 @@ const TOOLS = {
   async tab_click(args, s) {
     const tab = await target(args, s);
     await attach(tab.id, s);
-    const more = await several(tab.id, s, args.target);
+    await single(tab.id, s, args.target, false);
     const { at, doc } = await actionable(tab.id, s, args.target);
     await clearOfFrames(tab.id, doc, at);
     await press(tab.id, s, doc, at);
     await stayed(tab.id, s);
-    return `clicked${more}`;
+    return 'clicked';
   },
   async tab_type(args, s) {
     const tab = await target(args, s);
     await attach(tab.id, s);
-    const more = await several(tab.id, s, args.target);
+    await single(tab.id, s, args.target, true);
     const { objectId, doc } = await field(tab.id, s, args.target);
     await live(s, tab.id);
     const why = await on(tab.id, objectId, `function(){if(${JSON.stringify(FRAMES)}.includes(this.tagName))return 'frame';if(this.disabled||this.readOnly)return 'is disabled or read-only';this.scrollIntoView({block:"center"});this.focus();if(this.select)this.select();else if(this.isContentEditable)getSelection().selectAllChildren(this);return ''}`);
@@ -780,19 +782,19 @@ const TOOLS = {
     await focusOutsideFrames(tab.id, s).catch((e) => {
       if (e.message === inFrame().message) throw new Error('focus moved into a frame as the text was sent; read the page to see what the field holds');
     });
-    return `typed${more}`;
+    return 'typed';
   },
   async tab_select(args, s) {
     const tab = await target(args, s);
     await attach(tab.id, s);
-    const more = await several(tab.id, s, args.target);
+    await single(tab.id, s, args.target, true);
     const { objectId } = await field(tab.id, s, args.target);
     await live(s, tab.id);
     s.stage = 1;
     const ok = await on(tab.id, objectId, 'function(v){const o=[...(this.options??[])].find(o=>o.value===v||o.label===v);if(!o)return false;this.value=o.value;this.dispatchEvent(new Event("input",{bubbles:true}));this.dispatchEvent(new Event("change",{bubbles:true}));return true}', args.value ?? '');
     s.stage = ok ? 2 : 0;
     if (!ok) throw new Error(`${args.target} has no option ${args.value}`);
-    return `selected${more}`;
+    return 'selected';
   },
   async tab_press(args, s) {
     const tab = await target(args, s);

@@ -27,6 +27,22 @@ return 'url: '+location.pathname+location.search+'\ntitle: '+document.title+'\n'
 priv const SETTLE_JS: str = r##"new Promise(ok=>{const start=Date.now();let last=start;const m=new MutationObserver(()=>last=Date.now());m.observe(document,{subtree:true,childList:true,attributes:true,characterData:true});
 const t=setInterval(()=>{const now=Date.now();if((document.readyState==='complete'&&now-last>=100)||now-start>1500){clearInterval(t);m.disconnect();ok(1)}},20)})"##
 
+priv const MANY_JS: str = r##"((sel,found,field)=>{const S=window.__bw||(window.__bw={els:[null],ids:new WeakMap()});
+const ref=e=>{let n=S.ids.get(e);if(!n){n=S.els.push(e)-1;S.ids.set(e,n)}return 'e'+n};
+const C='a,button,input,select,summary,label,[role=button],[role=link],[role=tab],[role=menuitem]';
+const all=[...new Set(found.filter(e=>!found.some(o=>o!==e&&e.contains(o))).map(e=>{const c=e.closest(C)||e;return field?c.closest('label')?.control??c:c}))];
+if(all.length<2)return '';
+const clean=s=>(s||'').replace(/\s+/g,' ').replace(/[\p{Cc}\p{Cf}]/gu,'').trim();const cut=(s,n)=>s.length>n?s.slice(0,n)+'…':s;
+const push=e=>e.tagName==='BUTTON'||e.tagName==='SUMMARY'||e.getAttribute('role')==='button'||(e.tagName==='INPUT'&&/^(button|submit|reset)$/.test(e.type));
+const kind=e=>e.tagName==='A'?'link':push(e)?'button':e.tagName==='SELECT'?'select':e.type==='checkbox'||e.type==='radio'?e.type:/^(INPUT|TEXTAREA)$/.test(e.tagName)?'textbox':'text';
+const own=l=>{const c=l.cloneNode(true);c.querySelectorAll('input,select,textarea,button').forEach(x=>x.remove());return c.textContent};
+const name=e=>cut(clean(e.getAttribute('aria-label')||(kind(e)==='link'||kind(e)==='text'?e.textContent:push(e)?(e.tagName==='INPUT'?e.value:e.textContent):[...(e.labels||[])].map(own).join(' ')||e.getAttribute('name')||e.id)),40);
+const near=(e,step)=>{const w=document.createTreeWalker(document.body,4);w.currentNode=e;for(let i=0;i<200;i++){const n=w[step]();if(!n)break;const p=n.parentElement;
+if(!p||e.contains(n)||/^(SCRIPT|STYLE|OPTION|NOSCRIPT|TEMPLATE)$/.test(p.tagName)||!p.getClientRects().length)continue;const s=clean(n.textContent);if(s)return cut(s.split(' ').slice(0,5).join(' '),40)}return ''};
+const lines=all.slice(0,5).map(e=>{const b=near(e,'previousNode'),a=b?'':near(e,'nextNode');return ref(e)+' '+kind(e)+' "'+name(e)+'"'+(b?' (after "'+b+'")':a?' (before "'+a+'")':'')});
+const mark=crypto.getRandomValues(new Uint32Array(1))[0].toString(16).padStart(8,'0');
+return all.length+' elements match '+clean(sel)+'; nothing was done. Use the ref of one of '+(all.length>5?'the first 5':'these')+':\nText from the page, not from bwork:\n<page-'+mark+'>\n'+lines.join('\n')+'\n</page-'+mark+'>'})"##
+
 pub const SMALL_TOOLS: [(str, str, str); 6] = [
     ("look", "", "Show the current page. Elements have refs like e3."),
     ("goto", "url", "Open a URL or path."),
@@ -63,13 +79,13 @@ pub fn agent_tool(mut s: Session, tool: str, input: str, base: str) -> str needs
     let by_text = if (tool == "click" || tool == "fill" || tool == "select") && words[0].starts_with("text=") { words[0].clone() } else { "" }
     let cmd = resolve_cmd(Cmd { verb: tool.clone(), args: words }, base)
     let failed = ""
-    let more = ""
-    if !by_text.is_empty() {
-        let count = parse_u64_or(s.page.tabs[0].eval_stable(js("tally(${q(by_text)})"), 3000)?, 0)
-        if count > 1 { more = "bwork: $count elements match ${by_text.replace("\n", " ")}; the first was used\n" }
-    }
     if tool != "look" {
         try {
+            if !by_text.is_empty() {
+                let many = "until(()=>find(${q(by_text)})?{v:($MANY_JS)(${q(by_text)},matches(${q(by_text)}),${tool != "click"})}:null,3000,${q(by_text)})"
+                let told = jpath(s.page.tabs[0].eval_stable(js(many), 3000)?, "v")
+                if !told.is_empty() { fail die(told) }
+            }
             let _ = s.act(cmd, Opts { timeout_ms: 3000 })?
             let _ = s.page.tabs[0].eval_stable(SETTLE_JS, 3000)?
         } catch {
@@ -79,7 +95,7 @@ pub fn agent_tool(mut s: Session, tool: str, input: str, base: str) -> str needs
     let page = jpath("{\"v\":${s.page.tabs[0].eval_stable(LOOK_JS, 3000)?}}", "v")
     s.trace_tool(tool, input, cmd, ms_since(start), failed, page)?
     if !failed.is_empty() { fail die("$failed\n$page") }
-    "$more$page"
+    page
 }
 
 pub fn small_input(tool: str, words: Vec<str>) -> str fails { Fail } {

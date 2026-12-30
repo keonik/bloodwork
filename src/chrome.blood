@@ -48,8 +48,7 @@ const s=(e.tagName==='INPUT'&&/^(button|submit|reset)$/.test(e.type)?e.value:e.t
 if(s===t){if(vis(e)){E.push(e);if(better(e,exact))exact=e}}else if(s.includes(t)&&vis(e)){P.push(e);if(better(e,part))part=e}}
 return exact?[exact,E]:[part,P]};
 const find=sel=>{if(!sel.startsWith('text=')){const all=document.querySelectorAll(sel);for(const e of all)if(vis(e))return e;return null}return texts(sel.slice(5))[0]};
-const tally=sel=>{const [best,all]=texts(sel.slice(5));const m=best?all.filter(e=>usable(e)===usable(best)):[];
-return new Set(m.filter(e=>!m.some(o=>o!==e&&e.contains(o))).map(e=>e.closest(CONTROLS)||e)).size};
+const matches=sel=>{const [best,all]=texts(sel.slice(5));return best?all.filter(e=>usable(e)===usable(best)):[]};
 const labelled=e=>e.closest('label')?.control??e;
 const until=(f,ms,what)=>new Promise((ok,no)=>{const r=f();if(r)return ok(r);let done=false;
 const check=()=>{if(done)return;const r=f();if(r){done=true;mo.disconnect();clearTimeout(to);clearInterval(iv);ok(r)}};
