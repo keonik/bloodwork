@@ -3,10 +3,10 @@ Lock {
     LockedDep {
       name: "aloha"
       url: "https://github.com/keonik/aloha-html.git"
-      version: "0.3.0"
-      ref: "refs/tags/v0.3.0"
-      commit: "37440517de6df5d74eae6cbcbcc756962e478ff4"
-      hash: "blake3:c1a7e65b6ac2257b079507afe0c883b608c487cea05062b35f6df740601f99b7"
+      version: "0.3.1"
+      ref: "refs/tags/v0.3.1"
+      commit: "b9f4e79aeebb1f617000a50f5c64aa48973d8780"
+      hash: "blake3:e1f3b584b1e0b7cce2ed3f0af57093fc560c7065a3f9f7a8795fb3c99a348e0c"
     }
     LockedDep {
       name: "http"

@@ -6,7 +6,7 @@ Package {
     deps: [
         Dep { name: "jsonrpc", source: .Blood }
         Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
-        Dep { name: "aloha", source: .Git { url: "https://github.com/keonik/aloha-html.git", tag: "v0.3.0" } }
+        Dep { name: "aloha", source: .Git { url: "https://github.com/keonik/aloha-html.git", tag: "v0.3.1" } }
     ]
     grants: [
         Grant { via: ["http", "schedule"], caps: [.Clock] }
