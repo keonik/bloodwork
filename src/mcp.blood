@@ -88,7 +88,11 @@ priv fn real_list() -> str {
 priv fn run_real(name: str, args: str) -> str needs { std.sys.Env, Env, std.sys.Unix } fails { Fail } {
     let reply = bridge_call(name, if args.is_empty() { "{}" } else { args })?
     let image = jpath(reply, "image")
-    if image.is_empty() { return text_content(jpath(reply, "result")) }
+    if image.is_empty() {
+        let note = version_note(reply)
+        let said = jpath(reply, "result")
+        return text_content(if note.is_empty() { said } else { "$note\n$said" })
+    }
     "{\"content\":[{\"type\":\"image\",\"mimeType\":\"image/png\",\"data\":${q(image)}}]}"
 }
 

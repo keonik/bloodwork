@@ -3,7 +3,7 @@ namespace bloodwork
 /// The bridge to the browser a person already uses: an extension there, and this binary as its
 /// native messaging host. Chrome starts the host; agents reach it on a unix socket. The host
 /// only relays: what may be touched is decided inside the extension.
-priv const NM_NAME: str = "dev.bwork.bridge"
+pub const NM_NAME: str = "dev.bwork.bridge"
 
 /// Fixed by the `key` in `extension/manifest.json`.
 priv const EXTENSION_ID: str = "jajjpklmcabeffnboiefoloohcfflmbp"
@@ -201,7 +201,7 @@ pub fn bridge_host() needs { std.sys.Env, std.sys.Clock, Env, std.sys.Unix, std.
         }
         let last = "$path.last"
         let previous = if exists(last) { std.text.from_utf8_lossy(std.sys.Fs.read(last)?) } else { "" }
-        write_frame("{\"bridge\":\"yours\",\"previous\":${q(previous)}}")?
+        write_frame("{\"bridge\":\"yours\",\"host\":${q(VERSION)},\"previous\":${q(previous)}}")?
         if exists(path) { std.sys.Fs.remove(path)? }
         let listener = std.sys.Unix.listen_with_mode(path, 8, 0o600)?
         defer std.sys.Net.close(move listener) ?? ()
@@ -245,7 +245,10 @@ pub fn bridge_call(tool: str, args: str) -> str needs { std.sys.Env, Env, std.sy
         let buf = LineBuf.new()
         let .Some(reply) = recv_line(fd, mut buf) else { fail die("the browser that had the bridge went away during the call; nothing else takes over by itself") }
         let err = jpath(reply, "error")
-        if !err.is_empty() { fail die(err) }
+        if !err.is_empty() {
+            let note = version_note(reply)
+            fail die(if note.is_empty() { err } else { "$err\n$note" })
+        }
         reply
     } catch {
         std.sys.IoError { .. } => fail die("no browser is connected: switch on the Bloodwork bridge extension (see docs/real-browser.md)"),
@@ -253,11 +256,38 @@ pub fn bridge_call(tool: str, args: str) -> str needs { std.sys.Env, Env, std.sy
     }
 }
 
-priv fn manifest_dir(profile: str) -> str needs { std.sys.Env, std.sys.Fs } fails { Fail } {
+pub fn version_note(reply: str) -> str {
+    let theirs = jpath(reply, "v")
+    if theirs == VERSION { return "" }
+    let which = if theirs.is_empty() { "an older version" } else { theirs }
+    "$CLI is $VERSION but the Chrome extension is $which: reload it at chrome://extensions"
+}
+
+pub fn manifest_dir(profile: str) -> str needs { std.sys.Env, std.sys.Fs } fails { Fail } {
     if !profile.is_empty() { return "${absolute(profile)?}/NativeMessagingHosts" }
     let home = std.sys.Env.var("HOME") ?? ""
     if exists("$home/Library") { return "$home/Library/Application Support/Google/Chrome/NativeMessagingHosts" }
     "$home/.config/google-chrome/NativeMessagingHosts"
+}
+
+pub fn manifest_text(host: str) -> str {
+    "{\"name\":${q(NM_NAME)},\"description\":\"Bloodwork bridge\",\"path\":${q(host)},\"type\":\"stdio\",\"allowed_origins\":[\"chrome-extension://$EXTENSION_ID/\"]}\n"
+}
+
+pub fn manifest_path(file: str) -> str needs { std.sys.Fs } fails { Fail } {
+    if !exists(file) { return "" }
+    let said = jpath(read_file(file)?, "path")
+    if said.is_empty() { file.clone() } else { said }
+}
+
+priv fn stable_path(said: str) -> str needs { std.sys.Env, std.sys.Fs } {
+    let root = install_root(std.sys.Env.var("HOME") ?? "")
+    try {
+        if std.sys.Fs.resolve(said)?.starts_with("${std.sys.Fs.resolve(root)?}/versions/") { return "$root/current/$CLI" }
+    } catch {
+        std.sys.IoError { .. } => return said.clone(),
+    }
+    said.clone()
 }
 
 /// The absolute path of the running binary, for the manifest.
@@ -268,9 +298,14 @@ priv fn own_path() -> str needs { std.sys.Fs, std.sys.Process } fails { Fail } {
 }
 
 /// Tells Chrome (or the profile directory `profile`) how to start the host, or forgets it.
-pub fn bridge_install(profile: str, remove: bool) needs { std.sys.Env, Env } fails { Fail } {
+pub fn bridge_install(profile: str, remove: bool, replace: bool) needs { std.sys.Env, Env } fails { Fail } {
     let dir = manifest_dir(profile)?
     let file = "$dir/$NM_NAME.json"
+    let mine = stable_path(own_path()?)
+    let there = manifest_path(file)?
+    if !there.is_empty() && there != mine && !replace {
+        fail die("$file starts $there, not this copy ($mine). Pass --replace to take it over.")
+    }
     if remove {
         try {
             if exists(file) { std.sys.Fs.remove(file)? }
@@ -281,7 +316,7 @@ pub fn bridge_install(profile: str, remove: bool) needs { std.sys.Env, Env } fai
         return
     }
     mkdirs(dir)?
-    write_text(file, "{\"name\":${q(NM_NAME)},\"description\":\"Bloodwork bridge\",\"path\":${q(own_path()?)},\"type\":\"stdio\",\"allowed_origins\":[\"chrome-extension://$EXTENSION_ID/\"]}\n")?
+    write_text(file, manifest_text(mine))?
     say("wrote $file")
 }
 

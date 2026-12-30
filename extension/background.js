@@ -1,10 +1,12 @@
 // The trust boundary. bwork is only a pipe: what an agent may see or touch is decided here.
 const HOST = 'dev.bwork.bridge';
-const BUILD = '1615ea61';
+const BUILD = '07ec07f0';
 const KEPT = ['enabled', 'sites', 'useMyTabs'];
 let port = null;
 let lastError = '';
 let ours = false;
+let hostVersion = null;
+const VERSION = chrome.runtime.getManifest().version;
 const attached = new Set();
 /** Calls not yet answered. Each can be ended from outside: see `stop` and `revise`. */
 const running = new Set();
@@ -174,6 +176,7 @@ async function sync() {
     port.onDisconnect.addListener(() => {
       lastError = chrome.runtime.lastError?.message ?? 'disconnected';
       port = null;
+      hostVersion = null;
       lost();
       badge();
     });
@@ -196,6 +199,7 @@ function holder(m) {
       return badge();
     }
     ours = true;
+    hostVersion = m.host ?? null;
     const to = port;
     let { profile } = await chrome.storage.local.get('profile');
     if (!profile) await chrome.storage.local.set({ profile: (profile = crypto.randomUUID()) });
@@ -244,7 +248,7 @@ chrome.debugger.onEvent.addListener(({ tabId }, method, { type, message } = {}) 
   else for (const domain of ['Fetch', 'Network']) chrome.debugger.sendCommand({ tabId }, `${domain}.disable`).catch(() => {});
 });
 chrome.runtime.onMessage.addListener((m, _, reply) => {
-  if (m === 'status') chrome.storage.local.get('held').then(({ held }) => reply({ connected: !!port && ours && !held, held: !!held, lastError, build: BUILD }));
+  if (m === 'status') chrome.storage.local.get('held').then(({ held }) => reply({ connected: !!port && ours && !held, held: !!held, lastError, build: BUILD, hostVersion, version: VERSION }));
   if (m === 'reconnect') chrome.storage.local.remove('held').then(sync).then(() => reply({ ok: true }));
   if (m === 'agentTabs') agentTabs().then(reply);
   if (m?.takeOver) takeOver(m.takeOver).then(() => reply(true));
@@ -268,7 +272,7 @@ async function serve({ id, tool, args }) {
     clearTimeout(deadline);
     running.delete(s);
     const why = reply.error && (s.step?.() ?? '') + (s.note ?? '') + reply.error;
-    try { to?.postMessage({ id, ...reply, ...(why && { error: why }) }); } catch { /* the browser end has gone */ }
+    try { to?.postMessage({ id, v: VERSION, ...reply, ...(why && { error: why }) }); } catch { /* the browser end has gone */ }
   };
   running.add(s);
   try {
