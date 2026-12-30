@@ -493,18 +493,21 @@ async function actionable(tabId, s, sel) {
 const KEYS = { Enter: 13, Tab: 9, Escape: 27, Backspace: 8, Delete: 46, ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40, Home: 36, End: 35, PageUp: 33, PageDown: 34, Space: 32 };
 
 function render(nodes) {
-  const depth = new Map();
+  const byId = new Map(nodes.map((n) => [n.nodeId, n]));
+  const children = (n) => (n.childIds ?? []).map((id) => byId.get(id)).filter(Boolean);
+  const text = (field) => line(field?.value ?? '');
+  const shown = (n) => !n.ignored && !['none', 'generic', 'InlineTextBox', 'LineBreak', 'ListMarker', ''].includes(n.role?.value ?? '') && n.name?.value !== 'bwork is driving';
+  const holds = (n, name) => children(n).some((c) => (shown(c) && c.role.value !== 'StaticText' && text(c.name) === name) || holds(c, name));
   const out = [];
-  for (const n of nodes) {
-    const d = depth.get(n.parentId) ?? 0;
-    const role = n.role?.value ?? '';
-    const name = n.name?.value ?? '';
-    const shown = !n.ignored && !['none', 'generic', 'InlineTextBox', ''].includes(role) && !(role === 'StaticText' && !String(name).trim()) && name !== 'bwork is driving';
-    depth.set(n.nodeId, shown ? d + 1 : d);
-    if (!shown) continue;
-    const value = n.value?.value;
-    out.push(`${'  '.repeat(d)}- ${role}${name ? ' ' + JSON.stringify(line(name)) : ''}${value !== undefined && value !== '' ? ' value=' + JSON.stringify(line(value)) : ''}${n.backendDOMNodeId ? ` [ref=${n.backendDOMNodeId}]` : ''}`);
-  }
+  const namedByContent = ['button', 'link', 'heading', 'tab', 'menuitem', 'option', 'cell', 'columnheader', 'rowheader'];
+  const walk = (n, depth, said) => {
+    const name = text(n.name);
+    const value = text(n.value);
+    const show = shown(n) && !(n.role.value === 'StaticText' && (!name || said.some((t) => t.text === name || (t.whole && t.text.includes(name)))));
+    if (show) out.push(`${'  '.repeat(depth)}- ${n.role.value}${name && !holds(n, name) ? ' ' + JSON.stringify(name) : ''}${value ? ' value=' + JSON.stringify(value) : ''}${n.backendDOMNodeId ? ` [ref=${n.backendDOMNodeId}]` : ''}`);
+    for (const c of children(n)) walk(c, show ? depth + 1 : depth, show ? [{ text: name, whole: namedByContent.includes(n.role.value) }, { text: value }] : said);
+  };
+  for (const n of nodes) if (!byId.has(n.parentId)) walk(n, 0, []);
   return out.join('\n');
 }
 
