@@ -91,7 +91,7 @@ async function change(op, done) {
   let reply;
   try { reply = await within(send({ change: op }), 5000); } catch (e) { reply = { error: e.message }; }
   if (reply?.ok) say(done);
-  else say(`NOT saved: ${reply?.error ?? 'no answer'}. What this popup shows as in effect is what is stored.`, true);
+  else say(`NOT saved: ${reply?.error ?? 'no answer'}. This popup shows what is stored.`, true);
   await render();
   return !!reply?.ok;
 }
@@ -101,7 +101,7 @@ async function preview() {
   $('draft').textContent = text.trim() ? 'Not added yet: not in effect' : '';
   const found = await send({ parse: text });
   if ($('new').value !== text) return;
-  $('preview').textContent = found.map((c) => (c.flaw ? `${c.entry}: ${c.flaw}` : `${c.shared ? 'Not one website. ' : ''}Would cover ${c.covers}`)).join('\n');
+  $('preview').textContent = !text.trim() ? 'https only, except on this machine: for plain http elsewhere, write http://. Without a port, only the usual one.' : found.map((c) => (c.flaw ? `${c.entry}: ${c.flaw}` : `${c.shared ? 'Not one website. ' : ''}Would cover ${c.covers}`)).join('\n');
 }
 
 function typed() {
@@ -166,7 +166,9 @@ async function tabs() {
       await send({ takeOver: id });
       await tabs();
     });
-    words.append(name);
+    const at = document.createElement('small');
+    at.textContent = url;
+    words.append(name, at);
     if (stopped) {
       const why = document.createElement('small');
       why.className = 'warn';

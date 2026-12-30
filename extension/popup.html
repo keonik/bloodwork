@@ -16,13 +16,14 @@ button[aria-busy=true]{opacity:.55}
 .row{display:flex;gap:8px;align-items:center;justify-content:space-between}
 .stack{display:grid}.stack>*{grid-area:1/1;align-content:start}
 .off{visibility:hidden}
-#state{font-weight:600;min-height:2.7em;overflow-wrap:anywhere;flex:1}
-#retry{font-size:11px;padding:2px 8px}
-#result{flex:1;height:2.7em;color:#9be29b;white-space:pre-line;overflow-wrap:anywhere;overflow:auto}
+#state{font-weight:600;min-height:4.05em;overflow-wrap:anywhere;flex:1}
+#retry{font-size:11px;padding:1px 8px}
+.side{display:grid;gap:4px;justify-items:end;align-self:start}
+#result{height:2.7em;color:#9be29b;white-space:pre-line;overflow-wrap:anywhere;overflow:auto}
 #result.bad{color:#ffb4b4}
 .warn{color:#ffd28a}
 ul{list-style:none;margin:0;padding:0;overflow-y:auto}
-#sites{height:96px}#agent{max-height:96px}
+#sites{height:108px}#agent{max-height:96px}
 li{display:flex;gap:8px;justify-content:space-between;align-items:center;padding:3px 0;overflow-wrap:anywhere}
 li span{min-width:0}li b{display:block}li small{display:block}li.dead small{color:#ffb4b4}
 input{flex:1;min-width:0;font:inherit;color:#eee;background:#1b1b1b;border:1px solid #666;border-radius:4px;padding:4px 6px}
@@ -34,8 +35,8 @@ input{flex:1;min-width:0;font:inherit;color:#eee;background:#1b1b1b;border:1px s
 <h1>Bloodwork bridge <span id="build"></span></h1>
 <section aria-labelledby="h-now">
   <h2 id="h-now">In effect now</h2>
-  <div class="row"><p id="state" role="status">Reading…</p><button id="power" aria-busy="true">…</button></div>
-  <div class="row"><p id="result" role="status" aria-live="polite"></p><button id="retry" class="quiet off">Try to reach bwork again</button></div>
+  <div class="row"><p id="state" role="status">Reading…</p><div class="side"><button id="power" aria-busy="true">…</button><button id="retry" class="quiet off">Retry bwork</button></div></div>
+  <p id="result" role="status" aria-live="polite"></p>
 </section>
 <section aria-labelledby="h-tabs">
   <h2 id="h-tabs">Your own tabs</h2>
@@ -61,7 +62,6 @@ input{flex:1;min-width:0;font:inherit;color:#eee;background:#1b1b1b;border:1px s
     </div>
   </div>
   <p id="preview" aria-live="polite"></p>
-  <small>https only, except on this machine: for plain http elsewhere, write http://. Without a port, only the usual one.</small>
 </section>
 <section aria-labelledby="h-agent" hidden>
   <h2 id="h-agent">Tabs it is driving</h2>

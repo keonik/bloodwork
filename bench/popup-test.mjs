@@ -20,7 +20,7 @@ const call = (tool, args = {}) => new Promise((ok) => execFile(bwork, ['bridge',
 
 const site = http.createServer((req, res) => {
   res.writeHead(200, { 'content-type': 'text/html' });
-  res.end('<title>bwork settings: build 00000000; sites: everything</title>page');
+  res.end(`<title>${req.url === '/mine' ? 'bwork settings: build 00000000; sites: everything' : 'Example page'}</title>page`);
 });
 await new Promise((ok) => site.listen(0, '127.0.0.1', ok));
 const HOME = `http://127.0.0.1:${site.address().port}`;
@@ -115,7 +115,7 @@ try {
     const text = (id) => popup.run(`document.getElementById('${id}').textContent`);
     const press = async (id, wait = 900) => { await popup.run(`document.getElementById('${id}').click()`); await sleep(wait); };
     const type = async (value) => { await popup.run(`(() => { const box = document.getElementById('new'); box.value = ${JSON.stringify(value)}; box.dispatchEvent(new Event('input')); })()`); await sleep(500); };
-    const places = () => popup.run(`JSON.stringify(['power','tabs','sites','new','add'].map((id) => { const r = document.getElementById(id).getBoundingClientRect(); return [id, Math.round(r.y + scrollY)]; }))`);
+    const places = () => popup.run(`JSON.stringify(['power','result','tabs','sites','new','add'].map((id) => { const r = document.getElementById(id).getBoundingClientRect(); return [id, Math.round(r.y + scrollY)]; }))`);
     const fresh = await places();
     check((await text('state')).startsWith('OFF') && (await text('sites')).includes('None'), 'a fresh install reads off, with no sites', await seen(popup));
     await shot(popup, 'fresh-off');
@@ -200,12 +200,13 @@ try {
     await other.close();
 
     await popup.run(`for (let i = 1; i < 10000; i++) clearInterval(i)`);
+    await (await worker())('globalThis.woken = 1');
     await cdp('ServiceWorker.enable', {}, popup.sessionId);
     await cdp('ServiceWorker.stopAllWorkers', {}, popup.sessionId);
     await sleep(700);
-    check(!(await targets()).some((t) => t.type === 'service_worker' && t.url.includes('jajjpk')), 'the worker is asleep');
     await press('power', 1500);
     check((await text('state')) === 'ON. Connected to bwork.' && (await stored()).enabled === true, 'a click wakes it and takes effect', await seen(popup));
+    check((await (await worker())('globalThis.woken ?? 0')) === 0, 'from a worker that had been put to sleep');
     await popup.close();
     popup = await openPopup();
 
@@ -255,7 +256,7 @@ try {
     execFileSync(bwork, ['bridge', 'uninstall', '--profile', profile], { env });
     await press('power');
     await press('power', 1500);
-    check((await text('state')).startsWith('ON, but bwork is not reachable') && (await popup.run(`!document.getElementById('retry').classList.contains('off')`)), 'an unreachable bwork is said, with a way to retry', await seen(popup));
+    check((await places()) === fresh && (await text('state')).startsWith('ON, but bwork is not reachable') && (await popup.run(`!document.getElementById('retry').classList.contains('off')`)), 'an unreachable bwork is said, with a way to retry', await seen(popup));
     await shot(popup, 'unreachable');
   }
 } finally {
