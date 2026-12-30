@@ -58,7 +58,7 @@ priv fn tool_list() -> str {
 
 /// The tools of the extension in the person's own browser.
 priv const REAL_TOOLS: [(str, str, str); 12] = [
-    ("tabs_list", "", "Tabs you may use: id, owner, title, URL"),
+    ("tabs_list", "", "Settings in effect, then tabs you may use: id, owner, title, URL"),
     ("tab_open", "url", "Open an allowed site in your own window"),
     ("tab_goto", "tab url", "Navigate a tab"),
     ("tab_read", "tab", "Page text"),

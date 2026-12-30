@@ -1,63 +1,223 @@
 const $ = (id) => document.getElementById(id);
+const KEPT = ['enabled', 'sites', 'useMyTabs'];
+const send = (message) => chrome.runtime.sendMessage(message);
+const within = (promise, ms) => Promise.race([promise, new Promise((_, no) => setTimeout(() => no(new Error('no answer yet, so it is not confirmed')), ms))]);
+let shown = null;
+let turn = 0;
 
-async function show() {
-  const s = await chrome.storage.local.get(['enabled', 'sites', 'useMyTabs']);
-  $('enabled').checked = !!s.enabled;
-  $('useMyTabs').checked = !!s.useMyTabs;
-  $('sites').value = (s.sites ?? []).join('\n');
-  const saved = await chrome.runtime.sendMessage({ check: s.sites ?? [] });
-  note(saved, 'Saved, but allows nothing');
-  await status();
+function say(text, bad = false) {
+  $('result').textContent = text;
+  $('result').className = bad ? 'bad' : '';
 }
 
-function note(checked, heading) {
-  const flawed = checked.filter((c) => c.flaw).map((c) => `${c.entry} (${c.flaw})`);
-  const shared = checked.filter((c) => !c.flaw && c.shared).map((c) => c.entry);
-  $('note').textContent = [
-    flawed.length ? `${heading}: ${flawed.join('; ')}.` : '',
-    shared.length ? `Not one website: ${shared.join(', ')} lets in every site under it.` : '',
-  ].filter(Boolean).join('\n');
+function confirming(which, yes) {
+  const [rest, ask] = which === 'tabs' ? [$('tabs-rest'), $('tabs-confirm')] : [$('form'), $('add-confirm')];
+  rest.classList.toggle('off', yes);
+  ask.classList.toggle('off', !yes);
 }
 
-async function status() {
-  const { enabled } = await chrome.storage.local.get('enabled');
-  const s = await chrome.runtime.sendMessage('status');
-  $('status').textContent = !enabled ? 'Off.' : s?.held ? 'Not connected: another browser or profile has the bridge. To use this one, switch that one off, then switch this one off and on.' : s?.connected ? 'On. Connected to bwork.' : `On, but bwork is not reachable: ${s?.lastError ?? ''}`;
+async function render() {
+  const mine = ++turn;
+  let s, sites, status;
+  try {
+    s = { enabled: false, sites: [], useMyTabs: false, ...(await chrome.storage.local.get(KEPT)) };
+    sites = await send({ check: s.sites });
+    status = await send('status');
+  } catch (e) {
+    if (mine !== turn) return;
+    shown = null;
+    $('state').textContent = 'Cannot read the settings. What is in effect is unknown.';
+    $('power').textContent = 'Switch off';
+    $('power').removeAttribute('aria-busy');
+    return;
+  }
+  if (mine !== turn) return;
+  const before = shown;
+  shown = s;
+  const unreachable = s.enabled && !status.connected;
+  $('retry').textContent = status.held ? 'Try here again' : 'Retry bwork';
+  $('build').textContent = `build ${status.build}`;
+  const state = !s.enabled ? 'OFF. The agent gets nothing.' : status.held ? 'ON, NOT connected: another browser or profile has the bridge. Switch that one off first.' : status.connected ? 'ON. Connected to bwork.' : `ON, but bwork is not reachable: ${status.lastError}`;
+  if ($('state').textContent !== state) $('state').textContent = state;
+  $('power').textContent = s.enabled ? 'Switch off' : 'Switch on';
+  $('power').removeAttribute('aria-busy');
+  $('retry').classList.toggle('off', !unreachable);
+  const reach = !s.useMyTabs ? 'Closed. It sees only tabs it opened.'
+    : `OPEN. It can list, read, click and type in any tab you have on the sites below, signed in as you.${s.enabled ? '' : ' It will as soon as you switch on.'}`;
+  if ($('tabs-state').textContent !== reach) $('tabs-state').textContent = reach;
+  $('tabs-state').className = s.useMyTabs ? 'warn' : '';
+  $('tabs').textContent = s.useMyTabs ? 'Close them' : 'Open…';
+  $('tabs').removeAttribute('aria-busy');
+  if (before && before.useMyTabs !== s.useMyTabs) confirming('tabs', false);
+  list(sites);
 }
 
-$('save').addEventListener('click', async () => {
-  const typed = $('sites').value.split(/[\s,]+/).map((x) => x.toLowerCase().replace(/^https:\/\//, '').replace(/^((?:http:\/\/)?[^/]*).*$/, '$1')).filter((x) => x && x !== 'http://');
-  const checked = await chrome.runtime.sendMessage({ check: typed });
-  const sites = checked.filter((c) => !c.flaw).map((c) => c.entry);
-  await chrome.storage.local.set({ enabled: $('enabled').checked, sites, useMyTabs: $('useMyTabs').checked });
-  $('sites').value = sites.join('\n');
-  note(checked, 'Left out, not saved');
-  setTimeout(status, 200);
+function list(sites) {
+  const key = JSON.stringify(sites);
+  if ($('sites').dataset.key === key) return;
+  $('sites').dataset.key = key;
+  const held = $('sites').contains(document.activeElement);
+  $('sites').replaceChildren(...sites.map(({ entry, flaw, shared, covers }) => {
+    const item = document.createElement('li');
+    const words = document.createElement('span');
+    const name = document.createElement('b');
+    const note = document.createElement('small');
+    const remove = document.createElement('button');
+    name.textContent = entry;
+    note.textContent = flaw ? `Allows nothing: ${flaw}` : shared ? `Not one website: ${covers}` : covers;
+    if (flaw) item.className = 'dead';
+    if (shared) note.className = 'warn';
+    remove.textContent = 'Remove';
+    remove.className = 'quiet';
+    remove.setAttribute('aria-label', `Remove ${entry}`);
+    remove.addEventListener('click', () => {
+      remove.setAttribute('aria-busy', 'true');
+      change({ remove: entry }, `Removed ${entry}.`);
+    });
+    words.append(name, note);
+    item.append(words, remove);
+    return item;
+  }));
+  if (!sites.length) {
+    const none = document.createElement('li');
+    none.textContent = 'None. It can open nothing.';
+    $('sites').append(none);
+  }
+  if (held) $('new').focus();
+}
+
+async function change(op, done) {
+  say('Saving…');
+  let reply;
+  try { reply = await within(send({ change: op }), 5000); } catch (e) { reply = { error: e.message }; }
+  if (reply?.ok) say(done);
+  else say(`NOT saved: ${reply?.error ?? 'no answer'}. What this popup shows as in effect is what is stored.`, true);
+  await render();
+  return !!reply?.ok;
+}
+
+async function preview() {
+  const text = $('new').value;
+  $('draft').textContent = text.trim() ? 'Not added yet. The agent cannot use what is in the box.' : '';
+  const found = await send({ parse: text });
+  if ($('new').value !== text) return;
+  $('preview').textContent = found.map((c) => (c.flaw ? `${c.entry}: ${c.flaw}` : `${c.shared ? 'Not one website. ' : ''}Would cover ${c.covers}`)).join('\n');
+}
+
+function typed() {
+  confirming('add', false);
+  chrome.storage.local.set({ draft: $('new').value }).catch(() => say('What you type cannot be kept if this closes.', true));
+  preview();
+}
+
+async function add(anyway) {
+  const text = $('new').value;
+  if (!text.trim()) return;
+  const found = await send({ parse: text });
+  const good = found.filter((c) => !c.flaw);
+  const bad = found.filter((c) => c.flaw);
+  const left = bad.map((c) => `${c.entry} (${c.flaw})`).join('; ');
+  if (!good.length) return say(`Not added: ${left || 'there is no site in that'}.`, true);
+  const shared = good.filter((c) => c.shared).map((c) => c.entry);
+  if (shared.length && !anyway) {
+    $('add-ask').textContent = `${shared.join(', ')} is not one website: every site under it would be allowed.`;
+    confirming('add', true);
+    $('add-no').focus();
+    return;
+  }
+  confirming('add', false);
+  $('add').setAttribute('aria-busy', 'true');
+  const names = good.map((c) => c.entry);
+  const already = names.every((n) => shown?.sites.includes(n));
+  const saved = await change({ add: names }, `${already ? 'Already listed' : 'Added'}: ${names.join(', ')}.${bad.length ? `\nNot added: ${left}.` : ''}`);
+  $('add').removeAttribute('aria-busy');
+  if (!saved) return;
+  if ($('new').value === text) $('new').value = bad.map((c) => c.entry).join(' ');
+  typed();
+}
+
+const once = (id, act) => $(id).addEventListener('click', (e) => {
+  if (e.detail > 1) return;
+  act(e);
 });
 
 async function tabs() {
-  const found = await chrome.runtime.sendMessage('agentTabs');
-  $('agent').replaceChildren(...(found ?? []).map(({ id, title, url, stopped }) => {
+  const found = (await send('agentTabs')) ?? [];
+  const key = JSON.stringify(found);
+  if ($('agent').dataset.key === key) return;
+  $('agent').dataset.key = key;
+  $('h-agent').parentElement.hidden = !found.length && !$('taken').textContent;
+  $('agent').replaceChildren(...found.map(({ id, title, url, stopped }) => {
     const item = document.createElement('li');
-    const name = document.createElement('div');
+    const words = document.createElement('span');
+    const name = document.createElement('b');
     const take = document.createElement('button');
-    name.textContent = `Agent tab: ${title || url}`;
+    name.textContent = title || url;
     take.textContent = 'Take over this tab';
+    take.className = 'quiet';
+    take.setAttribute('aria-label', `Take over this tab: ${title || url}`);
     take.addEventListener('click', async () => {
-      await chrome.runtime.sendMessage({ takeOver: id });
+      take.setAttribute('aria-busy', 'true');
       $('taken').textContent = 'That tab is yours now. Reload it before new windows will open from it; anything typed and not sent goes with a reload.';
+      await send({ takeOver: id });
       await tabs();
     });
-    item.append(name, take);
+    words.append(name);
     if (stopped) {
       const why = document.createElement('small');
+      why.className = 'warn';
       why.textContent = `Stopped a move to ${stopped}: it is not on your list, and this tab is held to it. Take over the tab to go there yourself.`;
-      item.append(why);
+      words.append(why);
     }
+    item.append(words, take);
     return item;
   }));
 }
 
-show();
-tabs();
-setInterval(() => status().catch(() => {}), 700);
+once('power', () => {
+  if ($('power').getAttribute('aria-busy')) return;
+  const enabled = shown ? !shown.enabled : false;
+  $('power').setAttribute('aria-busy', 'true');
+  change({ enabled }, enabled ? 'Switched on.' : 'Switched off.');
+});
+once('tabs', () => {
+  if (!shown) return;
+  if (!shown.useMyTabs) {
+    confirming('tabs', true);
+    $('tabs-no').focus();
+    return;
+  }
+  $('tabs').setAttribute('aria-busy', 'true');
+  change({ useMyTabs: false }, 'Your tabs are closed to it.');
+});
+once('tabs-no', () => { confirming('tabs', false); $('tabs').focus(); });
+once('tabs-yes', () => {
+  confirming('tabs', false);
+  $('tabs').focus();
+  $('tabs').setAttribute('aria-busy', 'true');
+  change({ useMyTabs: true }, 'Your tabs are open to it.');
+});
+once('retry', async () => {
+  say('Trying…');
+  await send('reconnect');
+  setTimeout(async () => { await render(); say(''); }, 300);
+});
+once('add-no', () => { confirming('add', false); $('new').focus(); });
+once('add-yes', () => { $('new').focus(); add(true); });
+$('form').addEventListener('submit', (e) => { e.preventDefault(); add(false); });
+$('new').addEventListener('input', typed);
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area !== 'local') return;
+  if (KEPT.some((key) => key in changes)) render();
+  if (changes.draft && document.activeElement !== $('new')) {
+    $('new').value = changes.draft.newValue ?? '';
+    preview();
+  }
+});
+
+(async () => {
+  const { draft } = await chrome.storage.local.get('draft').catch(() => ({}));
+  if (draft && !$('new').value) $('new').value = draft;
+  await Promise.all([render(), preview(), tabs()]);
+  setInterval(() => { render(); tabs(); }, 700);
+})();

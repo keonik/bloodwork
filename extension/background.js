@@ -1,5 +1,7 @@
 // The trust boundary. bwork is only a pipe: what an agent may see or touch is decided here.
 const HOST = 'dev.bwork.bridge';
+const BUILD = '00000000';
+const KEPT = ['enabled', 'sites', 'useMyTabs'];
 let port = null;
 let lastError = '';
 let ours = false;
@@ -62,7 +64,42 @@ const flaw = (entry) => {
   if (/[^a-z0-9._:[\]-]/.test(s) || !allowed(`${plain ? 'http' : 'https'}://${s}`, [entry])) return 'matches no address: write a name, and a port if needed';
   return '';
 };
-const check = (entry) => ({ entry, flaw: flaw(entry), shared: SHARED.test(entry.replace(/^http:\/\//, '')) });
+const covers = (entry) => {
+  const plain = entry.startsWith('http://');
+  const s = plain ? entry.slice(7) : entry;
+  const local = ['localhost', '127.0.0.1', '[::1]'].includes(s.replace(/:\d+$/, ''));
+  const by = plain || local ? 'http or https' : 'https only';
+  if (/:\d+$/.test(s)) return `${s} and nothing else, ${by}`;
+  if (s === 'localhost') return 'localhost over http or https, names under it over https only, the usual port';
+  if (s.startsWith('[') || /^[\d.]+$/.test(s)) return `this address only, ${by}, the usual port`;
+  return `${s} and every name under it, ${by}, the usual port`;
+};
+const check = (entry) => {
+  const wrong = flaw(entry);
+  return { entry, flaw: wrong, shared: !wrong && SHARED.test(entry.replace(/^http:\/\//, '')), covers: wrong ? '' : covers(entry) };
+};
+const parse = (text) => String(text).split(/[\s,]+/).map((x) => x.toLowerCase().replace(/^https:\/\//, '').replace(/^((?:http:\/\/)?[^/]*).*$/, '$1')).filter((x) => x && x !== 'http://').map(check);
+
+async function write({ enabled, useMyTabs, add, remove }) {
+  const patch = {};
+  if (enabled !== undefined) patch.enabled = enabled;
+  if (useMyTabs !== undefined) patch.useMyTabs = useMyTabs;
+  if (add || remove !== undefined) {
+    const { sites = [] } = await chrome.storage.local.get('sites');
+    patch.sites = [...new Set([...sites.filter((x) => x !== remove), ...(add ?? []).filter((x) => !flaw(x))])];
+  }
+  await chrome.storage.local.set(patch);
+  const kept = await chrome.storage.local.get(Object.keys(patch));
+  for (const key of Object.keys(patch)) if (JSON.stringify(kept[key]) !== JSON.stringify(patch[key])) throw new Error('storage did not keep it');
+}
+
+let queue = Promise.resolve();
+function change(op) {
+  if (!op.add && op.remove === undefined) return write(op);
+  const next = queue.catch(() => {}).then(() => write(op));
+  queue = next;
+  return next;
+}
 const off = () => new Error('the bridge is switched off');
 /** Why the settings no longer let this tab be touched, if they do not. */
 const refusal = (tab, now, mine) => {
@@ -84,13 +121,15 @@ const block = (text) => {
 };
 
 async function badge() {
-  const { enabled } = await settings();
+  const { enabled, useMyTabs } = await settings();
   const { held } = await chrome.storage.local.get('held');
-  const text = !enabled ? '' : attached.size ? 'BOT' : port && !held ? 'ON' : '!';
+  const up = port && !held;
+  const text = !enabled ? '' : !up ? '!' : attached.size ? 'BOT' : useMyTabs ? 'TAB' : 'ON';
   await chrome.action.setBadgeText({ text });
-  await chrome.action.setBadgeBackgroundColor({ color: '#c8102e' });
+  await chrome.action.setBadgeBackgroundColor({ color: enabled && useMyTabs ? '#b45309' : '#c8102e' });
+  const reach = useMyTabs ? '; your own tabs are open to the agent' : '';
   const why = held ? 'another browser or profile has the bridge' : `bwork is not reachable: ${lastError}`;
-  await chrome.action.setTitle({ title: `Bloodwork bridge: ${!enabled ? 'off' : port && !held ? 'on' : 'on, but ' + why}` });
+  await chrome.action.setTitle({ title: `Bloodwork bridge: ${!enabled ? 'off' : up ? 'on' + reach : 'on' + reach + ', but ' + why}` });
 }
 
 async function release() {
@@ -177,7 +216,7 @@ chrome.tabs.onRemoved.addListener(async (tabId) => {
 });
 chrome.runtime.onStartup.addListener(sync);
 chrome.runtime.onInstalled.addListener(sync);
-chrome.storage.onChanged.addListener((_, area) => { if (area === 'local') sync(); });
+chrome.storage.onChanged.addListener((changes, area) => { if (area === 'local' && KEPT.some((key) => key in changes)) sync(); });
 chrome.debugger.onDetach.addListener(({ tabId }, reason) => {
   attached.delete(tabId);
   dialogs.delete(tabId);
@@ -198,11 +237,14 @@ chrome.debugger.onEvent.addListener(({ tabId }, method, { type, message } = {}) 
   else for (const domain of ['Fetch', 'Network']) chrome.debugger.sendCommand({ tabId }, `${domain}.disable`).catch(() => {});
 });
 chrome.runtime.onMessage.addListener((m, _, reply) => {
-  if (m === 'status') chrome.storage.local.get('held').then(({ held }) => reply({ connected: !!port && ours && !held, held: !!held, lastError }));
+  if (m === 'status') chrome.storage.local.get('held').then(({ held }) => reply({ connected: !!port && ours && !held, held: !!held, lastError, build: BUILD }));
+  if (m === 'reconnect') chrome.storage.local.remove('held').then(sync).then(() => reply({ ok: true }));
   if (m === 'agentTabs') agentTabs().then(reply);
   if (m?.takeOver) takeOver(m.takeOver).then(() => reply(true));
   if (m?.check) reply(m.check.map(check));
-  return m === 'status' || m === 'agentTabs' || !!m?.takeOver;
+  if (m?.parse !== undefined) reply(parse(m.parse));
+  if (m?.change) change(m.change).then(() => reply({ ok: true }), (e) => reply({ error: String(e?.message ?? e) }));
+  return m === 'status' || m === 'reconnect' || m === 'agentTabs' || !!m?.takeOver || !!m?.change;
 });
 importScripts('guard.js');
 sync();
@@ -582,8 +624,10 @@ const TOOLS = {
   async tabs_list(_, s) {
     const a = await agent();
     const rows = (await chrome.tabs.query({})).filter((t) => a.tabs.includes(t.id) || (s.useMyTabs && allowed(t.url, s.sites)));
-    if (!rows.length) return 'no tabs; open one with tab_open';
-    return rows.map((t) => `${t.id}\t${a.tabs.includes(t.id) ? 'agent' : 'yours'}\t${allowed(t.url, s.sites) ? `<${t.url}>\ttitle ${quoted(t.title)}` : '(blocked site)'}`).join('\n');
+    const listed = s.sites.filter((entry) => !flaw(entry)).map(line);
+    const head = `bwork settings: build ${BUILD}; the person's own tabs: ${s.useMyTabs ? 'open to you on listed sites' : 'closed to you'}; sites: ${listed.join(', ') || 'none'}`;
+    if (!rows.length) return `${head}\nno tabs; open one with tab_open`;
+    return [head, ...rows.map((t) => `${t.id}\t${a.tabs.includes(t.id) ? 'agent' : 'yours'}\t${allowed(t.url, s.sites) ? `<${t.url}>\ttitle ${quoted(t.title)}` : '(blocked site)'}`)].join('\n');
   },
   async tab_open({ url }, s) {
     if (!allowed(url, s.sites)) throw blocked(url);
