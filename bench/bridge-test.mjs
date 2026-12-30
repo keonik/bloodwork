@@ -115,6 +115,7 @@ try {
     await sleep(600);
   };
   await save(true, `127.0.0.1:${port}`, false);
+  for (let i = 0; i < 50 && !(await popup(`document.getElementById('status').textContent`)).includes('Connected'); i++) await sleep(100);
   check((await popup(`document.getElementById('status').textContent`)).includes('Connected'), 'popup reports connected', await popup(`document.getElementById('status').textContent`));
   says(call('tabs_list'), true, 'no tabs', 'starts with no tabs of its own');
 
