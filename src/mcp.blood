@@ -111,7 +111,6 @@ priv fn bridged(tool: str, args: str) -> str needs { std.sys.Env, Env, std.sys.U
     jpath(bridge_call(tool, args)?, "result")
 }
 
-/// What bwork itself has to say about the action, which the page that follows does not show.
 priv fn news_of(said: str) -> str {
     let out = ""
     for line in said.split("\n") {
@@ -168,8 +167,6 @@ priv fn act_small(mut here: Here, name: str, words: Vec<str>) -> str needs { std
     }
 }
 
-/// The six small tools over the bridge. Every answer ends with the page as the extension lets it be
-/// seen after the action, and a page it does not let be seen shows nothing.
 priv fn run_small(mut here: Here, name: str, input: str) -> str needs { std.sys.Env, Env, std.sys.Unix } fails { Fail } {
     let words = small_words(name, input)?
     if here.tab.is_empty() && name != "goto" { fail die("open a page with goto first") }
