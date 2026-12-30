@@ -47,7 +47,7 @@ const start = async (name) => {
   const one = {
     pid: browser.pid,
     set: (enabled) => run(`chrome.storage.local.set({enabled:${enabled},sites:['${sites[name].entry}']})`),
-    on: async () => { await one.set(true); await sleep(1500); },
+    on: async () => { await one.set(true); await sleep(3000); },
     off: async () => { await one.set(false); await sleep(1200); },
     says: () => run(`document.getElementById('status').textContent`),
     host: () => Number(execFileSync('/bin/ps', ['-ax', '-o', 'pid=,ppid=,comm='], { encoding: 'utf8' }).split('\n').map((l) => l.trim().split(/\s+/)).find(([, ppid, ...comm]) => Number(ppid) === browser.pid && comm.join(' ').endsWith('bwork'))?.[0]),
@@ -89,7 +89,7 @@ try {
     a = await start('first');
     b = await start('second');
     await Promise.all([a.set(true), b.set(true)]);
-    await sleep(2500);
+    await sleep(4000);
     const said = [await a.says(), await b.says()];
     const which = [await holds('first'), await holds('second')];
     check(said.filter(connected).length === 1 && said.filter(refused).length === 1 && which.filter(Boolean).length === 1 && which[said.findIndex(connected)], `both at once, round ${round}: exactly one holds it`, `${said} ${which}`);
@@ -117,6 +117,9 @@ try {
 
   a = await start('first');
   await a.on();
+  for (let i = 0; i < 4; i++) { await a.set(false); await sleep(i * 20); await a.set(true); await sleep(20); }
+  await sleep(3500);
+  check(connected(await a.says()) && (await holds('first')), 'switched off and on at once, it keeps its own bridge', await a.says());
   const host = a.host();
   if (host) process.kill(host, 'SIGKILL');
   await sleep(1500);

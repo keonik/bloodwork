@@ -103,24 +103,35 @@ priv fn wait_for(mut poller: std.sys.Poller, fd: i32, mut from_browser: std.byte
     }
 }
 
+/// Whether the lock is now this process's. A browser that drops the bridge and takes it up again
+/// can start the new host before the old one has gone, so it is asked for over two seconds.
+priv fn take(held: std.os.Fd, lock: str) -> bool needs { std.sys.Clock, Env } fails { Fail } {
+    let until = std.sys.Clock.now() + 2000000000
+    loop {
+        try {
+            std.sys.Fs.lock(held, .ExclusiveNonBlocking)?
+            return true
+        } catch {
+            std.sys.IoError { kind, .. } => if !(kind is .WouldBlock) { fail die("cannot lock $lock: ${kind.message()}") },
+        }
+        if std.sys.Clock.now() > until { return false }
+        std.sys.Clock.sleep(std.time.millis(50))
+    }
+}
+
 /// What Chrome runs. Serves one client at a time until the browser closes its end. Only the host
 /// holding the lock file serves: the lock goes with the process, however it ends. Nothing writes
 /// that file, since replacing it would let a second host lock the new one.
-pub fn bridge_host() needs { std.sys.Env, Env, std.sys.Unix } fails { Fail } {
+pub fn bridge_host() needs { std.sys.Env, std.sys.Clock, Env, std.sys.Unix } fails { Fail } {
     let path = bridge_socket()
     mkdirs(std.path.parent(path) ?? ".")?
     let lock = "$path.lock"
     try {
         let held = std.sys.Fs.open(lock, .ReadWriteCreateNoFollow)?
         defer std.sys.Fs.close(move held) ?? ()
-        try {
-            std.sys.Fs.lock(held, .ExclusiveNonBlocking)?
-        } catch {
-            std.sys.IoError { kind, .. } => {
-                if !(kind is .WouldBlock) { fail die("cannot lock $lock: ${kind.message()}") }
-                write_frame("{\"bridge\":\"held\"}")?
-                return
-            }
+        if !take(held, lock)? {
+            write_frame("{\"bridge\":\"held\"}")?
+            return
         }
         let last = "$path.last"
         let previous = if exists(last) { std.text.from_utf8_lossy(std.sys.Fs.read(last)?) } else { "" }
