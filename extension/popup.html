@@ -1,14 +1,85 @@
 <!doctype html>
+<html lang="en">
 <meta charset="utf-8">
 <title>Bloodwork bridge</title>
-<style>body{width:320px;background:#111;color:#eee;font:13px system-ui;margin:14px}h1{font-size:15px;margin:0 0 4px;color:#e5484d}textarea{width:100%;box-sizing:border-box;background:#1b1b1b;color:#eee;border:1px solid #444}label{display:block;margin:10px 0}small{display:block;color:#999;font-size:12px;margin-top:2px}button{background:#c8102e;color:#fff;border:0;border-radius:4px;padding:6px 14px}#status{color:#999}#agent{list-style:none;margin:8px 0 0;padding:0;overflow-wrap:anywhere}#agent li{margin:6px 0}#agent small{color:#ffb4b4}#note{white-space:pre-line;overflow-wrap:anywhere;color:#ffb4b4}#note:empty{margin:0}</style>
-<h1>Bloodwork bridge</h1>
-<div id="status"></div>
-<label><input type="checkbox" id="enabled"> Let a local agent drive this browser</label>
-<label>Sites it may open, read and click, one per line or with commas<textarea id="sites" rows="5" placeholder="example.com"></textarea><small>https only, except on this machine: for plain http elsewhere, write http://. Without a port, only the usual one: write any other, as in 127.0.0.1:8765.</small></label>
-<label><input type="checkbox" id="useMyTabs"> Also let it use my own tabs on those sites<small>Protection is weaker in your own tabs. Leave this off unless you need it.</small></label>
-<button id="save">Save</button>
-<p id="note" role="status"></p>
-<ul id="agent" aria-label="Tabs the agent is driving"></ul>
-<p id="taken" role="status"></p>
+<style>
+body{width:340px;margin:0;padding:6px 14px;background:#111;color:#eee;font:13px/1.35 system-ui}
+h1{font-size:15px;margin:0;color:#ff6369;display:flex;justify-content:space-between;align-items:baseline}
+h2{font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:#aaa;margin:0 0 4px}
+section{border-top:1px solid #333;padding:3px 0}
+[hidden]{display:none!important}
+p{margin:0}
+small,#build{color:#999;font-size:11px;font-weight:400}
+button{font:inherit;color:#fff;background:#c8102e;border:1px solid #c8102e;border-radius:4px;padding:4px 10px;cursor:pointer;white-space:nowrap}
+button.quiet{background:transparent;border-color:#666}
+button[aria-busy=true]{opacity:.55}
+:focus-visible{outline:2px solid #fff;outline-offset:2px}
+.row{display:flex;gap:8px;align-items:center;justify-content:space-between}
+.stack{display:grid}.stack>*{grid-area:1/1;align-content:start}
+.off{visibility:hidden}
+#state{font-weight:600;min-height:4.05em;overflow-wrap:anywhere;flex:1}
+#retry{font-size:11px;padding:1px 8px}
+.side{display:grid;gap:4px;justify-items:end;align-self:start}
+#result{height:2.7em;color:#9be29b;white-space:pre-line;overflow-wrap:anywhere;overflow:auto}
+#result.bad{color:#ffb4b4}
+.warn{color:#ffd28a}
+ul{list-style:none;margin:0;padding:0;overflow-y:auto}
+#sites{max-height:96px}
+summary{color:#999;font-size:11px;cursor:pointer}#files-state{overflow-wrap:anywhere;min-width:0}#agent{max-height:96px}
+li{display:flex;gap:8px;justify-content:space-between;align-items:center;padding:3px 0;overflow-wrap:anywhere}
+li span{min-width:0}li b{display:block}li small{display:block}li.dead small{color:#ffb4b4}
+input{flex:1;min-width:0;font:inherit;color:#eee;background:#1b1b1b;border:1px solid #666;border-radius:4px;padding:4px 6px}
+#preview{height:2.7em;overflow:auto;color:#bbb;font-size:12px;white-space:pre-line;overflow-wrap:anywhere;margin-top:2px}
+#draft{color:#ffd28a;font-weight:400;text-transform:none;letter-spacing:0}
+.confirm{display:flex;flex-direction:column;gap:6px}.confirm div{display:flex;gap:8px}
+@media (prefers-reduced-motion:no-preference){button,#result{transition:opacity .12s,color .12s}}
+</style>
+<h1>Bloodwork bridge <span id="build"></span></h1>
+<section aria-labelledby="h-now">
+  <h2 id="h-now">In effect now</h2>
+  <div class="row"><p id="state" role="status">Reading…</p><div class="side"><button id="power" aria-busy="true">…</button><button id="retry" class="quiet off">Retry bwork</button></div></div>
+  <p id="result" role="status" aria-live="polite"></p>
+</section>
+<section aria-labelledby="h-tabs">
+  <h2 id="h-tabs">Your own tabs</h2>
+  <div class="stack">
+    <div id="tabs-rest" class="row"><p id="tabs-state"></p><button id="tabs" class="quiet">…</button></div>
+    <div id="tabs-confirm" class="confirm off" role="group" aria-labelledby="tabs-ask">
+      <p id="tabs-ask" class="warn">It will read, click and type in your tabs on the sites below, signed in as you. They are less protected than its own.</p>
+      <div><button id="tabs-no" class="quiet">Keep them closed</button><button id="tabs-yes">Open them</button></div>
+    </div>
+  </div>
+</section>
+<section aria-labelledby="h-files">
+  <h2 id="h-files">Files it may send</h2>
+  <div class="row" id="files-now"><p id="files-state">…</p><button id="files" class="quiet" aria-expanded="false">…</button></div>
+  <div id="files-pick" hidden>
+    <form id="files-form" class="row"><input id="folder" autocomplete="off" spellcheck="false" placeholder="~/Uploads" aria-label="Upload folder path"><button id="files-check">Check</button></form>
+    <div id="files-confirm" class="confirm" role="group" aria-labelledby="files-ask" hidden>
+      <p id="files-ask" class="warn"></p>
+      <div><button id="files-no" class="quiet">Keep it off</button><button id="files-yes">Let it send these</button></div>
+    </div>
+  </div>
+</section>
+<section aria-labelledby="h-add">
+  <h2 id="h-add" class="row"><label for="new">Add a site</label><span id="draft"></span></h2>
+  <div class="stack">
+    <form id="form" class="row"><input id="new" autocomplete="off" spellcheck="false" placeholder="example.com" aria-describedby="preview draft"><button id="add">Add</button></form>
+    <div id="add-confirm" class="confirm off" role="group" aria-labelledby="add-ask">
+      <p id="add-ask" class="warn"></p>
+      <div><button id="add-no" class="quiet">Do not add</button><button id="add-yes">Add anyway</button></div>
+    </div>
+  </div>
+  <p id="preview" aria-live="polite"></p>
+</section>
+<section aria-labelledby="h-sites">
+  <h2 id="h-sites">Sites in effect</h2>
+  <ul id="sites"></ul>
+</section>
+<section aria-labelledby="h-agent" hidden>
+  <h2 id="h-agent">Tabs it is driving</h2>
+  <ul id="agent"></ul>
+  <p id="taken" role="status"></p>
+</section>
+<details id="sent" hidden><summary>Last files sent</summary><ul id="sent-list"></ul></details>
 <script src="popup.js"></script>
