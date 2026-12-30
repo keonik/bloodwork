@@ -116,6 +116,7 @@ try {
     await sleep(600);
   };
   await save(true, `127.0.0.1:${port}`, false);
+  for (let i = 0; i < 50 && !(await popup(`document.getElementById('state').textContent`)).includes('Connected'); i++) await sleep(100);
   check((await popup(`document.getElementById('state').textContent`)).includes('Connected'), 'popup reports connected', await popup(`document.getElementById('state').textContent`));
   says(call('tabs_list'), true, 'no tabs', 'starts with no tabs of its own');
 
@@ -200,7 +201,7 @@ try {
   await add('one.example,two.example, three.example');
   check((await stored()) === 'one.example two.example three.example', 'commas separate entries', await stored());
   await save(true, '', false);
-  await add('mall. com\n*.wild.example\nbücher.example\n168.1.1\nhttps://two.example?ref=1\nuser@two.example\ntwo.example.\nshop.example');
+  await add('mall. com *.wild.example bücher.example 168.1.1 https://two.example?ref=1 user@two.example two.example. shop.example');
   check((await stored()) === 'shop.example', 'entries that can match nothing are not saved', await stored());
   const left = await note();
   check(['Not added', 'mall. (', 'com (', 'wild.example (', 'write it as xn--bcher-kva.example', '168.1.1 (', 'two.example?ref=1 (', 'user@two.example (', 'two.example. ('].every((part) => left.includes(part)), 'and each is named', left);

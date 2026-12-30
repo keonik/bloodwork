@@ -37,7 +37,7 @@ async function render() {
   const unreachable = s.enabled && !status.connected;
   $('retry').textContent = status.held ? 'Try here again' : 'Retry bwork';
   $('build').textContent = `build ${status.build}`;
-  const state = !s.enabled ? 'OFF. The agent gets nothing.' : status.held ? 'ON, NOT connected: another browser or profile has the bridge. Switch that one off first.' : status.connected ? 'ON. Connected to bwork.' : `ON, but bwork is not reachable: ${status.lastError}`;
+  const state = !s.enabled ? 'OFF. The agent gets nothing.' : status.held ? 'ON, NOT connected: another browser or profile has the bridge. Switch that one off first.' : status.connected ? 'ON. Connected to bwork.' : status.lastError.startsWith('waiting') ? 'ON. Waiting for bwork.' : `ON, but bwork is not reachable: ${status.lastError}`;
   if ($('state').textContent !== state) $('state').textContent = state;
   $('power').textContent = s.enabled ? 'Switch off' : 'Switch on';
   $('power').removeAttribute('aria-busy');
