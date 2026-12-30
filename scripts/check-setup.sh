@@ -4,7 +4,7 @@ repo=$(cd "$(dirname "$0")/.." && pwd)
 commit=$(git -C "$repo" rev-parse "${1:-HEAD}^{commit}")
 work=$(mktemp -d /tmp/bwork-setup.XXXXXX)
 trap 'chmod -R u+w "$work"; rm -rf "$work"' EXIT
-mkdir "$work/home" "$work/tmp" "$work/shim" "$work/start"
+mkdir -p "$work/home/Library" "$work/tmp" "$work/shim" "$work/start"
 
 block() {
   awk -v heading="$2" '
