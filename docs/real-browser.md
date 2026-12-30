@@ -4,15 +4,21 @@ Lets a local agent work in the Chrome you already use, with your sign-ins. It is
 
 ## Set it up once
 
-1. `blood build bloodwork.main -o build/bwork`, and put the binary somewhere it will stay. The manifest in step 3 records its path.
+1. Build `build/bwork` with the [setup commands](../README.md#set-up). Keep the clone where it is: the manifest in step 3 records the binary's path.
 2. In Chrome, open `chrome://extensions`, turn on **Developer mode**, choose **Load unpacked** and pick this repository's `extension/` directory.
-3. Run `bwork bridge install`. It writes one file, `~/Library/Application Support/Google/Chrome/NativeMessagingHosts/dev.bwork.bridge.json` (Linux: `~/.config/google-chrome/NativeMessagingHosts/`), which tells Chrome how to start `bwork` for this extension and no other. Use `--profile DIR` for a browser started with `--user-data-dir`.
+3. In the clone, run:
+
+   ```sh
+   build/bwork bridge install
+   ```
+
+   It writes one file, `~/Library/Application Support/Google/Chrome/NativeMessagingHosts/dev.bwork.bridge.json` (Linux: `~/.config/google-chrome/NativeMessagingHosts/`), which tells Chrome how to start `bwork` for this extension and no other. Use `--profile DIR` for a browser started with `--user-data-dir`.
 4. Click the extension's icon, list the sites (one per line, such as `example.com`, which covers its subdomains, or `127.0.0.1:8765`). **An entry means `https`**, except `localhost`, `127.0.0.1` and `[::1]`, which allow `http` too; for plain `http` anywhere else, write it, as in `http://intranet.example`. **Without a port it means the default port only** (443, or 80 for `http`); any other has to be written, and then the entry is that one host and port. A refusal names the entry to add. Press **Add** (or Enter) for each, then **Switch on**. There is no Save button: each press is written at once, and the top of the popup shows what is stored, including whether `bwork` is connected. Text still in the box is kept if the popup closes, marked as not in effect. Anything that widens access to many sites at once, or to your own tabs, asks a second time; removing, closing and switching off do not.
 
 **One browser or profile drives at a time:** the first to connect keeps the bridge, and another says so in its popup and stays out, even after the first closes, until you press **Try here again** or switch it off and on. After such a change the agent has to `tab_open` before it can touch any tab.
-5. Point the agent at `bwork mcp --browser real`, or call tools yourself: `bwork bridge tab_open url=https://example.com`.
+5. Point the agent at `build/bwork mcp --browser real` (give it the full path), or call tools yourself: `build/bwork bridge tab_open url=https://example.com`.
 
-To remove it: press **Switch off**, delete the extension, and run `bwork bridge uninstall`.
+To remove it: press **Switch off**, delete the extension, and run `build/bwork bridge uninstall`.
 
 ## What an entry covers
 
