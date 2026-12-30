@@ -110,7 +110,7 @@ priv fn tab_of(said: str) -> str {
 }
 
 priv fn bridged(tool: str, args: str) -> str needs { std.sys.Env, Env, std.sys.Unix } fails { Fail } {
-    jpath(bridge_call(tool, args)?, "result")
+    jpath(bridge_call(tool, "{\"own\":true,${args[1..args.len()]}")?, "result")
 }
 
 priv fn news_of(said: str) -> str {

@@ -60,8 +60,14 @@ pub fn small_words(tool: str, input: str) -> Vec<str> fails { Fail } {
 pub fn agent_tool(mut s: Session, tool: str, input: str, base: str) -> str needs { Env } fails { Fail } {
     let start = std.sys.Clock.now()
     let words = small_words(tool, input)?
+    let by_text = if (tool == "click" || tool == "fill" || tool == "select") && words[0].starts_with("text=") { words[0].clone() } else { "" }
     let cmd = resolve_cmd(Cmd { verb: tool.clone(), args: words }, base)
     let failed = ""
+    let more = ""
+    if !by_text.is_empty() {
+        let count = parse_u64_or(s.page.tabs[0].eval_stable(js("tally(${q(by_text)})"), 3000)?, 0)
+        if count > 1 { more = "bwork: $count elements match ${by_text.replace("\n", " ")}; the first was used\n" }
+    }
     if tool != "look" {
         try {
             let _ = s.act(cmd, Opts { timeout_ms: 3000 })?
@@ -73,7 +79,7 @@ pub fn agent_tool(mut s: Session, tool: str, input: str, base: str) -> str needs
     let page = jpath("{\"v\":${s.page.tabs[0].eval_stable(LOOK_JS, 3000)?}}", "v")
     s.trace_tool(tool, input, cmd, ms_since(start), failed, page)?
     if !failed.is_empty() { fail die("$failed\n$page") }
-    page
+    "$more$page"
 }
 
 pub fn small_input(tool: str, words: Vec<str>) -> str fails { Fail } {

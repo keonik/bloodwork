@@ -26,8 +26,12 @@ const PAGES = {
 <form action="/next"><input name="q" placeholder="Search"></form>
 <a href="/next">Next page</a> <a href="${elsewhere}">Leave</a> <a href="/bounce">Bounce</a> <button onclick="location.href='${elsewhere}by-script'">Script away</button>
 <iframe srcdoc="<p>INSIDE-A-FRAME</p><button>framed</button>"></iframe>`,
-  '/long': `<title>long</title>${Array.from({ length: 600 }, (_, i) => `<p>Post ${i + 1}: more of the same feed.</p>`).join('')}<button onclick="this.textContent='reached'">Below the feed</button>`,
+  '/long': `<title>long</title>${Array.from({ length: 600 }, (_, i) => `<p>Post ${i + 1}: more of the same feed.</p>`).join('')}<button onclick="this.textContent='reached'">Below the feed</button><label>Note below <input id="note" value="old"></label><label>Size below <select id="size"><option>S</option><option>L</option></select></label><button onclick="this.after(note.value+'/'+size.value)">Send below</button>`,
   '/next': '<title>next</title><h1>Second page</h1><button>Other</button>',
+  '/twice': `<title>twice</title><button onclick="this.textContent='first pressed'">Reply</button>${Array.from({ length: 600 }, (_, i) => `<p>Post ${i + 1}: more of the same feed.</p>`).join('')}<button onclick="this.textContent='second pressed'"><span>Reply</span></button>`,
+  '/once': '<title>once</title><h2>Archive</h2><button onclick="this.textContent=\'gone\'"><span>Archive</span></button>',
+  '/mine': `<title>mine</title><label>Note <input id="note" value="as it was"></label><select id="size"><option>S</option><option>L</option></select>
+<button onclick="this.textContent='pressed'">Mine</button><form action="/next"><input name="q" value="kept"></form>`,
 };
 const server = http.createServer((req, res) => {
   if (req.url === '/bounce') { res.writeHead(302, { location: `${elsewhere}by-redirect` }); return res.end(); }
@@ -41,6 +45,8 @@ const url = `http://${entry}/`;
 execFileSync(bwork, ['bridge', 'install', '--profile', profile], { env });
 mkdirSync(path.join(profile, 'Default'), { recursive: true });
 const browser = spawn(chrome, ['--headless=new', `--user-data-dir=${profile}`, `--load-extension=${repo}/extension`, `--disable-extensions-except=${repo}/extension`, '--remote-debugging-port=0', '--no-first-run', '--use-mock-keychain', '--password-store=basic', 'about:blank'], { env, stdio: 'ignore' });
+process.on('exit', () => browser.kill('SIGKILL'));
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => process.exit(1));
 let ws;
 try {
   const portFile = path.join(profile, 'DevToolsActivePort');
@@ -137,6 +143,11 @@ try {
   const reached = await small('click', { ref: 'text=Below the feed' });
   check(reached.ok, 'a button below the feed is clicked by its text', reached.text);
   check((await small('click', { ref: 'text=reached' })).ok, 'and the click landed', '');
+  const filled = await small('fill', { ref: 'text=Note below', text: 'lamp' });
+  const chosen = await small('select', { ref: 'text=Size below', option: 'L' });
+  await small('click', { ref: 'text=Send below' });
+  const sent = await evaluate(await attach((await targets()).find((t) => t.url === `${url}long`).targetId))('document.body.lastChild.textContent');
+  check(filled.ok && chosen.ok && sent === 'lamp/L', 'a field and a choice below the cut are set by their labels', `${filled.text.slice(0, 120)} ${chosen.text.slice(0, 120)} ${sent}`);
   const nowhere = await small('click', { ref: 'text=No such label' });
   check(!nowhere.ok && nowhere.text.includes('no element matches'), 'a text that is nowhere is said', nowhere.text.slice(0, 200));
 
@@ -147,6 +158,52 @@ try {
   check(!taken.ok && !taken.text.includes('textbox'), 'a tab taken over is no longer shown', taken.text);
   const fresh = await small('goto', { url });
   check(fresh.ok && fresh.text.includes('button "Go"'), 'and goto opens another', fresh.text);
+
+  await settings({ useMyTabs: true });
+  const mine = (await small('goto', { url: `${url}mine` })).text;
+  const held = (await targets()).find((t) => t.url === `${url}mine`).targetId;
+  const theirs = evaluate(await attach(held));
+  const heldId = (await call('tabs_list')).text.split('\n').find((l) => l.includes(`<${url}mine>`) && l.includes('\tagent\t'))?.split('\t')[0];
+  await popup(`chrome.runtime.sendMessage({takeOver:${heldId}})`);
+  await sleep(700);
+  const as = () => theirs("[location.href,note.value,size.value,document.querySelector('button').textContent].join()");
+  const before = await as();
+  await theirs("document.querySelector('input[name=q]').focus()");
+  for (const [name, args] of [['look', {}], ['click', { ref: ref(mine, 'button "Mine"') }], ['fill', { ref: ref(mine, 'textbox "Note"'), text: 'changed' }], ['select', { ref: ref(mine, 'select "size"'), option: 'L' }], ['press', { key: 'Enter' }]]) {
+    const said = await small(name, args);
+    await sleep(300);
+    check(!said.ok && said.text.includes("not one of the agent's tabs") && !said.text.includes('textbox') && (await as()) === before, `use my tabs on: ${name} leaves a tab taken over alone`, `${said.text} ${await as()}`);
+  }
+  const elsewhereNow = await small('goto', { url });
+  check(elsewhereNow.ok && elsewhereNow.text.includes('button "Go"') && (await as()) === before, 'use my tabs on: goto opens a new tab and the taken one stays where it is', `${elsewhereNow.text} ${await as()}`);
+  await settings({ useMyTabs: false });
+
+  const worker = evaluate(await attach((await cdp('Target.getTargets')).result.targetInfos.find((t) => t.type === 'service_worker' && t.url.includes('jajjpklmcabeffnboiefoloohcfflmbp')).targetId));
+  for (const [how, cut] of [
+    ['switched off and on', () => settings({ enabled: false })],
+    ['the debugger bar cancelled', async () => {
+      await worker(`(async()=>{for(const t of await chrome.debugger.getTargets())if(t.attached&&t.tabId){await chrome.debugger.detach({tabId:t.tabId}).catch(()=>{});chrome.debugger.onDetach.dispatch({tabId:t.tabId},'canceled_by_user')}})()`);
+      await sleep(900);
+    }],
+  ]) {
+    await small('goto', { url });
+    await cut();
+    check((await popup("chrome.storage.local.get('enabled').then(x=>x.enabled)")) === false, `${how}: the bridge is off`);
+    await settings({ enabled: true });
+    await sleep(1500);
+    const seen = await small('look');
+    check(seen.ok && seen.text.includes('button "Go"'), `${how}: look works without another goto`, seen.text);
+    const used = await small('fill', { ref: ref(seen.text, 'textbox "User"'), text: 'bo' });
+    const went = await small('click', { ref: ref(seen.text, 'button "Go"') });
+    check(used.ok && went.ok && went.text.includes('hello bo on Free'), `${how}: and its refs are clicked`, `${used.text} ${went.text}`);
+  }
+
+  await small('goto', { url: `${url}twice` });
+  const two = await small('click', { ref: 'text=Reply' });
+  check(two.ok && two.text.includes('2 elements match text=Reply') && two.text.includes('first pressed'), 'two with one label: the first is pressed and the answer says there were two', two.text.slice(0, 400));
+  await small('goto', { url: `${url}once` });
+  const one = await small('click', { ref: 'text=Archive' });
+  check(one.ok && !one.text.includes('elements match') && one.text.includes('gone'), 'one control under its own heading is not counted twice', one.text);
   mcp.stdin.end();
 } finally {
   ws?.close();
