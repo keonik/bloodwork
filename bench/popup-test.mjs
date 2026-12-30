@@ -205,6 +205,7 @@ try {
     await cdp('ServiceWorker.stopAllWorkers', {}, popup.sessionId);
     await sleep(700);
     await press('power', 1500);
+    await popup.run('render()');
     check((await text('state')) === 'ON. Connected to bwork.' && (await stored()).enabled === true, 'a click wakes it and takes effect', await seen(popup));
     check((await (await worker())('globalThis.woken ?? 0')) === 0, 'from a worker that had been put to sleep');
     await popup.close();
@@ -252,6 +253,13 @@ try {
     check((await moving()) === '0s', 'reduced motion means no transitions', await moving());
     const height = await popup.run('document.body.getBoundingClientRect().height');
     check(height <= 540, 'the popup fits, with room left under it', height);
+
+    await (await worker())(`chrome.storage.local.set({ held: true })`);
+    await sleep(900);
+    check((await text('state')).startsWith('ON, NOT connected: another browser or profile') && (await text('retry')) === 'Try here again' && (await places()) === fresh, 'a bridge held elsewhere is said, not called connected', await seen(popup));
+    await shot(popup, 'held-elsewhere');
+    await press('retry', 3000);
+    check((await text('state')) === 'ON. Connected to bwork.', 'and can be tried again from here', await seen(popup));
 
     execFileSync(bwork, ['bridge', 'uninstall', '--profile', profile], { env });
     await press('power');
