@@ -28,6 +28,9 @@ const PAGES = {
   '/plan': (q) => `<title>step 2</title><form action="/review">${hidden(q, ['name', 'email'])}<select id="plan" name="plan"><option value="free">Free</option><option value="pro">Pro</option></select><label><input type="checkbox" id="terms" name="terms"> I accept</label><button>Next</button></form>`,
   '/review': (q) => `<title>step 3</title><form action="/done">${hidden(q, ['name', 'email', 'plan', 'terms'])}<p>Check it over</p><button>Submit</button></form>`,
   '/done': (q) => { sent.push(Object.fromEntries(q)); return '<title>done</title><p id="done">Thank you</p>'; },
+  '/alerts': (q) => { sent.push(Object.fromEntries(q)); return '<title>alerts</title><script>alert("thanks")</script>'; },
+  '/busy': (q) => { sent.push(Object.fromEntries(q)); return '<title>busy</title><script>for(;;){}</script>'; },
+  '/to': (q) => `<title>to</title><form action="/${q.get('then')}"><input type="hidden" name="once" value="1"><button>Send it</button></form>`,
 };
 const server = http.createServer((req, res) => { const u = new URL(req.url, 'http://x'); res.writeHead(200, { 'content-type': 'text/html' }); res.end(PAGES[u.pathname]?.(u.searchParams) ?? ''); });
 await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
@@ -98,7 +101,7 @@ try {
 
   await home();
   const left = await steps([{ do: 'click', target: 'text=Leave' }, typed]);
-  check(!left.ok && left.text.includes('step 1 of 2 (click) failed') && left.text.includes('not on the allow list') && unlisted.length === 0, 'a step that would leave for an unlisted site stops it, and nothing is sent there', `${left.text} ${unlisted}`);
+  check(!left.ok && left.text.includes('step 1 of 2 (click) was done, then failed') && left.text.includes('not on the allow list') && unlisted.length === 0, 'a step that would leave for an unlisted site stops it, and nothing is sent there', `${left.text} ${unlisted}`);
   await home();
   const gone = await steps([typed, { do: 'goto', url: elsewhere }, typed]);
   check(!gone.ok && gone.text.includes('step 2 of 3 (goto) failed, 1 done before it') && unlisted.length === 0, 'so does a goto off the list', gone.text);
@@ -119,13 +122,29 @@ try {
     check((await call('tabs_list')).text.split('\n').some((l) => l.startsWith(`${id}\t`) && l.includes(`<${url}>`)), `and the later click never happens (${what})`, (await call('tabs_list')).text);
   }
 
+  for (const [then, what] of [['alerts', 'raises an alert'], ['busy', 'never answers']]) {
+    const open = new Set((await targets()).map((t) => t.targetId));
+    const one = (await call('tab_open', { url: `${url}to?then=${then}` })).text.match(/tab (\d+)/)?.[1];
+    const made = (await targets()).find((t) => !open.has(t.targetId));
+    sent.length = 0;
+    const said = await steps([{ do: 'wait', target: 'text=Send it' }, { do: 'click', target: 'text=Send it' }], one);
+    await sleep(500);
+    check(!said.ok && said.text.includes('all 2 steps were done') && !/failed, \d done before/.test(said.text) && sent.length === 1, `the last click submits and the next page ${what}: it arrives once and the answer says all steps were done`, `${said.text} ${sent.length}`);
+    await cdp('Target.closeTarget', { targetId: made.targetId });
+  }
+  sent.length = 0;
+
   await home();
   await settings({ useMyTabs: true });
   const before = new Set((await targets()).map((t) => t.targetId));
   await cdp('Target.createTarget', { url });
   await sleep(700);
   const yours = (await targets()).find((t) => !before.has(t.targetId));
-  const yoursId = (await call('tabs_list')).text.split('\n').find((l) => l.includes('\tyours\t') && l.includes(url))?.split('\t')[0];
+  let yoursId;
+  for (let i = 0; i < 20 && !yoursId; i++) {
+    await sleep(500);
+    yoursId = (await call('tabs_list')).text.split('\n').find((l) => l.includes('\tyours\t') && l.includes(url))?.split('\t')[0];
+  }
   await settings({ useMyTabs: false });
   const theirs = await steps([typed], yoursId);
   check(!!yoursId && !theirs.ok && theirs.text.includes('not one of the agent\'s tabs') && (await evaluate(await attach(yours.targetId))('document.getElementById("name").value')) === '', 'your own tab is as closed to it as to any tool', theirs.text);
