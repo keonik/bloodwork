@@ -1,6 +1,6 @@
 // The trust boundary. bwork is only a pipe: what an agent may see or touch is decided here.
 const HOST = 'dev.bwork.bridge';
-const BUILD = '88886d2b';
+const BUILD = '1615ea61';
 const KEPT = ['enabled', 'sites', 'useMyTabs'];
 let port = null;
 let lastError = '';
@@ -267,7 +267,8 @@ async function serve({ id, tool, args }) {
     s.over = true;
     clearTimeout(deadline);
     running.delete(s);
-    try { to?.postMessage({ id, ...reply, ...(reply.error && s.note && { error: s.note + reply.error }) }); } catch { /* the browser end has gone */ }
+    const why = reply.error && (s.step?.() ?? '') + (s.note ?? '') + reply.error;
+    try { to?.postMessage({ id, ...reply, ...(why && { error: why }) }); } catch { /* the browser end has gone */ }
   };
   running.add(s);
   try {
@@ -619,8 +620,10 @@ async function press(tabId, s, doc, at) {
     await mouse('mouseMoved');
     // Again after the move, since hovering can put something else under the pointer.
     await within(clearOfFrames(tabId, doc, at));
+    s.stage = 1;
     await mouse('mousePressed');
     await mouse('mouseReleased');
+    s.stage = 2;
   });
 }
 
@@ -641,6 +644,8 @@ function render(nodes) {
   }
   return out.join('\n');
 }
+
+const STEPS = ['click', 'type', 'select', 'press', 'scroll', 'wait', 'goto'];
 
 const TOOLS = {
   async tabs_list(_, s) {
@@ -693,7 +698,9 @@ const TOOLS = {
     s.url = args.url;
     await attach(tab.id, s);
     await live(s, tab.id);
+    s.stage = 1;
     const { errorText } = await cdp(tab.id, 'Page.navigate', { url: args.url }, silent(), NAVIGATION);
+    s.stage = errorText ? 0 : 2;
     halted(tab.id, s);
     if (errorText) throw new Error(`navigation failed: ${errorText}`);
     return arrived(tab.id, s);
@@ -736,6 +743,29 @@ const TOOLS = {
     await attach(tab.id, s);
     return render((await looking(tab.id, s, () => cdp(tab.id, 'Accessibility.getFullAXTree'))).nodes);
   },
+  async tab_steps(args, s) {
+    let steps = args.steps;
+    try { if (typeof steps === 'string') steps = JSON.parse(steps); } catch { steps = null; }
+    if (!Array.isArray(steps) || !steps.length || steps.length > 20) throw new Error('steps is a list of 1 to 20 objects; nothing was done');
+    steps.forEach((step, i) => { if (!STEPS.includes(step?.do)) throw new Error(`step ${i + 1}: do is one of ${STEPS.join(', ')}; nothing was done`); });
+    const tab = await target(args, s);
+    for (const [i, step] of steps.entries()) {
+      s.stage = 0;
+      s.step = () => {
+        const at = `step ${i + 1} of ${steps.length} (${step.do})`;
+        if (!s.stage) return `${at} failed, ${i} done before it: `;
+        if (s.stage === 1) return `${at} was sent and may have taken effect, ${i} done before it: `;
+        if (i + 1 === steps.length) return `all ${steps.length} steps were done; only what came after the last one failed: `;
+        return `${at} was done, then failed, so do not repeat it: `;
+      };
+      await live(s, tab.id);
+      await TOOLS[`tab_${step.do}`]({ ...step, tab: tab.id }, s);
+    }
+    s.step = () => `all ${steps.length} steps were done; only reading the page afterwards failed: `;
+    await attach(tab.id, s);
+    const [title, url] = await run(tab.id, s, 'return [document.title,location.href]');
+    return `${steps.length} steps done. tab ${tab.id}: <${url}> title ${quoted(title)}`;
+  },
   async tab_click(args, s) {
     const tab = await target(args, s);
     await attach(tab.id, s);
@@ -763,7 +793,9 @@ const TOOLS = {
     await input(tab.id, s, doc, async () => {
       await within(focused());
       await within(live(s, tab.id));
+      s.stage = 1;
       await cdp(tab.id, 'Input.insertText', { text: args.text ?? '' });
+      s.stage = 2;
     });
     // A background window holds back focus events until input arrives, so a page can still move on then.
     await focusOutsideFrames(tab.id, s).catch((e) => {
@@ -777,7 +809,9 @@ const TOOLS = {
     await attach(tab.id, s);
     const { objectId } = await element(tab.id, s, args.target);
     await live(s, tab.id);
+    s.stage = 1;
     const ok = await on(tab.id, objectId, 'function(v){const o=[...(this.options??[])].find(o=>o.value===v||o.label===v);if(!o)return false;this.value=o.value;this.dispatchEvent(new Event("input",{bubbles:true}));this.dispatchEvent(new Event("change",{bubbles:true}));return true}', args.value ?? '');
+    s.stage = ok ? 2 : 0;
     if (!ok) throw new Error(`${args.target} has no option ${args.value}`);
     return 'selected';
   },
@@ -793,9 +827,11 @@ const TOOLS = {
     await input(tab.id, s, null, async () => {
       await within(focusOutsideFrames(tab.id, s));
       await within(live(s, tab.id));
+      s.stage = 1;
       await cdp(tab.id, 'Input.dispatchKeyEvent', text ? { type: 'keyDown', ...base, text } : { type: 'rawKeyDown', ...base });
       await within(live(s, tab.id));
       await cdp(tab.id, 'Input.dispatchKeyEvent', { type: 'keyUp', ...base });
+      s.stage = 2;
     });
     await stayed(tab.id, s);
     return 'pressed';
