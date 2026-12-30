@@ -15,7 +15,7 @@ async function status() {
 }
 
 $('save').addEventListener('click', async () => {
-  const sites = $('sites').value.split(/\s+/).map((x) => x.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '')).filter(Boolean);
+  const sites = $('sites').value.split(/\s+/).map((x) => x.trim().toLowerCase().replace(/^https:\/\//, '').replace(/^((?:http:\/\/)?[^/]*).*$/, '$1')).filter((x) => x && x !== 'http://');
   await chrome.storage.local.set({ enabled: $('enabled').checked, sites, useMyTabs: $('useMyTabs').checked });
   $('sites').value = sites.join('\n');
   setTimeout(status, 200);
