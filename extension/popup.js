@@ -153,10 +153,10 @@ async function files() {
   if ($('sent').dataset.key === key) return;
   $('sent').dataset.key = key;
   $('sent').hidden = !sent.length;
-  $('sent-list').replaceChildren(...sent.map(({ name, site, at }) => {
+  $('sent-list').replaceChildren(...sent.map(({ name, site, at, unsure }) => {
     const item = document.createElement('li');
     const words = document.createElement('small');
-    words.textContent = `${name} to ${site}, ${new Date(at).toLocaleString()}`;
+    words.textContent = `${name} ${unsure ? 'may have been given ' : ''}to ${site}, ${new Date(at).toLocaleString()}`;
     item.append(words);
     return item;
   }));
@@ -167,6 +167,7 @@ function picking(yes) {
   $('files-pick').hidden = !yes;
   $('files-confirm').hidden = true;
   $('files-form').hidden = false;
+  $('files-now').hidden = false;
   $('files').setAttribute('aria-expanded', String(yes));
   if (yes) $('folder').focus();
 }
@@ -181,6 +182,7 @@ async function checkFolder() {
   offered = found;
   $('files-ask').textContent = `The agent could send any file in ${found.path} to any listed site, including when a page asks it to.`;
   $('files-form').hidden = true;
+  $('files-now').hidden = true;
   $('files-confirm').hidden = false;
   $('files-no').focus();
 }

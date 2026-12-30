@@ -36,7 +36,7 @@ An entry that can match nothing, such as `*.example.com`, is not added, and the 
 1. Make a folder that is only for uploads, such as `~/Uploads`, and copy into it what you are willing to send. A separate folder is the point: do not pick `Documents`, `Desktop` or `Downloads`.
 2. In the popup, under **Files it may send**, press **Choose…**, type the folder's whole path, press **Check**, read the folder it resolved to and confirm. **Turn off** takes one press.
 
-**Treat everything in the folder as sendable, by the agent, to any listed site, including when a hostile page asks.** The site gets the file's bytes and its name. The popup lists the last five files sent, with the site and the time; that list stays in the browser.
+**Treat everything in the folder as sendable, by the agent, to any listed site, including when a hostile page asks.** The site gets the file's bytes and its name. The popup lists the last five files sent, with the site and the time; that list stays in the browser. A file is listed before the page gets it, and if it cannot be listed it is not given. When the call ends without knowing whether the page got it, the entry and the tool's answer say it may have been given.
 
 **Not protected:** an agent with a shell can copy any file it can read into the folder, or edit Chrome's profile; one that can drive your screen can use the popup.
 

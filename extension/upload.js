@@ -64,12 +64,34 @@ const stateOfInput = (sites) => `if(!(${allowed})(location.href,${JSON.stringify
 if((!this.isConnected&&!this.__loose)||this.nodeName!=='INPUT'||this.type!=='file')return 'that page does not take a file there: it is not a file input any more';
 if(this.matches(':disabled'))return 'that page does not take a file there: the file input is disabled';`;
 
+let writing = Promise.resolve();
+function sentList(change) {
+  const next = writing.catch(() => {}).then(async () => {
+    const { sent = [] } = await chrome.storage.local.get('sent');
+    await chrome.storage.local.set({ sent: change(sent).slice(0, 5) });
+  });
+  writing = next;
+  return next;
+}
+
+async function record(name, url) {
+  const entry = { id: crypto.randomUUID(), name: line(name), site: new URL(url).host, at: Date.now(), unsure: true };
+  await sentList((sent) => [entry, ...sent]).catch((e) => { throw new Error(`nothing was given: the file could not be noted as sent first (${e.message})`); });
+  return {
+    given: () => sentList((sent) => sent.map((x) => (x.id === entry.id ? { ...x, unsure: false } : x))).catch(() => {}),
+    refused: () => sentList((sent) => sent.filter((x) => x.id !== entry.id)).catch(() => {}),
+  };
+}
+
 async function give(tabId, s, doc, objectId, body, ...values) {
   await live(s, tabId);
   if (!(await agent()).tabs.includes(tabId)) throw new Error('only the agent\'s own tabs can be given a file');
   await same(tabId, s, doc);
-  const wrong = await on(tabId, objectId, `function(${values.map((_, i) => `v${i}`)}){${stateOfInput((await settings()).sites)}${body};return ''}`, ...values);
-  if (wrong) throw new Error(wrong);
+  const wrong = await on(tabId, objectId, `function(${values.map((_, i) => `v${i}`)}){${stateOfInput((await settings()).sites)}${body};return ''}`, ...values).catch(async (e) => {
+    await same(tabId, s, doc);
+    throw e;
+  });
+  if (wrong) throw Object.assign(new Error(wrong), { refused: true });
 }
 
 async function giveFile(tabId, s, args) {
@@ -100,11 +122,25 @@ async function giveFile(tabId, s, args) {
       at += (data.length / 4) * 3 - (data.endsWith('==') ? 2 : data.endsWith('=') ? 1 : 0);
     }
     await stillChosen();
-    await give(tabId, s, doc, objectId, `const f=new File(this.__bwork,v0,{type:v1});if(f.size!==v2)return 'the file did not arrive whole';const d=new DataTransfer();d.items.add(f);this.files=d.files;
-if(this.files[0]?.size!==v2)return 'that page does not take a file there';this.dispatchEvent(new Event('input',{bubbles:true,composed:true}));this.dispatchEvent(new Event('change',{bubbles:true}))`, name, type, size);
-    const site = new URL(doc.url).host;
-    const { sent = [] } = await chrome.storage.local.get('sent');
-    await chrome.storage.local.set({ sent: [{ name: line(name), site, at: Date.now() }, ...sent].slice(0, 5) });
+    const noted = await record(name, doc.url);
+    try {
+      await live(s, tabId);
+    } catch (e) {
+      await noted.refused();
+      throw e;
+    }
+    s.note = 'the file may have been given to the page: ';
+    const set = `const f=new File(this.__bwork,v0,{type:v1});if(f.size!==v2)return 'the file did not arrive whole';const d=new DataTransfer();d.items.add(f);this.files=d.files;
+if(this.files[0]?.size!==v2)return 'that page does not take a file there';this.dispatchEvent(new Event('input',{bubbles:true,composed:true}));this.dispatchEvent(new Event('change',{bubbles:true}))`;
+    await give(tabId, s, doc, objectId, set, name, type, size).catch(async (e) => {
+      if (e.refused) {
+        s.note = '';
+        await noted.refused();
+      }
+      throw e;
+    });
+    s.note = 'the file was given to the page, then: ';
+    await noted.given();
     return `gave the file input ${quoted(name)}, ${size} bytes`;
   } finally {
     if (opened) port?.postMessage({ file: 'close' });

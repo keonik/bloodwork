@@ -3,10 +3,11 @@
 <meta charset="utf-8">
 <title>Bloodwork bridge</title>
 <style>
-body{width:340px;margin:0;padding:12px 14px;background:#111;color:#eee;font:13px/1.35 system-ui}
+body{width:340px;margin:0;padding:6px 14px;background:#111;color:#eee;font:13px/1.35 system-ui}
 h1{font-size:15px;margin:0;color:#ff6369;display:flex;justify-content:space-between;align-items:baseline}
 h2{font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:#aaa;margin:0 0 4px}
-section{border-top:1px solid #333;padding:8px 0}
+section{border-top:1px solid #333;padding:3px 0}
+[hidden]{display:none!important}
 p{margin:0}
 small,#build{color:#999;font-size:11px;font-weight:400}
 button{font:inherit;color:#fff;background:#c8102e;border:1px solid #c8102e;border-radius:4px;padding:4px 10px;cursor:pointer;white-space:nowrap}
@@ -23,12 +24,12 @@ button[aria-busy=true]{opacity:.55}
 #result.bad{color:#ffb4b4}
 .warn{color:#ffd28a}
 ul{list-style:none;margin:0;padding:0;overflow-y:auto}
-#sites{height:96px}
+#sites{max-height:96px}
 summary{color:#999;font-size:11px;cursor:pointer}#files-state{overflow-wrap:anywhere;min-width:0}#agent{max-height:96px}
 li{display:flex;gap:8px;justify-content:space-between;align-items:center;padding:3px 0;overflow-wrap:anywhere}
 li span{min-width:0}li b{display:block}li small{display:block}li.dead small{color:#ffb4b4}
 input{flex:1;min-width:0;font:inherit;color:#eee;background:#1b1b1b;border:1px solid #666;border-radius:4px;padding:4px 6px}
-#preview{height:2.7em;overflow:auto;color:#bbb;font-size:12px;white-space:pre-line;overflow-wrap:anywhere;margin-top:4px}
+#preview{height:2.7em;overflow:auto;color:#bbb;font-size:12px;white-space:pre-line;overflow-wrap:anywhere;margin-top:2px}
 #draft{color:#ffd28a;font-weight:400;text-transform:none;letter-spacing:0}
 .confirm{display:flex;flex-direction:column;gap:6px}.confirm div{display:flex;gap:8px}
 @media (prefers-reduced-motion:no-preference){button,#result{transition:opacity .12s,color .12s}}
@@ -49,13 +50,9 @@ input{flex:1;min-width:0;font:inherit;color:#eee;background:#1b1b1b;border:1px s
     </div>
   </div>
 </section>
-<section aria-labelledby="h-sites">
-  <h2 id="h-sites">Sites in effect</h2>
-  <ul id="sites"></ul>
-</section>
 <section aria-labelledby="h-files">
   <h2 id="h-files">Files it may send</h2>
-  <div class="row"><p id="files-state">…</p><button id="files" class="quiet" aria-expanded="false">…</button></div>
+  <div class="row" id="files-now"><p id="files-state">…</p><button id="files" class="quiet" aria-expanded="false">…</button></div>
   <div id="files-pick" hidden>
     <form id="files-form" class="row"><input id="folder" autocomplete="off" spellcheck="false" placeholder="~/Uploads" aria-label="Upload folder path"><button id="files-check">Check</button></form>
     <div id="files-confirm" class="confirm" role="group" aria-labelledby="files-ask" hidden>
@@ -63,7 +60,6 @@ input{flex:1;min-width:0;font:inherit;color:#eee;background:#1b1b1b;border:1px s
       <div><button id="files-no" class="quiet">Keep it off</button><button id="files-yes">Let it send these</button></div>
     </div>
   </div>
-  <details id="sent" hidden><summary>Last files sent</summary><ul id="sent-list"></ul></details>
 </section>
 <section aria-labelledby="h-add">
   <h2 id="h-add" class="row"><label for="new">Add a site</label><span id="draft"></span></h2>
@@ -76,9 +72,14 @@ input{flex:1;min-width:0;font:inherit;color:#eee;background:#1b1b1b;border:1px s
   </div>
   <p id="preview" aria-live="polite"></p>
 </section>
+<section aria-labelledby="h-sites">
+  <h2 id="h-sites">Sites in effect</h2>
+  <ul id="sites"></ul>
+</section>
 <section aria-labelledby="h-agent" hidden>
   <h2 id="h-agent">Tabs it is driving</h2>
   <ul id="agent"></ul>
   <p id="taken" role="status"></p>
 </section>
+<details id="sent" hidden><summary>Last files sent</summary><ul id="sent-list"></ul></details>
 <script src="popup.js"></script>

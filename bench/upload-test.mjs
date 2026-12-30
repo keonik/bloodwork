@@ -41,6 +41,9 @@ const PAGE = `<title>form</title><form id="form">
 <button type="button" id="nothing">Does nothing</button>
 <button type="button" id="framed" onclick="document.querySelector('iframe').contentDocument.getElementById('inner').click()">Choose elsewhere</button>
 <iframe srcdoc="<html onclick='if(event.isTrusted)parent.clicked=1'><input type=file id=inner>"></iframe></form>
+<input type="file" id="alerting" onchange="alert('got it')">
+<input type="file" id="hanging" onchange="for(;;){}">
+<input type="file" id="leaving" onchange="location.href='/?gone'">
 <div id="shadowed" style="width:200px;height:60px"></div>
 <script>const under=document.createElement('iframe');under.style.cssText='width:200px;height:60px;border:0';under.srcdoc="<html onclick='if(event.isTrusted)top.clicked=1'>";document.getElementById('shadowed').attachShadow({mode:'open'}).append(under);
 window.seen=[];async function got(i){const f=i.files[0];const d=await crypto.subtle.digest('SHA-256',await f.arrayBuffer());seen.push({id:i.id,name:f.name,type:f.type,size:f.size,sha:[...new Uint8Array(d)].map(x=>x.toString(16).padStart(2,'0')).join('')})}
@@ -84,6 +87,7 @@ try {
   const settings = async (value) => { await popup(`chrome.storage.local.set(${JSON.stringify(value)})`); await sleep(900); };
   const choose = async (dir) => {
     if (await popup(`document.getElementById('files-pick').hidden`)) await press('files', 300);
+    check(await popup(`!document.getElementById('files-confirm').offsetParent && !!document.getElementById('folder').offsetParent`), 'choosing shows the path box and not yet the confirmation');
     await popup(`document.getElementById('folder').value=${JSON.stringify(dir)}`);
     await press('files-check', 1500);
   };
@@ -110,6 +114,7 @@ try {
   check((await text('result')).includes('nothing in Library') && (await stored()) === 'null', 'a refused folder is said and not set', await text('result'));
   await choose('~/Uploads');
   check((await text('files-ask')).includes(folder) && (await stored()) === 'null', 'the popup shows the resolved folder before anything is set', await text('files-ask'));
+  check(await popup(`!document.getElementById('folder').offsetParent && !document.getElementById('files-check').offsetParent`), 'and the path box and Check are gone while it asks');
   await press('files-no', 300);
   check((await stored()) === 'null', 'declining leaves it off');
   await choose('~/Uploads');
@@ -129,6 +134,8 @@ try {
   await press('files-yes');
   const sent = await popup(`document.getElementById('sent-list').textContent`);
   check(sent.includes(`note.txt to ${listed.entry}`) && sent.includes('big.bin to'), 'the popup lists what was sent, to where', sent);
+  const height = await popup(`document.body.getBoundingClientRect().height`);
+  check(height <= 600 && (await popup(`document.querySelectorAll('#agent button').length`)) === 1, 'with one site, one agent tab and a folder, the popup fits without scrolling', height);
 
   const missing = (await send('nothing.txt')).text;
   check(missing.includes('no such file in the upload folder'), 'a file that is not there', missing);
@@ -145,6 +152,23 @@ try {
   }
   check((await got()).length === 0, 'and the page got nothing from those');
   check((await tab.run('window.clicked??0')) === 0, 'and nothing was clicked inside the frame');
+
+  const noted = async () => JSON.parse(await popup(`chrome.storage.local.get('sent').then((s) => JSON.stringify(s.sent ?? []))`));
+  for (const [target, what] of [['#alerting', 'raises an alert'], ['#hanging', 'never returns'], ['#leaving', 'leaves the page']]) {
+    await popup(`chrome.storage.local.remove('sent')`);
+    const one = await agentTab(listed.url);
+    const said = await send('note.txt', target, one);
+    const [entry, ...more] = await noted();
+    check(entry?.name === 'note.txt' && entry.site === listed.entry && !more.length && (said.ok ? !entry.unsure : /may have been given|was given/.test(said.text) && (entry.unsure === true) === said.text.includes('may have been given')), `a change handler that ${what}: the send is listed and the answer does not deny it`, `${said.text} ${JSON.stringify(entry)}`);
+    await cdp('Target.closeTarget', { targetId: one.targetId });
+  }
+  await popup(`chrome.storage.local.remove('sent')`);
+  await reload();
+  const worker = evaluate(await attach((await cdp('Target.getTargets')).result.targetInfos.find((t) => t.type === 'service_worker' && t.url.includes('jajjpklmcabeffnboiefoloohcfflmbp')).targetId));
+  await worker(`(()=>{const set=chrome.storage.local.set.bind(chrome.storage.local);self.__set=set;chrome.storage.local.set=(v)=>'sent' in v?Promise.reject(new Error('no room')):set(v)})()`);
+  const unnoted = await send('note.txt');
+  check(!unnoted.ok && unnoted.text.includes('nothing was given') && (await got()).length === 0, 'if the send cannot be listed, nothing is given', unnoted.text);
+  await worker('chrome.storage.local.set=self.__set');
 
   await settings({ useMyTabs: true });
   const before = new Set((await targets()).map((t) => t.targetId));

@@ -1,6 +1,6 @@
 // The trust boundary. bwork is only a pipe: what an agent may see or touch is decided here.
 const HOST = 'dev.bwork.bridge';
-const BUILD = '1d509e75';
+const BUILD = '88886d2b';
 const KEPT = ['enabled', 'sites', 'useMyTabs'];
 let port = null;
 let lastError = '';
@@ -267,7 +267,7 @@ async function serve({ id, tool, args }) {
     s.over = true;
     clearTimeout(deadline);
     running.delete(s);
-    try { to?.postMessage({ id, ...reply }); } catch { /* the browser end has gone */ }
+    try { to?.postMessage({ id, ...reply, ...(reply.error && s.note && { error: s.note + reply.error }) }); } catch { /* the browser end has gone */ }
   };
   running.add(s);
   try {
