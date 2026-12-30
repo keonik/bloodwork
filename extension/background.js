@@ -1,5 +1,5 @@
 const HOST = 'dev.bwork.bridge';
-const BUILD = 'eab35fd4';
+const BUILD = 'cbac2377';
 const KEPT = ['enabled', 'sites', 'useMyTabs'];
 let port = null;
 let lastError = '';
@@ -285,12 +285,32 @@ async function live(s, tabId) {
   if (why) throw why;
 }
 
+const KEEP = 8;
+const used = new Map();
+
+async function spare(keep, s) {
+  const a = await agent();
+  const open = new Map((await chrome.tabs.query({})).map((t) => [t.id, t]));
+  const mine = a.tabs.filter((id) => open.has(id));
+  if (mine.length !== a.tabs.length) await chrome.storage.session.set({ tabs: mine });
+  const idle = [];
+  for (const id of mine) {
+    if (id === keep || dialogs.has(id) || uploading.has(id) || [...running].some((other) => other !== s && other.tabId === id)) continue;
+    const { active, windowId } = open.get(id);
+    if (!(active && (await chrome.windows.get(windowId)).focused)) idle.push(id);
+  }
+  const old = idle.sort((x, y) => (used.get(x) ?? 0) - (used.get(y) ?? 0)).slice(0, Math.max(0, mine.length - KEEP));
+  for (const id of old) watch(id).catch(() => {}).then(async () => { if ((await agent()).tabs.includes(id)) await chrome.tabs.remove(id); }).catch(() => {});
+  return old.map((id) => `\nbwork: closing tab ${id}, unused longest, to keep ${KEEP} of the agent's tabs open`).join('');
+}
+
 async function target(args, s) {
   const tabId = Number(args.tab);
   const a = await agent();
   if (!a.tabs.includes(tabId) && (s.own || !s.useMyTabs)) throw new Error('that is not one of the agent\'s tabs, and using other tabs is switched off');
   const tab = await chrome.tabs.get(tabId);
   s.tabId = tabId;
+  used.set(tabId, Date.now());
   const why = refusal(tab, s, a.tabs, s.own) ?? dialogs.get(tabId);
   if (why) throw why;
   if (a.tabs.includes(tabId)) await guard(tabId);
@@ -655,6 +675,7 @@ const TOOLS = {
       a.tabs = [];
     }
     s.tabId = tab.id;
+    used.set(tab.id, Date.now());
     a.tabs.push(tab.id);
     await chrome.storage.session.set(a);
     const group = a.group && (await chrome.tabGroups.get(a.group).catch(() => null));
@@ -670,7 +691,8 @@ const TOOLS = {
     await live(s);
     await cdp(tab.id, 'Page.navigate', { url }, silent(), NAVIGATION);
     halted(tab.id, s);
-    return arrived(tab.id, s);
+    const closing = await spare(tab.id, s);
+    return `${await arrived(tab.id, s)}${closing}`;
   },
   async tab_goto(args, s) {
     if (!allowed(args.url, s.sites)) throw blocked(args.url);
