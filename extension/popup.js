@@ -22,7 +22,7 @@ function note(checked, heading) {
 async function status() {
   const { enabled } = await chrome.storage.local.get('enabled');
   const s = await chrome.runtime.sendMessage('status');
-  $('status').textContent = !enabled ? 'Off.' : s?.connected ? 'On. Connected to bwork.' : `On, but bwork is not reachable: ${s?.lastError ?? ''}`;
+  $('status').textContent = !enabled ? 'Off.' : s?.held ? 'Not connected: another browser or profile has the bridge. To use this one, switch that one off, then switch this one off and on.' : s?.connected ? 'On. Connected to bwork.' : `On, but bwork is not reachable: ${s?.lastError ?? ''}`;
 }
 
 $('save').addEventListener('click', async () => {
@@ -60,3 +60,4 @@ async function tabs() {
 
 show();
 tabs();
+setInterval(() => status().catch(() => {}), 700);

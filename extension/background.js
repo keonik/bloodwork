@@ -2,6 +2,7 @@
 const HOST = 'dev.bwork.bridge';
 let port = null;
 let lastError = '';
+let ours = false;
 const attached = new Set();
 /** Calls not yet answered. Each can be ended from outside: see `stop` and `revise`. */
 const running = new Set();
@@ -84,10 +85,12 @@ const block = (text) => {
 
 async function badge() {
   const { enabled } = await settings();
-  const text = !enabled ? '' : attached.size ? 'BOT' : port ? 'ON' : '!';
+  const { held } = await chrome.storage.local.get('held');
+  const text = !enabled ? '' : attached.size ? 'BOT' : port && !held ? 'ON' : '!';
   await chrome.action.setBadgeText({ text });
   await chrome.action.setBadgeBackgroundColor({ color: '#c8102e' });
-  await chrome.action.setTitle({ title: `Bloodwork bridge: ${!enabled ? 'off' : port ? 'on' : 'on, but bwork is not reachable: ' + lastError}` });
+  const why = held ? 'another browser or profile has the bridge' : `bwork is not reachable: ${lastError}`;
+  await chrome.action.setTitle({ title: `Bloodwork bridge: ${!enabled ? 'off' : port && !held ? 'on' : 'on, but ' + why}` });
 }
 
 async function release() {
@@ -122,16 +125,37 @@ async function sync() {
   const { enabled } = now;
   await revise(now);
   if (enabled) restore();
-  if (enabled && !port) {
+  const { held } = await chrome.storage.local.get('held');
+  if (enabled && !held && !port) {
     port = chrome.runtime.connectNative(HOST);
-    port.onMessage.addListener(serve);
+    ours = false;
+    lastError = 'waiting for bwork; if this stays, rebuild it';
+    port.onMessage.addListener((m) => (m.bridge ? holder(m) : serve(m)));
     port.onDisconnect.addListener(() => { lastError = chrome.runtime.lastError?.message ?? 'disconnected'; port = null; badge(); });
   } else if (!enabled) {
     port?.disconnect();
     port = null;
+    await chrome.storage.local.remove('held');
     await release();
   }
   await badge();
+}
+
+let claim = Promise.resolve();
+function holder(m) {
+  claim = claim.catch(() => {}).then(async () => {
+    if (m.bridge === 'held') {
+      await chrome.storage.local.set({ held: true });
+      await release();
+      return badge();
+    }
+    ours = true;
+    const to = port;
+    let { profile } = await chrome.storage.local.get('profile');
+    if (!profile) await chrome.storage.local.set({ profile: (profile = crypto.randomUUID()) });
+    if (m.previous && m.previous !== profile) await chrome.storage.local.set({ switched: true });
+    to?.postMessage({ bridge: 'me', profile });
+  });
 }
 
 // A new page loses the border with the old one, so put it back when the page has loaded.
@@ -174,11 +198,11 @@ chrome.debugger.onEvent.addListener(({ tabId }, method, { type, message } = {}) 
   else for (const domain of ['Fetch', 'Network']) chrome.debugger.sendCommand({ tabId }, `${domain}.disable`).catch(() => {});
 });
 chrome.runtime.onMessage.addListener((m, _, reply) => {
-  if (m === 'status') reply({ connected: !!port, lastError });
+  if (m === 'status') chrome.storage.local.get('held').then(({ held }) => reply({ connected: !!port && ours && !held, held: !!held, lastError }));
   if (m === 'agentTabs') agentTabs().then(reply);
   if (m?.takeOver) takeOver(m.takeOver).then(() => reply(true));
   if (m?.check) reply(m.check.map(check));
-  return m === 'agentTabs' || !!m?.takeOver;
+  return m === 'status' || m === 'agentTabs' || !!m?.takeOver;
 });
 importScripts('guard.js');
 sync();
@@ -200,6 +224,8 @@ async function serve({ id, tool, args }) {
     Object.assign(s, await settings());
     if (!s.enabled) throw off();
     if (!TOOLS[tool]) throw new Error(`unknown tool ${tool}`);
+    await claim;
+    if (tool !== 'tabs_list' && tool !== 'tab_open' && (await chrome.storage.local.get('switched')).switched) throw new Error('another browser or profile had the bridge before this one, so tab numbers from there mean nothing here: open a tab with tab_open first');
     const out = await TOOLS[tool](args ?? {}, s);
     await live(s, s.tabId);
     s.end(typeof out === 'string' ? { result: news(s.tabId, s.sites) + out } : out);
@@ -207,6 +233,7 @@ async function serve({ id, tool, args }) {
     const more = news(s.tabId, s.sites);
     s.end({ error: `${s.opened ? `tab ${s.tabId}: ` : ''}${String(e?.message ?? e)}${more ? `\n${more.trimEnd()}` : ''}` });
   }
+  if (s.opened) await chrome.storage.local.remove('switched');
 }
 
 /** Ends the calls waiting on a tab. */
