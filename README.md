@@ -263,6 +263,8 @@ Unreleased
 - **Breaking:** in `--browser real`, only one browser or profile holds the bridge at a time, and it changes only when you switch another one on again. Reload the extension and rebuild `bwork` together.
 - **Breaking:** in `--browser real`, the agent's page can no longer move to a site off the list, and pages in its tabs cannot open new windows. Reload the extension once: it asks for host permissions, with the same warning as before. See [docs/real-browser.md](docs/real-browser.md#what-an-agents-tab-is-held-to).
 - **Breaking:** in the `--browser real` allow list, a name without a dot (other than `localhost`) and part of an IP address now allow nothing, and IP addresses match only in full. Commas separate entries, and the popup names entries that cannot match.
+- The `--browser real` popup has no Save button: each press takes effect at once and it shows what is stored. `tabs_list` now begins with one line giving the settings in effect.
+- Anything that changes `extension/` must be followed by `node bench/build-id.mjs`; `bench/popup-test.mjs` fails otherwise.
 - Added: `--browser blood-browser`, an experimental engine that is used only when asked for, and `bwork install blood-browser`.
 - **Breaking:** the recording layer is now called Blood Record (it was Bloodshot), and its MCP tools are renamed: `bloodshot_start` is `brecord_start`, and `bloodshot_stop` is `brecord_stop`. The old names are gone. The `--shot` and `--pace` flags have not changed.
 - Fixed: `bwork` killed while its browser was starting left that browser running.
