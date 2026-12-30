@@ -130,8 +130,7 @@ try {
   says(call('tab_open', { url: `http://localhost:${port}/login` }), false, 'not on the allow list', 'refuses a site not on the list');
   says(call('tab_goto', { tab, url: `http://localhost:${port}/login` }), false, 'not on the allow list', 'refuses navigating there');
   says(call('tab_goto', { tab, url: `${base}/away` }), false, 'not on the allow list', 'reports a redirect off the list');
-  says(call('tab_read', { tab }), false, 'not on the allow list', 'will not read where it was redirected');
-  says(call('tab_click', { tab, target: 'button' }), false, 'not on the allow list', 'refuses that tab entirely');
+  says(call('tab_read', { tab }), true, `<${base}/`, 'the tab is still on the listed page it was on');
 
   const s = call('tab_open', { url: `${base}/search` }).text.match(/tab (\d+)/)?.[1];
   call('tab_type', { tab: s, target: '#q', text: 'red' });
@@ -258,9 +257,9 @@ try {
   check(await until(page.marked, 3000), 'the border is back after a click loads a new page');
   await page.go(`${base}/next.html`);
   check(await until(page.marked, 3000), 'the border comes back on load, with no tool call');
-  await page.go(`http://localhost:${port}/login`);
+  await cdp('Page.navigate', { url: `http://localhost:${port}/login` }, page.sessionId);
   await sleep(1000);
-  check(!(await page.marked()), 'no border on a page that is off the list');
+  check((await page.run('location.host')) === `127.0.0.1:${port}`, 'an agent tab does not go to a page off the list');
   await page.go(`${base}/search`);
   check(await until(page.marked, 3000), 'the border returns on the next allowed page');
   // A frame of the page's own site: nothing targets it, by selector or by a ref that reaches inside.
@@ -277,9 +276,9 @@ try {
   check((await page.run(`document.getElementById('frame').contentDocument.getElementById('pick').value`)) === 'a', 'the select in the frame is untouched');
 
   await save(true, '127.0.0.1', false);
-  await page.go(`${base}/next.html`);
+  await cdp('Page.navigate', { url: `${base}/next.html` }, page.sessionId);
   await sleep(1000);
-  check(!(await page.marked()), 'no border on a port that was not written');
+  check((await page.run('location.pathname')) !== '/next.html', 'nor to a port that was not written');
   await save(true, `127.0.0.1:${port}`, false);
   await page.go(`${base}/search`);
 
@@ -288,7 +287,7 @@ try {
     await page.go(`${base}/search?${what.replace(' ', '')}`);
     await page.run(`document.body.innerHTML = '<a href="/away">Courier</a>'; document.querySelector('a').focus()`);
     const r = act();
-    check(!r.ok && r.text.includes('localhost') && r.text.includes('not on the allow list') && !/Log in|\/login|Password/.test(r.text), `a ${what} that leaves the list is refused by that call, without the title or text`, r.text.trim().slice(0, 300));
+    check(!r.ok && r.text.includes('localhost') && r.text.includes('not on the allow list') && !/Log in|Password/.test(r.text), `a ${what} that leaves the list is refused by that call, without the title or text`, r.text.trim().slice(0, 300));
   }
   await page.go(`${base}/search`);
 
@@ -444,7 +443,7 @@ try {
     for (const [tool, args, at] of [
       ['tab_click', { target: '#d' }, 'DOM.getNodeForLocation'],
       ['tab_type', { target: '#f', text: 'typed' }, 'w.top'],
-      ['tab_press', { key: 'x' }, 'Fetch.enable'],
+      ['tab_press', { key: 'x' }, 'Page.getNavigationHistory'],
       ['tab_select', { target: '#o', value: 'b' }, 'w.top'],
       ['tab_scroll', {}, 'bwork is driving'],
     ]) {

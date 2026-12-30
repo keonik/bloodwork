@@ -31,7 +31,8 @@ An entry that can match nothing, such as `*.example.com`, is left out when you s
 
 - **Opt-in.** Nothing connects until you tick the box. Unticking it and pressing Save detaches from every tab; unticking alone changes nothing.
 - **A save reaches calls already running.** Switching off ends them at once, and so does taking the site they are on off the list. The live settings are read again right before any input is sent and before any result is returned.
-- **Allow list, enforced in the extension.** `bwork` only relays requests. A click, key press, redirect or the page's own script can take a tab off the list, and that page still loads, with your cookies, as it would if you had done it yourself. What the extension guarantees is about the agent: beyond the host and port that the refusal names, it gets nothing from that page and sends it nothing, even if the page changes while a tool is running. `tab_click` and `tab_press` that leave the list answer with the refusal, naming the entry that would allow it and nothing from the page. See [how](#a-page-that-moves-during-a-call), and the exceptions below it.
+- **Allow list, enforced in the extension.** `bwork` only relays requests. The extension gets nothing from a page that is off the list and sends it nothing, even if a page changes while a tool is running.
+- **The agent's page cannot move to a site off the list.** See [what that does and does not cover](#what-an-agents-tab-is-held-to). Your own tabs, when you open them to the agent, are not held: there a click or a page's own script can leave the list and that page loads, with your cookies; the agent is refused.
 - **Its own window.** The agent opens tabs in a separate window, in a red tab group named `bwork`. It cannot see or use your other tabs unless you tick that as well and Save, and even then only those on listed sites.
 - **You can see it.** The toolbar badge reads `BOT`, driven pages get a red border and a "bwork is driving" label (put back when a new page loads), and Chrome shows its own "started debugging this browser" bar. **Cancel on that bar switches the bridge off.** Listing tabs shows none of these: with your other tabs allowed, `tabs_list` reads the addresses and titles of those on listed sites while the badge stays `ON`.
 - **No raw DevTools.** The agent cannot run scripts, read cookies or storage, or send protocol commands; it has the tools above.
@@ -46,13 +47,13 @@ A tool answer keeps the two apart. A title is quoted on one line after the addre
 ### Dialogs, and pages that stop answering
 
 - `alert`, `confirm`, `prompt` and `beforeunload` end the call with `a dialog is open on this page`, its type and its text (quoted as the page's). The extension never accepts or dismisses one, and will not close its tab: answer it in the browser. Other tabs keep working meanwhile.
-- A dialog that was open before the extension attached, or a page busy in its own script, is not reported by Chrome. The call ends after 10 s saying the page did not answer. A window of the browser's own, such as print, would end the same way if it blocks the page; headless Chromium does not block on `print()`, so that one is untried.
+- A dialog that was open before the extension attached, or a page busy in its own script, is not reported by Chrome. The call ends after 10 s saying the page did not answer. A window of the browser's own, such as print, ends the same way where it blocks the page: in a visible window it does, headless it does not.
 - Nothing is waited on for ever: each DevTools command has 10 s (a navigation 30 s), and a whole call 60 s.
 
 ### A page that moves during a call
 
 - What is read is read by a script that checks its own document's address first. Snapshots and screenshots are thrown away unless the same listed document was there before and after.
-- Input goes to the tab, not to a document. While it is sent, the extension holds every page load (DevTools' `Fetch` domain), skips service workers, and checks the address. In the agent's own tabs it also clears a history that holds a page off the list, since going back to a cached one loads nothing.
+- Input goes to the tab, not to a document. While it is sent, the extension holds every page load (DevTools' `Fetch` domain), skips service workers, and checks the address. In the agent's own tabs, every page load is checked for as long as the tab is the agent's, service workers are skipped throughout, and a history that holds a page off the list is cleared, since going back to a cached one loads nothing.
 - Frames are not driven: a click or key that would go into one is refused, as is any target that is a frame or inside one, whatever site it is from.
 
 Exceptions:
@@ -60,6 +61,27 @@ Exceptions:
 - **Your own tabs** (off by default; the popup says they are less protected) keep their history. A listed page that runs `history.back()` to a cached page off the list, in the instant between the check and the input, gets that click or those keys on the old page. Reading is not affected.
 - **A screenshot shows the listed page as you would see it**, including frames from other sites.
 - A frame that the page moves under the pointer, or gives focus to, in the instant between the check and the input, receives it.
+
+## What an agent's tab is held to
+
+In a tab the agent opened, **the agent's page cannot move to a site off the list**: a link, a form post, a script, a refresh or any hop of a redirect is stopped before the request leaves, and the tool's answer names the address. The same goes for an address you type into that tab, and the popup says why.
+
+That is the whole claim. It is not that nothing is sent to sites off the list. **A listed page still sends things elsewhere:**
+
+- images, scripts, styles, `fetch`, beacons, WebSockets, WebRTC and preconnects to any site, with whatever cookies Chrome sends there;
+- `<link rel="prefetch">`, which fetches the named page even though the tab never moves to it;
+- frames from any site, and forms aimed at a frame;
+- anything the listed site's own server passes on.
+
+A hostile page on a listed site can use any of these.
+
+**No new windows.** A new window or tab would be out before anything could hold it, so pages in an agent tab cannot open one, to a listed site either: `window.open` returns nothing and a `target="_blank"` link does nothing, and the answer gives the address, marked as on the list or not, for `tab_goto`. A sign-in that opens a popup does not work there: sign in yourself, in your own tab. PDFs, downloads, embedded frames and `confirm` dialogs behave as usual. A click you make yourself with the middle button, ⌘ or ⇧ does open a tab: it is yours, not held, and not the agent's.
+
+**Taking a tab over.** Press **Take over this tab** in the popup, or drag the tab out of the agent's window or out of the `bwork` group. The agent loses it and it goes where you send it. Reload it before expecting new windows to open from it; the extension does not reload it, since that would lose what you had typed. Switching the bridge off, or Cancel on the debugging bar, lets go of every tab; a left-over page may then move where it likes, with the agent cut off.
+
+**Why the extension asks for all sites.** It adds one response header to the agent's own tabs (the one that forbids new windows), and Chrome requires `host_permissions` for that, through `declarativeNetRequestWithHostAccess`. It adds no line to Chrome's permission warning, since the debugger permission already covers reading and changing every site. What limits the agent is not Chrome's permission but your list, the choice of tabs and the fixed set of tools.
+
+Tested in the downloaded Chromium, headless and in a visible window. **Branded Google Chrome is untested.**
 
 ## Why an extension
 
