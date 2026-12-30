@@ -227,7 +227,7 @@ To enable Safari, run once: `sudo safaridriver --enable`.
 
 `bwork mcp` speaks MCP on stdio: `browser_goto`, `browser_snapshot`, `browser_click`, `browser_fill` and the rest, plus `browser_save_test`, `brecord_start` and `brecord_stop`. It uses the daemon's browser when one is running. A click on `ref=N` is saved to the test file as a stable selector.
 
-**Small models.** `bwork mcp --small` serves six tools, a page as short lines with stable refs, and answers every action with the page it left: 825 tokens of tool definitions against 1,897, and 358 against 2,031 for one page. `bwork agent` with `bwork do` or `bwork ext` offers the same from a shell or a Blood Lite extension. Measurements and the eval: [docs/agent-eval.md](docs/agent-eval.md).
+**Small models.** `bwork mcp --small` serves six tools, a page as short lines with stable refs, and answers every action with the page it left: 825 tokens of tool definitions against 1,897, and 358 against 2,031 for one page. `bwork agent` with `bwork do` or `bwork ext` offers the same from a shell or a Blood Lite extension. Measurements and the eval: [docs/agent-eval.md](docs/agent-eval.md). `--small` does not work with `--browser real` yet, and `bwork` says so.
 
 `bwork record URL -o FILE` opens a window and writes your clicks, edits and Enter presses as a test. Ctrl-C or closing the window ends it.
 

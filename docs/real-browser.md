@@ -25,7 +25,7 @@ An entry that can match nothing, such as `*.example.com`, is left out when you s
 
 ## Tools
 
-`tabs_list`, `tab_open`, `tab_goto`, `tab_read` (page text), `tab_snapshot` (accessibility tree with `ref=N`), `tab_click`, `tab_type`, `tab_select`, `tab_press`, `tab_scroll`, `tab_wait`, `tab_screenshot`, `tab_close`. Targets are CSS, `text=Visible text` or `ref=N`; anything else gets a one-line error naming those three. The thirteen definitions are about 2.3 KB of JSON.
+`tabs_list`, `tab_open`, `tab_goto`, `tab_read` (page text), `tab_snapshot` (accessibility tree with `ref=N`), `tab_click`, `tab_type`, `tab_select`, `tab_press`, `tab_scroll`, `tab_wait`, `tab_screenshot`, `tab_close`. Targets are CSS, `text=Visible text` or `ref=N`; anything else gets a one-line error naming those three. The thirteen definitions are about 2.3 KB of JSON. There is no `--small` set for your own browser yet: `bwork mcp --browser real --small` refuses to start.
 
 ## What protects you
 
