@@ -1,5 +1,5 @@
 const HOST = 'dev.bwork.bridge';
-const BUILD = 'f325e612';
+const BUILD = 'eab35fd4';
 const KEPT = ['enabled', 'sites', 'useMyTabs'];
 let port = null;
 let lastError = '';
@@ -573,7 +573,13 @@ async function on(tabId, objectId, fn, ...values) {
 const CLICKABLE = `async function(){const e=this.nodeType===3?this.parentElement:this;const frame=()=>new Promise(r=>{requestAnimationFrame(()=>r());setTimeout(r,100)});
 if(e.matches(':disabled')||e.closest('[aria-disabled=true]'))return 'disabled';e.scrollIntoView({block:'center',inline:'center',behavior:'instant'});await frame();const a=e.getBoundingClientRect();await frame();const r=e.getBoundingClientRect();
 if(a.x!==r.x||a.y!==r.y||a.width!==r.width||a.height!==r.height)return 'still moving';if(!r.width&&!r.height)return 'not visible';
-const x=r.left+r.width/2,y=r.top+r.height/2,h=document.elementFromPoint(x,y);if(h&&h!==e&&!e.contains(h)&&!(e.labels&&[...e.labels].some(l=>l.contains(h)))&&!h.shadowRoot)return 'covered by another element';return [x,y]}`;
+const controls='a[href],button,input,select,textarea,label,summary,[role=button],[role=link],[role=tab],[role=menuitem]';const own=e.closest(controls);
+const labelled=h=>!!e.labels&&[...e.labels].some(l=>l.contains(h));
+const same=h=>!!h&&(labelled(h)||((h===e||e.contains(h)||!!own?.contains(h))&&h.closest(controls)===own));
+const at=(fx,fy)=>[r.left+r.width*fx,r.top+r.height*fy];
+const [x,y]=at(.5,.5),h=document.elementFromPoint(x,y);if(!h||h===e||e.contains(h)||h.shadowRoot||same(h))return [x,y];
+for(const [fx,fy] of [[.25,.25],[.75,.25],[.25,.75],[.75,.75]]){const p=at(fx,fy);if(same(document.elementFromPoint(...p)))return p}
+return 'covered by another element'}`;
 
 async function actionable(tabId, s, sel) {
   const end = Date.now() + 5000;
