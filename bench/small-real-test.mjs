@@ -26,6 +26,7 @@ const PAGES = {
 <form action="/next"><input name="q" placeholder="Search"></form>
 <a href="/next">Next page</a> <a href="${elsewhere}">Leave</a> <a href="/bounce">Bounce</a> <button onclick="location.href='${elsewhere}by-script'">Script away</button>
 <iframe srcdoc="<p>INSIDE-A-FRAME</p><button>framed</button>"></iframe>`,
+  '/long': `<title>long</title>${Array.from({ length: 600 }, (_, i) => `<p>Post ${i + 1}: more of the same feed.</p>`).join('')}<button onclick="this.textContent='reached'">Below the feed</button>`,
   '/next': '<title>next</title><h1>Second page</h1><button>Other</button>',
 };
 const server = http.createServer((req, res) => {
@@ -130,6 +131,24 @@ try {
   await sleep(1500);
   const again = await small('goto', { url });
   check(again.ok && again.text.includes('button "Go"'), 'switched on again, goto carries on', again.text);
+
+  const long = await small('goto', { url: `${url}long` });
+  const cut = long.text.match(/\(cut after line (\d+) of (\d+); look with from=(\d+) goes on\)/);
+  check(long.ok && long.text.length < 4600 && !long.text.includes('Below the feed') && cut?.[1] === cut?.[3] && cut?.[2] === '601', 'a long page is cut, and the cut says where to go on', long.text.slice(-300));
+  const seen = [long.text];
+  for (let from = cut?.[3]; from && seen.length < 20;) {
+    const next = (await small('look', { from })).text;
+    seen.push(next);
+    from = next.match(/look with from=(\d+)/)?.[1];
+  }
+  const posts = new Set(seen.join('\n').match(/Post \d+:/g));
+  check(posts.size === 600 && seen.every((x) => x.length < 4600), 'following it shows every line once, never more than the limit', `${posts.size} ${seen.length}`);
+  const end = await small('look', { from: 590 });
+  const reached = await small('click', { ref: ref(end.text, 'Below the feed') });
+  check(reached.ok, 'a button below the feed can be reached and clicked, and a number is a start too', reached.text);
+  check((await small('look', { from: 590 })).text.includes('button "reached"'), 'and the click landed', '');
+  const past = await small('look', { from: 5000 });
+  check(past.ok && !past.text.includes('Post '), 'a start past the end shows no lines', past.text);
 
   const tabId = (await call('tabs_list')).text.split('\n').reverse().find((l) => l.includes('\tagent\t'))?.split('\t')[0];
   await popup(`chrome.runtime.sendMessage({takeOver:${tabId}})`);

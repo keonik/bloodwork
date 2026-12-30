@@ -1,6 +1,6 @@
 // The trust boundary. bwork is only a pipe: what an agent may see or touch is decided here.
 const HOST = 'dev.bwork.bridge';
-const BUILD = 'd042f8f8';
+const BUILD = '046d7b12';
 const KEPT = ['enabled', 'sites', 'useMyTabs'];
 let port = null;
 let lastError = '';
@@ -457,7 +457,8 @@ async function outsideFrames(tabId, objectId) {
 
 /** Refuses if what is under the pointer is a frame, shadow roots included. */
 async function clearOfFrames(tabId, doc, [x, y]) {
-  const hit = await cdp(tabId, 'DOM.getNodeForLocation', { x: Math.round(x), y: Math.round(y) });
+  const { cssLayoutViewport: view } = await cdp(tabId, 'Page.getLayoutMetrics');
+  const hit = await cdp(tabId, 'DOM.getNodeForLocation', { x: Math.round(x + view.pageX), y: Math.round(y + view.pageY) });
   const { node } = await cdp(tabId, 'DOM.describeNode', { backendNodeId: hit.backendNodeId });
   if (hit.frameId !== doc.id || FRAMES.includes(node.nodeName)) throw inFrame();
 }
@@ -759,7 +760,8 @@ const TOOLS = {
     const tab = await target(args, s);
     await attach(tab.id, s);
     const doc = await approved(tab.id, s);
-    const r = await script(tab.id, s, doc, `return ${SETTLE}.then(()=>[location.href,document.title,${LOOK}])`, true, await lookWorld(tab.id, doc)).catch(async (e) => { await same(tab.id, s, doc); throw e; });
+    const from = Math.max(0, Math.trunc(Number(args.from)) || 0);
+    const r = await script(tab.id, s, doc, `return ${SETTLE}.then(()=>[location.href,document.title,${LOOK}(${from})])`, true, await lookWorld(tab.id, doc)).catch(async (e) => { await same(tab.id, s, doc); throw e; });
     await same(tab.id, s, doc);
     if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text);
     const [url, title, page] = r.result.value;

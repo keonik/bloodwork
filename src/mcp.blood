@@ -177,9 +177,10 @@ priv fn run_small(mut here: Here, name: str, input: str) -> str needs { std.sys.
     } catch {
         Fail { msg } => failed = msg.clone(),
     }
+    let from: u64 = if name == "look" && words.len() > 0 { parse_u64_or(words[0], 0) } else { 0 }
     let page = ""
     try {
-        page = bridged("tab_look", "{\"tab\":${q(here.tab)}}")?
+        page = bridged("tab_look", "{\"tab\":${q(here.tab)},\"from\":$from}")?
     } catch {
         Fail { msg } => if failed.is_empty() { fail die("$news$msg") },
     }
