@@ -71,14 +71,12 @@ priv fn usage() -> str {
     "$red$PRODUCT$off $VERSION: $TAGLINE\n\n  ${red}$CLI browsers$off                 what is installed to drive\n  ${red}$CLI install$off [chromium|headless-shell]  fetch a browser (Chrome for Testing)\n  ${red}$CLI install$off blood-browser   fetch Blood Browser (experimental)\n  ${red}$CLI test$off FILE...             run test files\n      -j N  --base URL  --timeout MS  --artifacts DIR  --no-daemon\n      --retries N  --repeat N  --fail-flaky   find flaky tests\n      --shot DIR  --pace MS          record each test with $SHOT\n  ${red}$CLI serve$off                    keep -j browsers warm (unix socket, JSON-RPC)\n  ${red}$CLI stop$off                     stop the daemon and its browser\n  ${red}$CLI bench$off URL               time launch, contexts and actions\n  ${red}$CLI mcp$off                      MCP server on stdio, for agents (--base URL, --trace FILE)\n      --small                        six short tools, for small models\n      --browser real                 drive your own browser through the extension\n  ${red}$CLI bridge$off install|uninstall  set up that extension's host\n  ${red}$CLI bridge$off TOOL name=value    one call to it (tabs_list, tab_open url=...)\n  ${red}$CLI agent$off                    hold a page for `$CLI do TOOL ...`\n  ${red}$CLI codegen$off TRACE -o FILE     a test from an agent's action trace\n  ${red}$CLI record$off URL -o FILE       turn your clicks into a test (--seconds N)\n\n  --browser chrome|edge|brave|chromium|safari|headless|blood-browser|/path\n      default: first installed Chromium, else headless. blood-browser only by name.\n  --headed                        show the window\n"
 }
 
-/// `pick`, refusing what the chosen engine cannot do.
 priv fn pick_for(a: Args) -> Found needs { std.sys.Fs, std.sys.Env } fails { Fail } {
     let found = pick(a.browser)?
     if found.name == BLOOD_BROWSER && a.headed { fail die("$BLOOD_BROWSER has no window to show. drop --headed, or use --browser chrome.") }
     found
 }
 
-/// A daemon serving Blood Browser is used only when it is asked for by name.
 priv fn served_for(wanted: str, info: str) -> bool {
     (jpath(info, "browser") == BLOOD_BROWSER) == (wanted == BLOOD_BROWSER)
 }
@@ -145,7 +143,6 @@ priv fn cmd_test(a: Args) -> u8 needs { std.sys.Env, Env, std.sys.Unix, std.task
     for i in 0..cases.len() {
         verdicts.push(Verdict { index: i, passed: 0, failed: 0, ms: 0.0, setup_ms: 0.0, error: "" })
     }
-    // Every run of the first pass, then only what has not yet passed, once per retry.
     let origin: Vec<u64> = []
     for _ in 0..a.repeat {
         for i in 0..cases.len() { origin.push(i) }
@@ -265,7 +262,6 @@ priv fn run(a: Args) -> u8 needs { std.sys.Env, Env, std.sys.Unix, std.sys.Signa
             }
             0
         },
-        // Chrome starts its native messaging host with the calling extension as the argument.
         origin if origin.starts_with("chrome-extension://") => {
             bridge_host()?
             0
@@ -373,4 +369,13 @@ pub fn main() -> u8 {
             },
         }
     }
+}
+
+test "a daemon serving blood-browser is used only when blood-browser is asked for by name" {
+    let blood = "{\"browser\":\"blood-browser\"}"
+    let chrome = "{\"browser\":\"chrome\"}"
+    assert served_for("blood-browser", blood)
+    assert !served_for("auto", blood)
+    assert served_for("auto", chrome)
+    assert !served_for("blood-browser", chrome)
 }

@@ -7,7 +7,6 @@ priv fn stats(mut xs: Vec<f64>) -> str {
     "median ${fmt_ms(xs[n / 2])}  p90 ${fmt_ms(xs[(n * 9) / 10])}  (n=$n)"
 }
 
-/// Times the driver's own operations against `url`, which must serve `/bench.html`.
 pub fn bench(found: Found, url: str, rounds: u64) needs { Env, std.sys.Env, std.tasks.Tasks } fails { Fail } {
     let launches: Vec<f64> = []
     for _ in 0..5 {
@@ -66,8 +65,6 @@ pub fn bench(found: Found, url: str, rounds: u64) needs { Env, std.sys.Env, std.
     browser.stop()
 }
 
-/// The same operations over WebDriver. A Safari context is a whole session, and there is no
-/// preparing one ahead: safaridriver allows one at a time.
 pub fn bench_safari(url: str, rounds: u64) needs { Env, std.tasks.Tasks } fails { Fail } {
     let port: u16 = 4476
     let driver = safari_driver(port)?
@@ -105,8 +102,6 @@ pub fn bench_safari(url: str, rounds: u64) needs { Env, std.tasks.Tasks } fails 
     std.sys.IoChild.abort(move driver)
 }
 
-/// Headless has no launch or context to speak of; what is left is the context, the request and
-/// the parse.
 pub fn bench_headless(url: str, rounds: u64) needs { Env } fails { Fail } {
     let contexts: Vec<f64> = []
     let navs: Vec<f64> = []
@@ -121,7 +116,6 @@ pub fn bench_headless(url: str, rounds: u64) needs { Env } fails { Fail } {
         let _ = w.perform(go, Opts {})?
         let _ = w.perform(check, Opts {})?
         navs.push(ms_since(at))
-        // A submit button: the click posts the form and loads the answer.
         let click = std.sys.Clock.now()
         let _ = w.perform(Cmd { verb: "click", args: ["#go"] }, Opts {})?
         clicks.push(ms_since(click))

@@ -1,14 +1,10 @@
 namespace bloodwork
 
-/// A long-lived page driven one command at a time (daemon connections and MCP), with the log
-/// of what succeeded for codegen.
 pub linear struct Session {
     pub page: Page,
     pub log: Vec<Cmd>,
-    /// File to write each action to as JSONL, or `""`.
     pub trace: str,
     pub traced: str,
-    /// Driven through the small-model tools.
     pub small: bool,
 }
 
@@ -20,7 +16,6 @@ pub fn Session.open(url: str) -> Session needs { Env } fails { Fail } {
     Session { page, log: [], trace: "", traced: "", small: false }
 }
 
-/// A session on the built-in engine.
 pub fn Session.headless() -> Session needs { Env } fails { Fail } {
     Session { page: Page { kind: .Headless, tabs: Vec.new_linear(), safari: SafariPage {}, web: [Web.new()?] }, log: [], trace: "", traced: "", small: false }
 }
@@ -38,7 +33,6 @@ pub fn Session.close(move s: Session) needs { Env } {
     page.close()
 }
 
-/// Verbs that only look; they are not replayed by a generated test.
 pub fn observes(verb: str) -> bool {
     verb == "snapshot" || verb == "console" || verb == "network" || verb == "screenshot" || verb == "eval" || verb == "cursor" || verb == "count" || verb == "look"
 }
@@ -55,7 +49,6 @@ pub fn Session.act(mut s: Session, c: Cmd, o: Opts) -> str needs { Env } fails {
         }
     }
     let start = std.sys.Clock.now()
-    // An agent's `eN` ref means nothing to a test file, so log what finds the element again.
     if s.page.kind == .Cdp && c.args.len() > 0 && c.args[0].starts_with("e") && parse_u64_or(c.args[0][1..], 0) > 0 {
         let found = s.page.tabs[0].eval("(()=>{const e=window.__bw?.els[${c.args[0][1..]}];return e?(${SELECTOR_JS})(e):${q(c.args[0])}})()", o.timeout_ms)?
         logged.args[0] = jpath("{\"v\":$found}", "v")
@@ -68,7 +61,6 @@ pub fn Session.act(mut s: Session, c: Cmd, o: Opts) -> str needs { Env } fails {
             fail die(msg)
         },
     }
-    // An agent reads the page next, so wait out a navigation the click or key just started.
     if s.page.kind == .Cdp && (c.verb == "click" || c.verb == "press") {
         let _ = s.page.tabs[0].eval_stable("new Promise(r=>{const f=()=>document.readyState==='complete'?r(1):setTimeout(f,10);setTimeout(f,50)})", o.timeout_ms)?
     }
@@ -111,13 +103,10 @@ test "a log becomes a test file that parses back" {
     assert cases[0].steps[1].cmd.args[0] == "text=Sign in"
 }
 
-/// A line for one agent tool call: what was asked, what the page showed after, and enough of the
-/// action for `codegen`.
 pub fn Session.trace_tool(mut s: Session, tool: str, input: str, c: Cmd, ms: f64, error: str, page: str) needs { Env } fails { Fail } {
     if s.trace.is_empty() { return }
     let logged = if tool == "look" { "look" } else { tool.clone() }
     let args: Vec<str> = []
-    // `act` logged the durable selector for the action just done.
     if error.is_empty() && !observes(tool) && tool != "look" && s.log.len() > 0 {
         for a in s.log[s.log.len() - 1].args { args.push(q(a)) }
     } else {

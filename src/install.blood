@@ -2,12 +2,10 @@ namespace bloodwork
 
 priv const INDEX: str = "https://googlechromelabs.github.io/chrome-for-testing/last-known-good-versions-with-downloads.json"
 
-/// Where `install` puts browsers, one directory each: `BWORK_BROWSERS`, else `~/.cache/bwork`.
 pub fn browsers_dir() -> str needs { std.sys.Env } {
     std.sys.Env.var("BWORK_BROWSERS") ?? "${std.sys.Env.var("HOME") ?? "/tmp"}/.cache/$CLI/browsers"
 }
 
-/// The file in an installed browser's directory that holds its executable's path.
 pub fn installed_path(dir: str, name: str) -> str { "$dir/$name.path" }
 
 priv fn binary_in(name: str, platform: str) -> str {
@@ -16,7 +14,6 @@ priv fn binary_in(name: str, platform: str) -> str {
     "chrome-$platform/chrome"
 }
 
-/// Runs a system tool to success and returns its standard output.
 pub fn system_tool(bin: str, args: Vec<str>) -> str needs { std.sys.Process } fails { Fail } {
     let cmd = std.sys.command(bin)
     for a in args { std.sys.arg(mut cmd, a) }
@@ -29,7 +26,6 @@ pub fn system_tool(bin: str, args: Vec<str>) -> str needs { std.sys.Process } fa
 }
 
 priv fn platform() -> str needs { std.sys.Process } fails { Fail } {
-    // Chrome for Testing has no other builds.
     match system_tool("/usr/bin/uname", ["-sm"])?.trim() {
         "Darwin arm64" => "mac-arm64",
         "Darwin x86_64" => "mac-x64",
@@ -38,8 +34,6 @@ priv fn platform() -> str needs { std.sys.Process } fails { Fail } {
     }
 }
 
-/// Downloads Google's "Chrome for Testing" build (`chromium`) or its smaller headless-only
-/// shell (`headless-shell`) with the system's `curl`, which verifies the TLS certificate.
 pub fn install(name: str) needs { Env, std.sys.Env } fails { Fail } {
     if name == BLOOD_BROWSER {
         install_blood_browser()?
@@ -83,8 +77,6 @@ pub fn install(name: str) needs { Env, std.sys.Env } fails { Fail } {
     say("$name $version ready: $CLI test --browser $name FILE")
 }
 
-/// Pinned here, checksums included, so that a moved or replaced release asset is refused.
-/// Changing the version means changing all three.
 priv const BB_VERSION: str = "0.1.9"
 priv const BB_RELEASES: str = "https://github.com/context-dot-dev/blood-browser/releases/download"
 
@@ -111,7 +103,6 @@ priv fn install_blood_browser() needs { Env, std.sys.Env } fails { Fail } {
             let _ = system_tool("/bin/rm", ["-f", gz.clone()])?
             fail die("$url does not match its pinned SHA-256; nothing installed")
         }
-        // Unpacked and made executable under another name, so that `bin` is never half there.
         let _ = system_tool("/usr/bin/gunzip", ["-f", gz.clone()])?
         let _ = system_tool("/bin/chmod", ["755", part.clone()])?
         let _ = system_tool("/bin/mv", ["-f", part.clone(), bin.clone()])?
@@ -128,7 +119,6 @@ priv fn file_size(path: str) -> u64 needs { std.sys.Fs } {
     }
 }
 
-/// The stable channel's `(url, version)` of `key` for `plat`.
 priv fn pick_download(json: str, key: str, plat: str) -> (str, str) fails { Fail } {
     let version = jpath(json, "channels.Stable.version")
     let b: [u8] = jraw(json, "channels.Stable.downloads.$key")

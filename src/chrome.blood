@@ -1,6 +1,5 @@
 namespace bloodwork
 
-/// Ready for the next test: per-page state is dropped with the context.
 pub fn Tab.reset(mut t: Tab) {
     t.loaded = false
     t.inflight = Map.new()
@@ -10,13 +9,11 @@ pub fn Tab.reset(mut t: Tab) {
     t.actions.clear()
 }
 
-/// Evaluates `expr`, awaiting a promise, and returns the value as JSON text.
 pub fn Tab.eval(mut t: Tab, expr: str, timeout_ms: u64) -> str needs { Env } fails { Fail } {
     let id = t.send("Runtime.evaluate", "{\"expression\":${q(expr)},\"awaitPromise\":true,\"returnByValue\":true,\"userGesture\":true}")?
     let res = t.reply(id, timeout_ms + 2000)?
     if !jraw(res, "exceptionDetails").is_empty() {
         let why = jpath(res, "exceptionDetails.exception.description")
-        // The first line is the message; the rest is a stack inside our own injected script.
         let end = why.find("\n") ?? why.len()
         let line = why[0..end].clone().replace("Error: ", "").clone()
         fail die(if why.is_empty() { jpath(res, "exceptionDetails.text") } else { line })
@@ -24,8 +21,6 @@ pub fn Tab.eval(mut t: Tab, expr: str, timeout_ms: u64) -> str needs { Env } fai
     jraw(res, "result.value")
 }
 
-/// Runs `body` (a JS expression yielding a promise) and retries while a navigation tears the
-/// page's execution context down underneath it.
 pub fn Tab.eval_stable(mut t: Tab, body: str, timeout_ms: u64) -> str needs { Env } fails { Fail } {
     let deadline = std.sys.Clock.now() + timeout_ms * 1000000
     loop {
@@ -45,7 +40,6 @@ pub fn Tab.eval_stable(mut t: Tab, body: str, timeout_ms: u64) -> str needs { En
     }
 }
 
-/// Page-side helpers: element lookup (CSS or `text=`), visibility, and waiting without polling.
 const JS_LIB: str = r##"const vis=e=>{const r=e.getBoundingClientRect();if(!r.width&&!r.height)return false;const s=getComputedStyle(e);return s.visibility!=='hidden'&&s.display!=='none'};
 const find=sel=>{if(!sel.startsWith('text=')){const all=document.querySelectorAll(sel);for(const e of all)if(vis(e))return e;return null}
 const t=sel.slice(5);const act=e=>!!e.closest('a,button,input,select,summary,label,[role=button],[role=link],[role=tab],[role=menuitem]');
@@ -78,15 +72,12 @@ if(performance.now()>end)throw new Error('timed out waiting for '+sel+': '+why);
 
 pub fn js(body: str) -> str { "(()=>{${JS_LIB}return ($body)})()" }
 
-/// Waits for `sel` and runs `then` (a JS function of the element) on it.
 pub fn Tab.on_element(mut t: Tab, sel: str, then: str, o: Opts) -> str needs { Env } fails { Fail } {
     if sel.starts_with("ref=") { return t.on_ref(sel, then)? }
     let body = "until(()=>{const e=find(${q(sel)});return e?(($then)(e)):null},${o.timeout_ms},${q(sel)})"
     t.eval_stable(js(body), o.timeout_ms)?
 }
 
-/// Waits until the one element `sel` names passes `check` (actionability, with its side
-/// effects), and returns what `check` produced.
 pub fn Tab.on_action(mut t: Tab, sel: str, check: str, o: Opts) -> str needs { Env } fails { Fail } {
     if sel.starts_with("ref=") {
         let once = "async e=>{const r=await ($check)(e);if(r.ok===undefined)throw new Error(r.why);return r.ok}"
@@ -95,7 +86,6 @@ pub fn Tab.on_action(mut t: Tab, sel: str, check: str, o: Opts) -> str needs { E
     t.eval_stable(js("act(${q(sel)},${o.timeout_ms},$check)"), o.timeout_ms)?
 }
 
-/// Runs `then` on the node an accessibility snapshot named `ref=N`.
 pub fn Tab.on_ref(mut t: Tab, sel: str, then: str) -> str needs { Env } fails { Fail } {
     let node = parse_u64_or(sel[4..], 0)
     let resolved = t.call("DOM.resolveNode", "{\"backendNodeId\":$node}")?
@@ -121,7 +111,6 @@ pub fn Tab.goto(mut t: Tab, url: str, o: Opts) needs { Env } fails { Fail } {
     }
 }
 
-/// No request in flight for `quiet_ms`.
 pub fn Tab.wait_idle(mut t: Tab, quiet_ms: u64, o: Opts) needs { Env } fails { Fail } {
     let deadline = std.sys.Clock.now() + o.timeout_ms * 1000000
     t.quiet_since = std.sys.Clock.now()
@@ -201,7 +190,6 @@ priv fn key_code(key: str) -> u64 {
     }
 }
 
-/// Presses a key or a chord such as `Meta+a`.
 pub fn Tab.press(mut t: Tab, chord: str) needs { Env } fails { Fail } {
     let parts = chord.split("+")
     let mods: u64 = 0
@@ -273,7 +261,6 @@ pub fn absolute(path: str) -> str needs { std.sys.Fs } fails { Fail } {
     }
 }
 
-/// The accessibility tree as indented `role "name" [ref=N]` lines.
 pub fn Tab.snapshot(mut t: Tab) -> str needs { Env } fails { Fail } {
     let res = t.call("Accessibility.getFullAXTree", "{}")?
     render_ax(res)?
@@ -324,7 +311,6 @@ priv fn lines(xs: Vec<str>) -> str {
     std.text.join(xs, "\n")
 }
 
-/// `expect` assertions retry until they hold or the timeout passes.
 pub fn Tab.expect(mut t: Tab, c: Cmd, o: Opts) needs { Env } fails { Fail } {
     let what = c.arg(0)?
     let check = match what {

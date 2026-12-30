@@ -2,16 +2,13 @@ namespace bloodwork
 
 pub const CDP_MAX_MESSAGE: u64 = 268435456
 
-/// One websocket to the browser endpoint, carrying one page session.
 pub linear struct Tab {
     pub ws: http.WsConn,
     pub next_id: u64,
-    /// CDP session id of the page, `""` before attach.
     pub session: str,
     pub context: str,
     pub target: str,
     pub loaded: bool,
-    /// Request id to URL.
     pub inflight: Map<str, str>,
     pub quiet_since: u64,
     pub console: Vec<str>,
@@ -19,9 +16,7 @@ pub linear struct Tab {
     pub downloads: Vec<str>,
     pub download_name: str,
     pub rec: Vec<Rec>,
-    /// Bindings reported by the recorder script injected for `bwork record`.
     pub actions: Vec<str>,
-    /// The page went away (its window was closed).
     pub detached: bool,
     pub spare: Spare,
 }
@@ -64,8 +59,6 @@ pub fn Tab.hangup(move t: Tab) needs { Env } {
     Vec.drain_with(move rec) { move r => r.kill() }
 }
 
-/// Sends one command to the current page without waiting, and returns its id, so callers can
-/// pipeline. `Target.` and `Browser.` commands go to the browser itself.
 pub fn Tab.send(mut t: Tab, method: str, params: str) -> u64 needs { Env } fails { Fail } {
     let browser = method.starts_with("Target.") || method.starts_with("Browser.")
     let session = if browser { "" } else { t.session.clone() }
@@ -90,8 +83,6 @@ pub fn Tab.send_to(mut t: Tab, session: str, method: str, params: str) -> u64 ne
     id
 }
 
-/// Reads at most one message before `deadline`; `.None` on timeout. Replies the spare context
-/// is waiting for are used up here and come back as `""`.
 pub fn Tab.read(mut t: Tab, deadline: u64) -> Option<str> needs { Env } fails { Fail } {
     let got = t.receive(deadline)?
     if got is .Some(msg) && msg.starts_with("{\"id\":") && t.advance_spare(msg)? { return .Some("") }
@@ -120,7 +111,6 @@ priv fn Tab.receive(mut t: Tab, deadline: u64) -> Option<str> needs { Env } fail
     }
 }
 
-/// Waits for the reply to `id`, handling every event that arrives first.
 pub fn Tab.reply(mut t: Tab, id: u64, timeout_ms: u64) -> str needs { Env } fails { Fail } {
     let deadline = std.sys.Clock.now() + timeout_ms * 1000000
     loop {
@@ -145,7 +135,6 @@ pub fn Tab.call(mut t: Tab, method: str, params: str) -> str needs { Env } fails
     t.reply(id, 30000)?
 }
 
-/// Handles events for `ms` milliseconds.
 pub fn Tab.pump(mut t: Tab, ms: u64) needs { Env } fails { Fail } {
     let deadline = std.sys.Clock.now() + ms * 1000000
     while std.sys.Clock.now() < deadline {

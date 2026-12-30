@@ -2,13 +2,10 @@ namespace bloodwork
 
 priv const FPS: u64 = 30
 
-/// Blood Record: screencast frames piped to ffmpeg at a constant frame rate as they arrive, and
-/// the step times kept for chapters and captions.
 pub linear struct Rec {
     pub ffmpeg: std.sys.IoChild,
     pub out: str,
     pub started: u64,
-    /// Frames written to ffmpeg so far.
     pub written: u64,
     pub last: Vec<u8>,
     pub received: u64,
@@ -21,10 +18,8 @@ pub struct Mark {
     pub label: str,
 }
 
-/// Found on `PATH`.
 pub const FFMPEG: str = "ffmpeg"
 
-/// The injected pointer: a red ring that glides to each target and ripples on arrival.
 const CURSOR_JS: str = r##"(()=>{if(window.__shot)return;const boot=()=>{if(!document.documentElement)return;
 const c=document.createElement('div');c.setAttribute('aria-hidden','true');
 c.style.cssText='position:fixed;left:0;top:0;width:22px;height:22px;margin:-11px 0 0 -11px;border-radius:50%;background:rgba(200,16,46,.55);border:2px solid #fff;box-shadow:0 0 0 2px #c8102e,0 1px 8px rgba(0,0,0,.6);pointer-events:none;z-index:2147483647;transition:transform .22s ease-out;transform:translate(-40px,-40px)';
@@ -39,8 +34,6 @@ pub fn Tab.enable_cursor(mut t: Tab) needs { Env } fails { Fail } {
     let _ = t.eval(CURSOR_JS, 5000)?
 }
 
-/// Starts recording this page to `out` (MP4). `pace_ms` holds after each pointer move so a
-/// viewer can follow; `0` records at full speed.
 pub fn Tab.shot_start(mut t: Tab, out: str, pace_ms: u64) needs { Env } fails { Fail } {
     if t.rec.len() > 0 { fail die("already recording") }
     mkdirs(std.path.parent(out) ?? ".")?
@@ -78,7 +71,6 @@ pub fn Tab.show_cursor(mut t: Tab, x: f64, y: f64) needs { Env } fails { Fail } 
     if pace > 0 { t.pump(pace)? }
 }
 
-/// Writes the previous frame until the video is as long as the recording so far.
 priv fn Rec.fill(mut r: Rec, now: u64) fails { Fail } {
     if r.last.is_empty() { return }
     let due = (now - r.started) / 1000000 * FPS / 1000
@@ -107,14 +99,11 @@ pub fn Tab.frame(mut t: Tab, msg: str) needs { Env } fails { Fail } {
     t.rec[0].received += 1
 }
 
-/// Stops the screencast, finishes the MP4, and writes chapters into it plus a `.vtt` beside it.
-/// A no-op when not recording.
 pub fn Tab.shot_stop(mut t: Tab) needs { Env } fails { Fail } {
     if t.rec.len() == 0 { return }
     let pace = t.rec[0].pace_ms
     t.pump(if pace > 0 { 800 } else { 50 })?
     let _ = t.call("Page.stopScreencast", "{}")?
-    // Hold the last frame up to now, plus one.
     if t.rec[0].started != 0 {
         let until = std.sys.Clock.now() + 1000000000 / FPS
         t.rec[0].fill(until)?
@@ -179,7 +168,6 @@ priv fn write_captions(out: str, marks: Vec<Mark>, total: u64) needs { Env } fai
     }
 }
 
-/// Drops a recording whose page is being torn down.
 pub fn Rec.kill(move r: Rec) needs { Env } {
     let Rec { ffmpeg, .. } = move r
     std.sys.IoChild.abort(move ffmpeg)

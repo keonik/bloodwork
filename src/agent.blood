@@ -1,7 +1,5 @@
 namespace bloodwork
 
-/// The surface for small models: six tools, a page as short lines, refs that stay put while the
-/// element lives, and every action answering with the page it left.
 priv const LOOK_JS: str = r##"(()=>{const S=window.__bw||(window.__bw={els:[null],ids:new WeakMap()});
 const ref=e=>{let n=S.ids.get(e);if(!n){n=S.els.push(e)-1;S.ids.set(e,n)}return 'e'+n};
 const clean=s=>(s||'').replace(/\s+/g,' ').trim();const cut=(s,n)=>s.length>n?s.slice(0,n)+'…':s;
@@ -26,11 +24,9 @@ if(document.body)walk(document.body);flush();
 let text=out.join('\n');if(text.length>4000)text=text.slice(0,4000)+'\n… (more below)';
 return 'url: '+location.pathname+location.search+'\ntitle: '+document.title+'\n'+text})()"##
 
-/// Ready when the DOM has been quiet for 100 ms, so the answer shows what the action did.
 priv const SETTLE_JS: str = r##"new Promise(ok=>{const start=Date.now();let last=start;const m=new MutationObserver(()=>last=Date.now());m.observe(document,{subtree:true,childList:true,attributes:true,characterData:true});
 const t=setInterval(()=>{const now=Date.now();if((document.readyState==='complete'&&now-last>=100)||now-start>1500){clearInterval(t);m.disconnect();ok(1)}},20)})"##
 
-/// `(tool, parameters, description)`. Parameters are space-separated, all required.
 pub const SMALL_TOOLS: [(str, str, str); 6] = [
     ("look", "", "Show the current page. Elements have refs like e3."),
     ("goto", "url", "Open a URL or path."),
@@ -40,7 +36,6 @@ pub const SMALL_TOOLS: [(str, str, str); 6] = [
     ("press", "key", "Press a key, e.g. Enter."),
 ]
 
-/// One tool call: `input` is the arguments object. Returns the page after it.
 pub fn agent_tool(mut s: Session, tool: str, input: str, base: str) -> str needs { Env } fails { Fail } {
     let start = std.sys.Clock.now()
     let words: Vec<str> = []
@@ -57,7 +52,6 @@ pub fn agent_tool(mut s: Session, tool: str, input: str, base: str) -> str needs
         }
     }
     if !known { fail die("unknown tool $tool") }
-    // A model that writes `3` for `e3` means the ref.
     if (tool == "click" || tool == "fill" || tool == "select") && parse_u64_or(words[0], 0) > 0 {
         words[0] = "e${words[0]}"
     }
@@ -77,7 +71,6 @@ pub fn agent_tool(mut s: Session, tool: str, input: str, base: str) -> str needs
     page
 }
 
-/// Positional words as the tool's arguments object.
 pub fn small_input(tool: str, words: Vec<str>) -> str fails { Fail } {
     for i in 0..SMALL_TOOLS.len() {
         if SMALL_TOOLS[i].0 != tool { continue }
@@ -123,7 +116,6 @@ pub fn small_list() -> str {
     "{\"tools\":[$out]}"
 }
 
-/// The `extension.json` that gives Blood Lite these tools, run by `binary ext`.
 pub fn extension_manifest(binary: str) -> str {
     let out = ""
     for i in 0..SMALL_TOOLS.len() {
@@ -138,7 +130,6 @@ pub fn agent_socket() -> str needs { std.sys.Env } {
     std.sys.Env.var("BWORK_AGENT") ?? "${std.sys.Env.var("HOME") ?? "/tmp"}/.cache/$CLI/agent.sock"
 }
 
-/// Holds one page for callers that are a new process each time. Ends on `{"tool":"stop"}`.
 pub fn agent_serve(browser: str, base: str, trace: str) needs { std.sys.Env, Env, std.sys.Unix } fails { Fail } {
     let path = agent_socket()
     mkdirs(std.path.parent(path) ?? ".")?
@@ -178,7 +169,6 @@ pub fn agent_serve(browser: str, base: str, trace: str) needs { std.sys.Env, Env
     s.close()
 }
 
-/// One call to a running `agent serve`; returns its reply object.
 pub fn agent_call(tool: str, input: str) -> str needs { std.sys.Env, Env, std.sys.Unix } fails { Fail } {
     try {
         let fd = std.sys.Unix.connect(agent_socket())?
@@ -193,7 +183,6 @@ pub fn agent_call(tool: str, input: str) -> str needs { std.sys.Env, Env, std.sy
     }
 }
 
-/// Blood Lite's extension protocol: one JSON request on stdin, one JSON answer on stdout.
 pub fn agent_extension() needs { std.sys.Env, Env, std.sys.Unix } fails { Fail } {
     let buf = LineBuf.new()
     let line = ""
