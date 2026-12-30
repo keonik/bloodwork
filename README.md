@@ -2,7 +2,7 @@
 
 > A stupidly fast way to find out your website is broken.
 
-A browser test driver written in [Blood](https://github.com/anomalyco/blood). One 3.3 MB binary (`bwork`: 3,254,274 bytes on Apple silicon, Blood 0.0.22), no Node.
+A browser test driver written in [Blood](https://github.com/anomalyco/blood). One 3.3 MB binary (`bwork`: 3,254,898 bytes on Apple silicon, Blood 0.0.27), no Node.
 
 ## Vision
 
