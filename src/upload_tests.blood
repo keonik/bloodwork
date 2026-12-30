@@ -1,0 +1,120 @@
+namespace bloodwork
+
+priv const TREE: str = r#"set -e
+mkdir -p up/sub outside Library/inside .hidden/in prof/Default profup/deep/er ext/inside repo/extension holds/tools
+printf one > up/a.txt
+printf two > up/sub/b.txt
+printf no > up/.secret
+printf private > outside/secret.txt
+ln -s a.txt up/linkfile
+ln -s sub up/linkdir
+ln -s ../outside up/out
+printf twice > up/first
+ln up/first up/second
+mkfifo up/fifo
+printf x > up/big
+dd if=/dev/null of=up/big bs=1 seek=104857601 2>/dev/null
+dd if=/dev/null of=up/limit bs=1 seek=104857600 2>/dev/null
+touch 'prof/Local State' 'profup/deep/er/Local State'
+printf '{"name":"Bloodwork bridge"}' > repo/extension/manifest.json
+printf '{"name":"Bloodwork bridge"}' > ext/manifest.json
+printf '#!' > holds/tools/bwork
+ln -s Library tolibrary
+ln -s / toroot
+"#
+
+priv fn tree(root: str) needs { std.sys.Process } fails { Fail } {
+    let _ = system_tool("/bin/sh", ["-c", "cd '$root' && $TREE"])?
+}
+
+priv fn said_folder(typed: str, home: str) -> str needs { std.sys.Fs } {
+    try {
+        let _ = check_folder(typed, home, "$home/holds/tools/bwork")?
+        "accepted"
+    } catch {
+        Fail { msg } => msg,
+    }
+}
+
+priv fn said_file(folder: Folder, name: str) -> str needs { std.os.Libc, std.sys.Fs } {
+    try {
+        let file = open_upload(folder, name)?
+        std.sys.Fs.close(move file) ?? ()
+        "opened"
+    } catch {
+        Fail { msg } => msg,
+    }
+}
+
+priv fn has(label: str, said: str, part: str) needs { std.test.Asserts } {
+    if !said.contains(part) { std.test.fail_msg("$label: $said") }
+}
+
+test "which folders can be picked" {
+    provide { std.sys.Host, std.os.Libc } {
+        let home = std.sys.Fs.resolve(system_tool("/usr/bin/mktemp", ["-d", "/tmp/bwork-up.XXXXXX"])?.trim().clone())?
+        defer std.sys.Fs.remove_tree(home) ?? ()
+        tree(home)?
+        has("plain", said_folder("$home/up", home), "accepted")
+        has("tilde", said_folder("~/up", home), "accepted")
+        has("relative", said_folder("up", home), "whole path")
+        has("missing", said_folder("$home/nothing", home), "no folder")
+        has("file", said_folder("$home/up/a.txt", home), "not a folder")
+        has("home", said_folder(home, home), "only a folder inside")
+        has("above home", said_folder("$home/..", home), "only a folder inside")
+        has("root", said_folder("/", home), "only a folder inside")
+        has("root by link", said_folder("$home/toroot", home), "only a folder inside")
+        has("outside home", said_folder("/usr/share", home), "only a folder inside")
+        has("library", said_folder("$home/Library", home), "Library")
+        has("in library", said_folder("$home/Library/inside", home), "Library")
+        has("library lower case", said_folder("$home/library/inside", home), "Library")
+        has("library by link", said_folder("$home/tolibrary/inside", home), "Library")
+        has("hidden", said_folder("$home/.hidden", home), "hidden")
+        has("in hidden", said_folder("$home/.hidden/in", home), "hidden")
+        has("profile", said_folder("$home/prof", home), "browser profile")
+        has("in a profile", said_folder("$home/prof/Default", home), "inside a browser profile")
+        has("holds a profile", said_folder("$home/profup", home), "holds a browser profile")
+        has("extension", said_folder("$home/ext", home), "Bloodwork extension")
+        has("in the extension", said_folder("$home/ext/inside", home), "inside the Bloodwork extension")
+        has("holds the extension", said_folder("$home/repo", home), "holds the Bloodwork extension")
+        has("holds bwork", said_folder("$home/holds", home), "bwork itself")
+        let _ = system_tool("/bin/sh", ["-c", "mkdir '$home/many' && cd '$home/many' && seq 5001 | xargs touch"])?
+        has("too much to check", said_folder("$home/many", home), "too much in that folder")
+    }
+}
+
+test "which files can be sent" {
+    provide { std.sys.Host, std.os.Libc } {
+        let home = std.sys.Fs.resolve(system_tool("/usr/bin/mktemp", ["-d", "/tmp/bwork-up.XXXXXX"])?.trim().clone())?
+        defer std.sys.Fs.remove_tree(home) ?? ()
+        tree(home)?
+        let folder = check_folder("$home/up", home, "$home/holds/tools/bwork")?
+        for name in ["a.txt", "sub/b.txt", "limit"] { has(name, said_file(folder, name), "opened") }
+        for name in ["", "/etc/hosts", "$home/up/a.txt", "../outside/secret.txt", "sub/../a.txt", "sub//b.txt", ".secret", "linkfile", "linkdir/b.txt", "out/secret.txt", "first", "second", "fifo", "sub", "nothing"] {
+            has("refused '$name'", said_file(folder, name), "no such file in the upload folder")
+        }
+        has("too big", said_file(folder, "big"), "over the 100 MB limit")
+        let _ = system_tool("/bin/sh", ["-c", "cd '$home' && mv up was && mkdir up && printf one > up/a.txt"])?
+        has("replaced", said_file(folder, "a.txt"), "was replaced")
+    }
+}
+
+test "a file is read in order and in pieces" {
+    provide { std.sys.Host, std.os.Libc } {
+        let home = std.sys.Fs.resolve(system_tool("/usr/bin/mktemp", ["-d", "/tmp/bwork-up.XXXXXX"])?.trim().clone())?
+        defer std.sys.Fs.remove_tree(home) ?? ()
+        tree(home)?
+        let _ = system_tool("/bin/sh", ["-c", "cd '$home/up' && head -c 524288 /dev/zero | tr '\\0' a > two && printf bc >> two"])?
+        let folder = check_folder("$home/up", home, "$home/holds/tools/bwork")?
+        let file = open_upload(folder, "two")?
+        defer std.sys.Fs.close(move file) ?? ()
+        let before = upload_stamp(file)?
+        let first = upload_chunk(file, 0, 524290)?
+        let rest = upload_chunk(file, first.len(), 524290)?
+        assert first.len() == 524288
+        assert std.text.from_utf8_lossy(rest.view_of()) == "bc"
+        assert upload_stamp(file)? == before
+        let _ = system_tool("/bin/sh", ["-c", "printf more >> '$home/up/two'"])?
+        assert upload_stamp(file)? != before
+    }
+}
