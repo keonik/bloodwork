@@ -60,6 +60,8 @@ mkdirSync(downloads);
 writeFileSync(path.join(profile, 'Default/Preferences'), JSON.stringify({ download: { default_directory: downloads, prompt_for_download: false } }));
 const portFile = path.join(profile, 'DevToolsActivePort');
 let browser, cdp;
+process.on('exit', () => { browser?.kill('SIGKILL'); server.kill(); });
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => process.exit(1));
 
 async function launch() {
   rmSync(portFile, { force: true });

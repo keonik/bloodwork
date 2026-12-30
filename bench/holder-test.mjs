@@ -25,11 +25,15 @@ const holds = async (name) => (await call('tab_open', { url: sites[name].url }))
 
 const running = new Set();
 let made = 0;
+const spawned = new Set();
+process.on('exit', () => { for (const browser of spawned) browser.kill('SIGKILL'); });
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => process.exit(1));
 const start = async (name) => {
   const profile = path.join(work, `${name}-${++made}`);
   mkdirSync(path.join(profile, 'Default'), { recursive: true });
   execFileSync(bwork, ['bridge', 'install', '--profile', profile], { env });
   const browser = spawn(chrome, ['--headless=new', `--user-data-dir=${profile}`, `--load-extension=${repo}/extension`, `--disable-extensions-except=${repo}/extension`, '--remote-debugging-port=0', '--no-first-run', '--use-mock-keychain', '--password-store=basic', 'about:blank'], { env, stdio: 'ignore' });
+  spawned.add(browser);
   const port = path.join(profile, 'DevToolsActivePort');
   while (!existsSync(port) || readFileSync(port, 'utf8').split('\n').length < 2) await sleep(20);
   const [p, d] = readFileSync(port, 'utf8').split('\n');

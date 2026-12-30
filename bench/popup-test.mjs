@@ -29,6 +29,8 @@ const LOCAL = `127.0.0.1:${site.address().port}`;
 execFileSync(bwork, ['bridge', 'install', '--profile', profile], { env });
 mkdirSync(path.join(profile, 'Default'), { recursive: true });
 const browser = spawn(chrome, ['--headless=new', `--user-data-dir=${profile}`, `--load-extension=${extension}`, `--disable-extensions-except=${extension}`, '--remote-debugging-port=0', '--no-first-run', '--use-mock-keychain', '--password-store=basic', 'about:blank'], { env, stdio: 'ignore' });
+process.on('exit', () => browser.kill('SIGKILL'));
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => process.exit(1));
 let ws;
 try {
   const portFile = path.join(profile, 'DevToolsActivePort');

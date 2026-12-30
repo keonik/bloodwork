@@ -64,6 +64,8 @@ const headed = !!process.env.HEADED;
 let browser;
 if (headed) execFileSync('open', ['-g', '-n', '-a', chrome.replace(/\/Contents\/MacOS\/.*$/, ''), '--env', `BWORK_BRIDGE=${env.BWORK_BRIDGE}`, '--args', ...flags, 'about:blank']);
 else browser = spawn(chrome, ['--headless=new', ...flags, 'about:blank'], { env, stdio: 'ignore' });
+process.on('exit', () => browser?.kill('SIGKILL'));
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => process.exit(1));
 let ws;
 try {
   const portFile = path.join(profile, 'DevToolsActivePort');
