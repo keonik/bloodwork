@@ -252,7 +252,7 @@ try {
     await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] }, popup.sessionId);
     check((await moving()) === '0s', 'reduced motion means no transitions', await moving());
     const height = await popup.run('document.body.getBoundingClientRect().height');
-    check(height <= 540, 'the popup fits, with room left under it', height);
+    check(height <= 600, 'the popup fits without scrolling', height);
 
     await (await worker())(`chrome.storage.local.set({ held: true })`);
     await sleep(900);

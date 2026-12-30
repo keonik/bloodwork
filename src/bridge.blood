@@ -64,7 +64,7 @@ priv fn answer_folder(msg: str) needs { Env, std.sys.Env } fails { Fail } {
         let folder = check_folder(jpath(msg, "path"), home, own_path()?)?
         reply(n, "folder", ",\"path\":${q(folder.path)},\"dev\":${q(folder.dev)},\"inode\":${q(folder.inode)}")?
     } catch {
-        Fail { msg } => reply(n, "refused", ",\"error\":${q(msg)}")?,
+        Fail { msg: why } => reply(n, "refused", ",\"error\":${q(why)}")?,
     }
 }
 
