@@ -23,13 +23,13 @@ Claude Code 2.1.358, headless shell, Apple M4 Max, one run per task. Tokens are 
 
 | model, tools | passed | tool calls, mean (median) | input tokens, mean (median) | output tokens, mean | seconds, mean (median) |
 |---|---|---|---|---|---|
-| `claude-sonnet-5-6`, compact | 25/25 | 5.0 (4) | 10,666 (8,402) | 358 | 7.0 (6.3) |
-| `claude-haiku-5-5`, compact | 25/25 | 5.1 (4) | 12,850 (10,732) | 380 | 6.1 (5.7) |
+| `claude-sonnet-5-6`, compact | 25/25 | 5.0 (4) | 10,666 (8,402) | 358 | — |
+| `claude-haiku-5-5`, compact | 25/25 | 5.1 (4) | 12,850 (10,732) | 380 | — |
 | `claude-haiku-5-5`, ordinary `bwork mcp` | 25/25 | 9.9 (8) | 27,470 (23,917) | 705 | 5.1 (4.3) |
 | `Qwen4-35B-A3B-oQ4e-mtp`, compact, local | 25/25 | 5.1 (4) | 10,157 (7,976) | 194 | 4.7 (3.7) |
 | `local/chat`, compact, local | 25/25 | 5.4 (5) | 11,441 (9,640) | 200 | 4.1 (3.8) |
 
-The compact Claude rows are from 30 December 2026, the ordinary-tools row from 25 December and the local ones from 27 December. Only the 30 December rows include the page marker (below). The same day without it, Haiku averaged 12,345 input tokens and Sonnet 10,212, all 25 passing, so it costs about 500 a task. The 30 December times were taken with other jobs on the machine and do not compare with the older ones. The local models ran through Blood Lite on the same Mac, one task at a time. `local/chat` is a gateway alias; which model stood behind it was not recorded.
+The compact Claude rows are from 30 December 2026, the ordinary-tools row from 25 December and the local ones from 27 December. Only the 30 December rows include the page marker (below). The same day without it, Haiku averaged 12,345 input tokens and Sonnet 10,212, all 25 passing, so it costs about 500 a task. The times for the 30 December rows will be measured again on a quiet machine. The local models ran through Blood Lite on the same Mac, one task at a time. `local/chat` is a gateway alias; which model stood behind it was not recorded.
 
 One scoring bug was found and fixed during the Haiku compact run: a correct answer that also named the runner-up was marked wrong. That task was run again; the table counts the rerun.
 
