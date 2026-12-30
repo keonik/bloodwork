@@ -26,7 +26,7 @@ build/bwork --version
 
 The result is `build/bwork`. The installer puts [Blood](https://github.com/anomalyco/blood) in `~/.blood` and makes this version your default; add the `export PATH` line to `~/.zshrc` to keep `blood` on your `PATH`. `BLOOD_CC` makes the build use Apple's clang, because another clang first on `PATH` can fail to link with `library 'System' not found`.
 
-To drive the Chrome you already use, carry on with [docs/real-browser.md](docs/real-browser.md).
+To drive the Chrome you already use, carry on with [docs/real-browser.md](docs/real-browser.md). An installer that needs no build is ready for the first release: [docs/install.md](docs/install.md).
 
 ## Use it
 

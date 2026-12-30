@@ -1,0 +1,26 @@
+namespace bloodwork
+
+test "a receipt reads back what was written" {
+    let items: Vec<Item> = [
+        Item { kind: "version", note: "0.1.0", path: "/h/current/bwork" },
+        Item { kind: "file", note: "abc", path: "/h/with space/x" },
+    ]
+    let back = parse_receipt(receipt_text(items))
+    assert back.len() == 2
+    assert noted(back, "version") == "0.1.0"
+    assert back[1].path == "/h/with space/x"
+    assert noted(back, "agent") == ""
+}
+
+test "claude's description of a server gives its command line" {
+    let said = "bwork:\n  Scope: User config\n  Type: stdio\n  Command: /x/bwork\n  Args: mcp --browser real\n"
+    assert command_of(said) == "/x/bwork mcp --browser real"
+    assert command_of("bwork:\n  Command: /y\n  Args: \n") == "/y"
+    assert command_of("No MCP server named \"bwork\".") == ""
+}
+
+test "an extension of another version is named" {
+    assert version_note("{\"v\":\"$VERSION\"}") == ""
+    assert version_note("{\"v\":\"9.9.9\"}").contains("the Chrome extension is 9.9.9")
+    assert version_note("{}").contains("an older version")
+}

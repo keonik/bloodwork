@@ -1,0 +1,274 @@
+namespace bloodwork
+
+priv const AGENT_ARGS: str = "mcp --browser real"
+
+@derive(std.Show)
+pub struct Item {
+    pub kind: str,
+    pub note: str,
+    pub path: str,
+}
+
+pub fn receipt_text(items: Vec<Item>) -> str {
+    let out = ""
+    for item in items { out.push("${item.kind}\t${item.note}\t${item.path}\n") }
+    out
+}
+
+pub fn parse_receipt(text: str) -> Vec<Item> {
+    let items: Vec<Item> = []
+    for line in text.lines() {
+        let parts = line.split("\t")
+        if parts.len() != 3 { continue }
+        items.push(Item { kind: parts[0].clone(), note: parts[1].clone(), path: parts[2].clone() })
+    }
+    items
+}
+
+pub fn noted(items: Vec<Item>, kind: str) -> str {
+    for item in items {
+        if item.kind == kind { return item.note.clone() }
+    }
+    ""
+}
+
+pub fn command_of(said: str) -> str {
+    let command = ""
+    let args = ""
+    for line in said.lines() {
+        let l = line.trim()
+        if l.starts_with("Command: ") { command = l[9..l.len()].clone() }
+        if l.starts_with("Args: ") { args = l[6..l.len()].clone() }
+    }
+    if command.is_empty() || args.is_empty() { return command }
+    "$command $args"
+}
+
+priv fn home_dir() -> str needs { std.sys.Env } fails { Fail } {
+    let home = std.sys.Env.var("HOME") ?? ""
+    if home.is_empty() { fail die("HOME is not set") }
+    home
+}
+
+pub fn install_root(home: str) -> str { "$home/.local/share/$CLI" }
+
+priv fn digest(path: str) -> str needs { std.sys.Fs } fails { Fail } {
+    let data = try {
+        std.sys.Fs.read(path)?
+    } catch {
+        std.sys.IoError { kind, .. } => fail die("cannot read $path: ${kind.message()}"),
+    }
+    std.enc.hex_32(std.crypto.sha256(data))
+}
+
+priv fn entries(dir: str) -> Vec<std.sys.DirEntry> needs { std.sys.Fs } fails { Fail } {
+    try {
+        std.sys.Fs.list(dir)?
+    } catch {
+        std.sys.IoError { kind, .. } => fail die("cannot list $dir: ${kind.message()}"),
+    }
+}
+
+priv fn files_under(dir: str, mut out: Vec<str>) needs { std.sys.Fs } fails { Fail } {
+    if !exists(dir) { return }
+    for e in entries(dir)? {
+        let path = "$dir/${e.name}"
+        if e.kind == .Dir {
+            files_under(path, mut out)?
+        } else if e.kind == .File {
+            out.push(path)
+        }
+    }
+}
+
+priv fn link_target(path: str) -> str needs { std.sys.Fs } {
+    try {
+        std.sys.Fs.read_link(path)?
+    } catch {
+        std.sys.IoError { .. } => "",
+    }
+}
+
+priv fn delete(path: str) needs { std.sys.Fs } fails { Fail } {
+    try {
+        std.sys.Fs.remove_tree(path)?
+    } catch {
+        std.sys.IoError { kind, .. } => fail die("cannot remove $path: ${kind.message()}"),
+    }
+}
+
+priv fn prune(dir: str) needs { std.sys.Fs } fails { Fail } {
+    if !exists(dir) { return }
+    for e in entries(dir)? {
+        if e.kind == .Dir { prune("$dir/${e.name}")? }
+    }
+    if entries(dir)?.is_empty() { delete(dir)? }
+}
+
+priv fn on_path(name: str) -> str needs { std.sys.Process } {
+    try {
+        system_tool("/usr/bin/which", [name.clone()])?.trim().clone()
+    } catch {
+        Fail { .. } => "",
+    }
+}
+
+priv fn registered(claude: str) -> str needs { std.sys.Process } {
+    try {
+        command_of(system_tool(claude, ["mcp", "get", CLI])?)
+    } catch {
+        Fail { .. } => "",
+    }
+}
+
+priv fn register(stable: str, dry: bool, wanted: bool, before: Vec<Item>, mut items: Vec<Item>) needs { Env } {
+    let ours = "$stable $AGENT_ARGS"
+    let manual = "claude mcp add --scope user $CLI -- $ours"
+    let made = noted(before, "agent") == "claude"
+    let claude = on_path("claude")
+    if !wanted {
+        if made { items.push(Item { kind: "agent", note: "claude", path: stable.clone() }) }
+        say("not registering with any agent. To do it yourself:\n  $manual")
+        return
+    }
+    if !on_path("codex").is_empty() { say("for Codex, run:\n  codex mcp add $CLI -- $ours") }
+    if claude.is_empty() {
+        say("claude is not on PATH. Add this MCP server to your agent:\n  {\"mcpServers\":{\"$CLI\":{\"command\":${q(stable)},\"args\":[\"mcp\",\"--browser\",\"real\"]}}}")
+        return
+    }
+    let there = registered(claude)
+    if there.is_empty() {
+        say("running: $manual")
+        if dry { return }
+        try {
+            system_tool(claude, ["mcp", "add", "--scope", "user", CLI, "--", stable.clone(), "mcp", "--browser", "real"])?
+            items.push(Item { kind: "agent", note: "claude", path: stable.clone() })
+        } catch {
+            Fail { msg } => say("$msg\n  run it yourself: $manual"),
+        }
+    } else if there == ours && made {
+        items.push(Item { kind: "agent", note: "claude", path: stable.clone() })
+        say("claude already starts $CLI from $stable")
+    } else {
+        say("left claude's \"$CLI\" entry alone, setup did not make it. It runs: $there")
+    }
+}
+
+priv fn next_steps(home: str, was: str) needs { std.sys.Env, Env } {
+    let root = install_root(home)
+    let stable = "$root/current/$CLI"
+    if !was.is_empty() && was != VERSION {
+        say("\nUpdated from $was to $VERSION. Reload the $PRODUCT extension at chrome://extensions.")
+    }
+    say("\nLeft to do in Chrome, if not done yet:\n  1. Open chrome://extensions and turn on Developer mode.\n  2. Choose \"Load unpacked\", press Cmd+Shift+G, paste $root/extension and select it.\n  3. Click the extension's icon, list the sites, tick the box and save.")
+    let path = std.sys.Env.var("PATH") ?? ""
+    if !path.split(":").contains("$home/.local/bin") {
+        say("\nTo type just `$CLI`, add this line to your shell profile (setup does not edit it):\n  export PATH=\"$$HOME/.local/bin:$$PATH\"")
+    }
+    say("\nTo remove everything: $stable uninstall")
+}
+
+pub fn setup(dry: bool, wanted: bool) needs { std.sys.Env, Env } fails { Fail } {
+    let home = home_dir()?
+    let root = install_root(home)
+    let stable = "$root/current/$CLI"
+    if !exists(stable) { fail die("setup is for the copy install.sh puts at $stable. From a source build, use `$CLI bridge install`.") }
+    let receipt = "$root/receipt"
+    let before = if exists(receipt) { parse_receipt(read_file(receipt)?) } else { [] }
+    let was = noted(before, "version")
+    if dry { say("dry run: nothing is changed") }
+
+    let items: Vec<Item> = [Item { kind: "version", note: VERSION.clone(), path: stable.clone() }]
+    let files: Vec<str> = []
+    files_under("$root/versions", mut files)?
+    files_under("$root/extension", mut files)?
+    for path in files { items.push(Item { kind: "file", note: digest(path)?, path: path.clone() }) }
+    for path in ["$root/current", "$home/.local/bin/$CLI"] {
+        let target = link_target(path)
+        if target.starts_with("$root/") { items.push(Item { kind: "link", note: target, path: path.clone() }) }
+    }
+
+    let dir = manifest_dir("")?
+    let manifest = "$dir/$NM_NAME.json"
+    let there = manifest_path(manifest)?
+    if there.is_empty() || there == stable {
+        say("writing $manifest, which tells Chrome to start $stable")
+        if !dry {
+            mkdirs(dir)?
+            write_text(manifest, manifest_text(stable))?
+            items.push(Item { kind: "file", note: digest(manifest)?, path: manifest.clone() })
+        }
+    } else {
+        say("left $manifest alone: it starts $there, which setup did not put there.\n  To switch Chrome to this copy: $stable bridge install --replace")
+    }
+
+    register(stable, dry, wanted, before, mut items)
+    if dry { return }
+    try {
+        std.sys.write_text(receipt, receipt_text(items))?
+    } catch {
+        std.sys.IoError { kind, .. } => fail die("cannot write $receipt: ${kind.message()}"),
+    }
+    let said = system_tool(stable, ["--version"])?.trim().clone()
+    if said != "$CLI $VERSION" { fail die("$stable says \"$said\", expected $CLI $VERSION") }
+    say("checked: $said runs from $stable")
+    next_steps(home, was)
+}
+
+pub fn uninstall(dry: bool) needs { std.sys.Env, Env } fails { Fail } {
+    let home = home_dir()?
+    let root = install_root(home)
+    let stable = "$root/current/$CLI"
+    let receipt = "$root/receipt"
+    if !exists(receipt) { fail die("setup has not installed anything here: $receipt is missing") }
+    let items = parse_receipt(read_file(receipt)?)
+    let would = if dry { "would remove" } else { "removed" }
+
+    if noted(items, "agent") == "claude" {
+        let claude = on_path("claude")
+        let there = if claude.is_empty() { "" } else { registered(claude) }
+        if there == "$stable $AGENT_ARGS" {
+            say("running: claude mcp remove $CLI --scope user")
+            if !dry { let _ = system_tool(claude, ["mcp", "remove", CLI, "--scope", "user"])? }
+        } else if !there.is_empty() {
+            say("kept claude's \"$CLI\" entry, it changed since setup. It runs: $there")
+        } else if claude.is_empty() {
+            say("claude is not on PATH. Remove its entry yourself: claude mcp remove $CLI --scope user")
+        }
+    }
+
+    for item in items {
+        if item.kind == "file" && exists(item.path) {
+            if digest(item.path)? == item.note {
+                if !dry { delete(item.path)? }
+                say("$would ${item.path}")
+            } else {
+                say("kept ${item.path}: it changed since setup wrote it")
+            }
+        }
+        if item.kind == "link" && !link_target(item.path).is_empty() {
+            if link_target(item.path) == item.note {
+                if !dry { delete(item.path)? }
+                say("$would ${item.path}")
+            } else {
+                say("kept ${item.path}: it now points somewhere else")
+            }
+        }
+    }
+
+    let dir = manifest_dir("")?
+    let other = manifest_path("$dir/$NM_NAME.json")?
+    let cache = "$home/.cache/$CLI"
+    if exists(cache) {
+        if other.is_empty() || other == stable {
+            if !dry { delete(cache)? }
+            say("$would $cache (socket and downloaded browsers)")
+        } else {
+            say("kept $cache: the copy at $other uses it too")
+        }
+    }
+    if dry { return }
+    delete(receipt)?
+    prune(root)?
+    say("Remove the $PRODUCT extension at chrome://extensions yourself: nothing outside Chrome can.")
+}

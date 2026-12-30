@@ -11,7 +11,7 @@ async function show() {
 async function status() {
   const { enabled } = await chrome.storage.local.get('enabled');
   const s = await chrome.runtime.sendMessage('status');
-  $('status').textContent = !enabled ? 'Off.' : s?.connected ? 'On. Connected to bwork.' : `On, but bwork is not reachable: ${s?.lastError ?? ''}`;
+  $('status').textContent = !enabled ? 'Off.' : s?.connected ? (s.hostVersion && s.hostVersion !== s.version ? `On, but bwork is ${s.hostVersion} and this extension is ${s.version}: reload it at chrome://extensions.` : 'On. Connected to bwork.') : `On, but bwork is not reachable: ${s?.lastError ?? ''}`;
 }
 
 $('save').addEventListener('click', async () => {

@@ -2,6 +2,8 @@
 const HOST = 'dev.bwork.bridge';
 let port = null;
 let lastError = '';
+let hostVersion = null;
+const VERSION = chrome.runtime.getManifest().version;
 const attached = new Set();
 /** Calls not yet answered. Each can be ended from outside: see `stop` and `revise`. */
 const running = new Set();
@@ -98,8 +100,8 @@ async function sync() {
   await revise(now);
   if (enabled && !port) {
     port = chrome.runtime.connectNative(HOST);
-    port.onMessage.addListener(serve);
-    port.onDisconnect.addListener(() => { lastError = chrome.runtime.lastError?.message ?? 'disconnected'; port = null; badge(); });
+    port.onMessage.addListener((m) => { if (m.host) hostVersion = m.host; else serve(m); });
+    port.onDisconnect.addListener(() => { lastError = chrome.runtime.lastError?.message ?? 'disconnected'; port = null; hostVersion = null; badge(); });
   } else if (!enabled) {
     port?.disconnect();
     port = null;
@@ -145,7 +147,7 @@ chrome.debugger.onEvent.addListener(({ tabId }, method, { type, message } = {}) 
   for (const domain of ['Fetch', 'Network']) chrome.debugger.sendCommand({ tabId }, `${domain}.disable`).catch(() => {});
 });
 chrome.runtime.onMessage.addListener((m, _, reply) => {
-  if (m === 'status') reply({ connected: !!port, lastError });
+  if (m === 'status') reply({ connected: !!port, lastError, hostVersion, version: VERSION });
 });
 sync();
 
@@ -159,7 +161,7 @@ async function serve({ id, tool, args }) {
     s.over = true;
     clearTimeout(deadline);
     running.delete(s);
-    try { to?.postMessage({ id, ...reply }); } catch { /* the browser end has gone */ }
+    try { to?.postMessage({ id, v: VERSION, ...reply }); } catch { /* the browser end has gone */ }
   };
   running.add(s);
   try {
