@@ -44,7 +44,6 @@ async function fileInput(tabId, s, sel) {
   const found = await element(tabId, s, sel);
   if (await on(tabId, found.objectId, "function(){return this.nodeName==='INPUT'&&this.type==='file'}")) return found;
   const { at, doc } = await actionable(tabId, s, sel);
-  await clearOfFrames(tabId, doc, at);
   const opened = new Promise((ok) => choosers.set(tabId, ok));
   try {
     await cdp(tabId, 'Page.setInterceptFileChooserDialog', { enabled: true });
