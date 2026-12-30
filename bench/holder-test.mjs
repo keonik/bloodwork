@@ -141,7 +141,7 @@ try {
 } finally {
   await stopAll();
   for (const { server } of Object.values(sites)) server.close();
-  rmSync(work, { recursive: true, force: true });
+  rmSync(work, { recursive: true, force: true, maxRetries: 10 });
 }
 console.log(failures ? `${failures} FAILED` : 'all passed');
 process.exit(failures ? 1 : 0);

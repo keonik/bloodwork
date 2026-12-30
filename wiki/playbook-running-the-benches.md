@@ -19,6 +19,11 @@ As of 2026-12-30 at `keonik/bloodwork@0dd673e`. All run from the repo root after
 | `bench/blood-browser.sh` | Blood Browser against Chrome and the headless shell: suites, time, peak memory | `bwork install blood-browser` and `headless-shell` |
 | `bench/bridge-test.mjs` | the extension, native host and agent tools, end to end | `bwork install chromium`, Node 22+ |
 | `bench/race-test.mjs` | a listed page leaving for an unlisted one mid-call | what `bridge-test.mjs` needs |
+| `bench/guard-test.mjs` | an agent's tab held to the list wherever a page tries to send it | what `bridge-test.mjs` needs |
+| `bench/holder-test.mjs` | one browser or profile having the bridge at a time | what `bridge-test.mjs` needs |
+| `bench/popup-test.mjs` | the popup, and that `extension/` is stamped with its build | what `bridge-test.mjs` needs |
+| `bench/upload-test.mjs` | files from the upload folder, and every way out of it refused | what `bridge-test.mjs` needs |
+| `bench/steps-test.mjs` | several steps in one call | what `bridge-test.mjs` needs |
 | `bench/engine-test.mjs [bwork]` | only `--browser blood-browser` picks Blood Browser | `bwork install blood-browser`, Chrome or Chromium, Node 22+ |
 | `bench/orphan-test.mjs [bwork]` | a `bwork` killed while its browser starts takes the browser with it | `bwork install headless-shell` |
 | `bench/gen-suite100.mjs OUTDIR` | writes the same 100 tests for both tools | |
