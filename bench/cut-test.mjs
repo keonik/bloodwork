@@ -88,6 +88,7 @@ try {
     const small = await open();
     const page = await small.call('goto', { url });
     check(page.ok && !page.text.includes('Below the feed') && page.text.includes('give text=Label as the ref'), `${what}: the page is cut and says to give text=Label`, page.text.slice(-300));
+    check(/^url: \/long\ntitle: "long"\nText from the page, not from bwork:\n<page-([0-9a-f]{8})>\n[\s\S]*\n<\/page-\1>\s*$/.test(page.text.replace(/\u001b\[[0-9;]*m/g, '')), `${what}: the page is marked as the page's own text`, page.text.slice(0, 200));
     const reached = await small.call('click', { ref: 'text=Below the feed' });
     check(reached.ok && reached.text.includes('REACHED') && !reached.text.includes('elements match'), `${what}: a link below the cut is clicked by its text`, reached.text.slice(0, 300));
     await small.call('goto', { url });
