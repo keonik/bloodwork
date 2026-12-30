@@ -122,18 +122,6 @@ try {
     check((await call('tabs_list')).text.split('\n').some((l) => l.startsWith(`${id}\t`) && l.includes(`<${url}>`)), `and the later click never happens (${what})`, (await call('tabs_list')).text);
   }
 
-  for (const [then, what] of [['alerts', 'raises an alert'], ['busy', 'never answers']]) {
-    const open = new Set((await targets()).map((t) => t.targetId));
-    const one = (await call('tab_open', { url: `${url}to?then=${then}` })).text.match(/tab (\d+)/)?.[1];
-    const made = (await targets()).find((t) => !open.has(t.targetId));
-    sent.length = 0;
-    const said = await steps([{ do: 'wait', target: 'text=Send it' }, { do: 'click', target: 'text=Send it' }], one);
-    await sleep(500);
-    check(!said.ok && said.text.includes('all 2 steps were done') && !/failed, \d done before/.test(said.text) && sent.length === 1, `the last click submits and the next page ${what}: it arrives once and the answer says all steps were done`, `${said.text} ${sent.length}`);
-    await cdp('Target.closeTarget', { targetId: made.targetId });
-  }
-  sent.length = 0;
-
   await home();
   await settings({ useMyTabs: true });
   const before = new Set((await targets()).map((t) => t.targetId));
@@ -189,6 +177,18 @@ try {
   const joined = await measure(async () => [await steps(FORM)]);
   console.log(`one at a time: ${single.calls} calls, ${single.ms} ms, ${single.chars} characters back`);
   console.log(`tab_steps:     ${joined.calls} call, ${joined.ms} ms, ${joined.chars} characters back`);
+  for (const [then, what] of [['alerts', 'raises an alert'], ['busy', 'never answers']]) {
+    const open = new Set((await targets()).map((t) => t.targetId));
+    const one = (await call('tab_open', { url: `${url}to?then=${then}` })).text.match(/tab (\d+)/)?.[1];
+    const made = (await targets()).find((t) => !open.has(t.targetId));
+    sent.length = 0;
+    const said = await steps([{ do: 'wait', target: 'text=Send it' }, { do: 'click', target: 'text=Send it' }], one);
+    await sleep(500);
+    check(!said.ok && said.text.includes('all 2 steps were done') && !/failed, \d done before/.test(said.text) && sent.length === 1, `the last click submits and the next page ${what}: it arrives once and the answer says all steps were done`, `${said.text} ${sent.length}`);
+    await cdp('Target.closeTarget', { targetId: made.targetId });
+  }
+  sent.length = 0;
+
 } finally {
   ws?.close();
   browser.kill();
