@@ -222,7 +222,7 @@ priv fn cmd_record(a: Args) needs { std.sys.Env, Env, std.sys.Signals, std.tasks
     }
 }
 
-priv fn run(a: Args) -> u8 needs { std.sys.Env, Env, std.sys.Unix, std.sys.Signals, std.tasks.Tasks } fails { Fail } {
+priv fn run(a: Args) -> u8 needs { std.sys.Env, Env, std.sys.Unix, std.sys.Signals, std.tasks.Tasks, std.os.Libc } fails { Fail } {
     let verb = if a.rest.is_empty() { "help" } else { a.rest[0].clone() }
     match verb {
         "browsers" => {
@@ -364,7 +364,7 @@ priv fn run(a: Args) -> u8 needs { std.sys.Env, Env, std.sys.Unix, std.sys.Signa
 }
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, http.DnsLookup, std.tasks.PoolTasks } {
+    provide { std.sys.Host, std.os.Libc, http.DnsLookup, std.tasks.PoolTasks } {
         try {
             run(parse_args(std.os.args())?)?
         } catch {

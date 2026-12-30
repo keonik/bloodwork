@@ -140,6 +140,51 @@ async function add(anyway) {
   typed();
 }
 
+let offered = null;
+
+async function files() {
+  const { upload, sent = [] } = await chrome.storage.local.get(['upload', 'sent']);
+  const state = upload ? `Any file in ${upload.path}, to any listed site.` : 'None. It cannot send a file.';
+  if ($('files-state').textContent !== state) $('files-state').textContent = state;
+  $('files-state').className = upload ? 'warn' : '';
+  $('files').textContent = upload ? 'Turn off' : 'Choose…';
+  $('files').removeAttribute('aria-busy');
+  const key = JSON.stringify(sent);
+  if ($('sent').dataset.key === key) return;
+  $('sent').dataset.key = key;
+  $('sent').hidden = !sent.length;
+  $('sent-list').replaceChildren(...sent.map(({ name, site, at }) => {
+    const item = document.createElement('li');
+    const words = document.createElement('small');
+    words.textContent = `${name} to ${site}, ${new Date(at).toLocaleString()}`;
+    item.append(words);
+    return item;
+  }));
+}
+
+function picking(yes) {
+  offered = null;
+  $('files-pick').hidden = !yes;
+  $('files-confirm').hidden = true;
+  $('files-form').hidden = false;
+  $('files').setAttribute('aria-expanded', String(yes));
+  if (yes) $('folder').focus();
+}
+
+async function checkFolder() {
+  if (!$('folder').value.trim()) return;
+  $('files-check').setAttribute('aria-busy', 'true');
+  let found;
+  try { found = await within(send({ folder: $('folder').value }), 12000); } catch (e) { found = { error: e.message }; }
+  $('files-check').removeAttribute('aria-busy');
+  if (found.error) return say(`Folder not set: ${found.error}.`, true);
+  offered = found;
+  $('files-ask').textContent = `The agent could send any file in ${found.path} to any listed site, including when a page asks it to.`;
+  $('files-form').hidden = true;
+  $('files-confirm').hidden = false;
+  $('files-no').focus();
+}
+
 const once = (id, act) => $(id).addEventListener('click', (e) => {
   if (e.detail > 1) return;
   act(e);
@@ -208,6 +253,22 @@ once('retry', async () => {
   await send('reconnect');
   setTimeout(async () => { await render(); say(''); }, 300);
 });
+once('files', async () => {
+  const { upload } = await chrome.storage.local.get('upload');
+  if (!upload) return picking($('files-pick').hidden);
+  $('files').setAttribute('aria-busy', 'true');
+  await change({ upload: null }, 'It can no longer send files.');
+  await files();
+});
+once('files-no', () => { picking(false); $('files').focus(); });
+once('files-yes', async () => {
+  const chosen = offered;
+  picking(false);
+  $('files').focus();
+  if (chosen) await change({ upload: chosen }, 'Upload folder set.');
+  await files();
+});
+$('files-form').addEventListener('submit', (e) => { e.preventDefault(); checkFolder(); });
 once('add-no', () => { confirming('add', false); $('new').focus(); });
 once('add-yes', () => { $('new').focus(); add(true); });
 $('form').addEventListener('submit', (e) => { e.preventDefault(); add(false); });
@@ -215,6 +276,7 @@ $('new').addEventListener('input', typed);
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area !== 'local') return;
   if (KEPT.some((key) => key in changes)) render();
+  if (changes.upload || changes.sent) files();
   if (changes.draft && document.activeElement !== $('new')) {
     $('new').value = changes.draft.newValue ?? '';
     preview();
@@ -224,6 +286,6 @@ chrome.storage.onChanged.addListener((changes, area) => {
 (async () => {
   const { draft } = await chrome.storage.local.get('draft').catch(() => ({}));
   if (draft && !$('new').value) $('new').value = draft;
-  await Promise.all([render(), preview(), tabs()]);
+  await Promise.all([render(), preview(), tabs(), files()]);
   setInterval(() => { render(); tabs(); }, 700);
 })();

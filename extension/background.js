@@ -1,6 +1,6 @@
 // The trust boundary. bwork is only a pipe: what an agent may see or touch is decided here.
 const HOST = 'dev.bwork.bridge';
-const BUILD = '019210b8';
+const BUILD = '5a288ed5';
 const KEPT = ['enabled', 'sites', 'useMyTabs'];
 let port = null;
 let lastError = '';
@@ -80,10 +80,11 @@ const check = (entry) => {
 };
 const parse = (text) => String(text).split(/[\s,]+/).map((x) => x.toLowerCase().replace(/^https:\/\//, '').replace(/^((?:http:\/\/)?[^/]*).*$/, '$1')).filter((x) => x && x !== 'http://').map(check);
 
-async function write({ enabled, useMyTabs, add, remove }) {
+async function write({ enabled, useMyTabs, add, remove, upload }) {
   const patch = {};
   if (enabled !== undefined) patch.enabled = enabled;
   if (useMyTabs !== undefined) patch.useMyTabs = useMyTabs;
+  if (upload !== undefined) patch.upload = upload;
   if (add || remove !== undefined) {
     const { sites = [] } = await chrome.storage.local.get('sites');
     patch.sites = [...new Set([...sites.filter((x) => x !== remove), ...(add ?? []).filter((x) => !flaw(x))])];
@@ -169,8 +170,13 @@ async function sync() {
     port = chrome.runtime.connectNative(HOST);
     ours = false;
     lastError = 'waiting for bwork; if this stays, rebuild it';
-    port.onMessage.addListener((m) => (m.bridge ? holder(m) : serve(m)));
-    port.onDisconnect.addListener(() => { lastError = chrome.runtime.lastError?.message ?? 'disconnected'; port = null; badge(); });
+    port.onMessage.addListener((m) => (m.file ? answered(m) : m.bridge ? holder(m) : serve(m)));
+    port.onDisconnect.addListener(() => {
+      lastError = chrome.runtime.lastError?.message ?? 'disconnected';
+      port = null;
+      for (const n of [...asks.keys()]) answered({ n, file: 'refused', error: 'the browser lost bwork during the call' });
+      badge();
+    });
   } else if (!enabled) {
     port?.disconnect();
     port = null;
@@ -243,17 +249,18 @@ chrome.runtime.onMessage.addListener((m, _, reply) => {
   if (m?.takeOver) takeOver(m.takeOver).then(() => reply(true));
   if (m?.check) reply(m.check.map(check));
   if (m?.parse !== undefined) reply(parse(m.parse));
+  if (m?.folder !== undefined) askHost('check', { path: String(m.folder) }).then(({ path, dev, inode }) => reply({ path, dev, inode }), (e) => reply({ error: e.message }));
   if (m?.change) change(m.change).then(() => reply({ ok: true }), (e) => reply({ error: String(e?.message ?? e) }));
-  return m === 'status' || m === 'reconnect' || m === 'agentTabs' || !!m?.takeOver || !!m?.change;
+  return m === 'status' || m === 'reconnect' || m === 'agentTabs' || !!m?.takeOver || !!m?.change || m?.folder !== undefined;
 });
-importScripts('guard.js');
+importScripts('guard.js', 'upload.js');
 sync();
 
 async function serve({ id, tool, args }) {
   const to = port;
   const s = { tabId: null, url: null, over: false, from: Date.now() };
   // Whatever else it waits on, no call is left unanswered: the pipe serves one at a time.
-  const deadline = setTimeout(() => s.end({ error: 'the browser did not answer in time' }), 60000);
+  const deadline = setTimeout(() => s.end({ error: 'the browser did not answer in time' }), tool === 'tab_upload' ? 120000 : 60000);
   s.end = (reply) => {
     if (s.over) return;
     s.over = true;
@@ -602,6 +609,20 @@ async function actionable(tabId, s, sel) {
   }
 }
 
+async function press(tabId, s, doc, at) {
+  const mouse = async (type) => {
+    await within(live(s, tabId));
+    return cdp(tabId, 'Input.dispatchMouseEvent', { type, x: at[0], y: at[1], button: type === 'mouseMoved' ? 'none' : 'left', clickCount: 1 });
+  };
+  await input(tabId, s, doc, async () => {
+    await mouse('mouseMoved');
+    // Again after the move, since hovering can put something else under the pointer.
+    await within(clearOfFrames(tabId, doc, at));
+    await mouse('mousePressed');
+    await mouse('mouseReleased');
+  });
+}
+
 const KEYS = { Enter: 13, Tab: 9, Escape: 27, Backspace: 8, Delete: 46, ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40, Home: 36, End: 35, PageUp: 33, PageDown: 34, Space: 32 };
 
 function render(nodes) {
@@ -689,6 +710,20 @@ const TOOLS = {
     s.tabId = null;
     return 'closed';
   },
+  async tab_upload(args, s) {
+    if (!(await agent()).tabs.includes(Number(args.tab))) throw new Error('only the agent\'s own tabs can be given a file');
+    const tab = await target(args, s);
+    if (uploading.has(tab.id)) throw new Error('an upload is already running in this tab');
+    uploading.add(tab.id);
+    try {
+      await attach(tab.id, s);
+      const done = await giveFile(tab.id, s, args);
+      halted(tab.id, s);
+      return done;
+    } finally {
+      uploading.delete(tab.id);
+    }
+  },
   async tab_read(args, s) {
     const tab = await target(args, s);
     await attach(tab.id, s);
@@ -705,17 +740,7 @@ const TOOLS = {
     await attach(tab.id, s);
     const { at, doc } = await actionable(tab.id, s, args.target);
     await clearOfFrames(tab.id, doc, at);
-    const mouse = async (type) => {
-      await within(live(s, tab.id));
-      return cdp(tab.id, 'Input.dispatchMouseEvent', { type, x: at[0], y: at[1], button: type === 'mouseMoved' ? 'none' : 'left', clickCount: 1 });
-    };
-    await input(tab.id, s, doc, async () => {
-      await mouse('mouseMoved');
-      // Again after the move, since hovering can put something else under the pointer.
-      await within(clearOfFrames(tab.id, doc, at));
-      await mouse('mousePressed');
-      await mouse('mouseReleased');
-    });
+    await press(tab.id, s, doc, at);
     await stayed(tab.id, s);
     return 'clicked';
   },

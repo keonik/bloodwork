@@ -23,7 +23,8 @@ button[aria-busy=true]{opacity:.55}
 #result.bad{color:#ffb4b4}
 .warn{color:#ffd28a}
 ul{list-style:none;margin:0;padding:0;overflow-y:auto}
-#sites{height:108px}#agent{max-height:96px}
+#sites{height:96px}
+summary{color:#999;font-size:11px;cursor:pointer}#files-state{overflow-wrap:anywhere;min-width:0}#agent{max-height:96px}
 li{display:flex;gap:8px;justify-content:space-between;align-items:center;padding:3px 0;overflow-wrap:anywhere}
 li span{min-width:0}li b{display:block}li small{display:block}li.dead small{color:#ffb4b4}
 input{flex:1;min-width:0;font:inherit;color:#eee;background:#1b1b1b;border:1px solid #666;border-radius:4px;padding:4px 6px}
@@ -51,6 +52,18 @@ input{flex:1;min-width:0;font:inherit;color:#eee;background:#1b1b1b;border:1px s
 <section aria-labelledby="h-sites">
   <h2 id="h-sites">Sites in effect</h2>
   <ul id="sites"></ul>
+</section>
+<section aria-labelledby="h-files">
+  <h2 id="h-files">Files it may send</h2>
+  <div class="row"><p id="files-state">…</p><button id="files" class="quiet" aria-expanded="false">…</button></div>
+  <div id="files-pick" hidden>
+    <form id="files-form" class="row"><input id="folder" autocomplete="off" spellcheck="false" placeholder="~/Uploads" aria-label="Upload folder path"><button id="files-check">Check</button></form>
+    <div id="files-confirm" class="confirm" role="group" aria-labelledby="files-ask" hidden>
+      <p id="files-ask" class="warn"></p>
+      <div><button id="files-no" class="quiet">Keep it off</button><button id="files-yes">Let it send these</button></div>
+    </div>
+  </div>
+  <details id="sent" hidden><summary>Last files sent</summary><ul id="sent-list"></ul></details>
 </section>
 <section aria-labelledby="h-add">
   <h2 id="h-add" class="row"><label for="new">Add a site</label><span id="draft"></span></h2>

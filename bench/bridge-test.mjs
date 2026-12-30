@@ -231,7 +231,7 @@ try {
   await save(true, `127.0.0.1:${port}`, true);
   says(call('tab_read', { tab: s }), true, '', 'writing the port allows it again');
 
-  speaks(['--browser', 'real'], 13, 'tabs_list', {}, 'agent', '--browser real');
+  speaks(['--browser', 'real'], 14, 'tabs_list', {}, 'agent', '--browser real');
   const little = spawnSync(bwork, ['mcp', '--browser', 'real', '--small'], { env, input: '', encoding: 'utf8', timeout: 20000 });
   check(little.status !== 0 && little.stderr.includes('not supported'), '--small with --browser real is refused, not ignored', `${little.status} ${little.stderr}`);
   speaks(['--browser', 'headless'], 17, 'browser_goto', { url: `${base}/login` }, 'ok', 'default');

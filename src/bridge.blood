@@ -53,14 +53,80 @@ priv fn record(msg: str, last: str) needs { Env } fails { Fail } {
     if jpath(msg, "bridge") == "me" { write_text(last, jpath(msg, "profile"))? }
 }
 
+priv fn reply(n: str, what: str, more: str) needs { Env } fails { Fail } {
+    write_frame("{\"file\":${q(what)},\"n\":${if n.is_empty() { q("") } else { n.clone() }}$more}")?
+}
+
+priv fn answer_folder(msg: str) needs { Env, std.sys.Env } fails { Fail } {
+    let n = jraw(msg, "n")
+    try {
+        let home = std.sys.Env.var("HOME") ?? ""
+        let folder = check_folder(jpath(msg, "path"), home, own_path()?)?
+        reply(n, "folder", ",\"path\":${q(folder.path)},\"dev\":${q(folder.dev)},\"inode\":${q(folder.inode)}")?
+    } catch {
+        Fail { msg } => reply(n, "refused", ",\"error\":${q(msg)}")?,
+    }
+}
+
+priv fn send_file(msg: str, mut buf: std.bytes.Bytes, last: str) -> Option<str> needs { std.sys.Env, Env, std.os.Libc } fails { Fail } {
+    let folder = Folder { path: jpath(msg, "folder"), dev: jpath(msg, "dev"), inode: jpath(msg, "inode") }
+    let file = open_upload(folder, jpath(msg, "name"))?
+    defer std.sys.Fs.close(move file) ?? ()
+    let before = upload_stamp(file)?
+    let size = upload_size(file)?
+    reply(jraw(msg, "n"), "opened", ",\"size\":$size")?
+    let at: u64 = 0
+    loop {
+        let .Some(next) = read_frame(mut buf)? else { fail die("the browser closed the bridge") }
+        let what = jpath(next, "file")
+        if what == "close" { return .None }
+        if what == "check" {
+            answer_folder(next)?
+            continue
+        }
+        if what != "chunk" { return .Some(next) }
+        try {
+            let part = upload_chunk(file, at, size)?
+            at += part.len()
+            if at == size && upload_stamp(file)? != before { fail die("the file changed while it was being sent") }
+            reply(jraw(next, "n"), "chunk", ",\"data\":${q(std.enc.base64_str(part.view_of(), std.enc.Base64.Standard))}")?
+        } catch {
+            Fail { msg: why } => {
+                reply(jraw(next, "n"), "refused", ",\"error\":${q(why)}")?
+                return .None
+            }
+        }
+    }
+}
+
+priv fn for_host(msg: str, mut buf: std.bytes.Bytes, last: str) -> Option<str> needs { std.sys.Env, Env, std.os.Libc } fails { Fail } {
+    record(msg, last)?
+    let what = jpath(msg, "file")
+    if what == "check" { answer_folder(msg)? }
+    if what == "chunk" { reply(jraw(msg, "n"), "refused", ",\"error\":\"no file is open\"")? }
+    if what != "open" { return .None }
+    try {
+        send_file(msg, mut buf, last)?
+    } catch {
+        Fail { msg: why } => {
+            reply(jraw(msg, "n"), "refused", ",\"error\":${q(why)}")?
+            .None
+        }
+    }
+}
+
 /// The reply to `request`, skipping anything left over from a client that went away.
-priv fn ask_extension(request: str, mut buf: std.bytes.Bytes, last: str) -> str needs { Env } fails { Fail } {
+priv fn ask_extension(request: str, mut buf: std.bytes.Bytes, last: str) -> str needs { std.sys.Env, Env, std.os.Libc } fails { Fail } {
     let id = jraw(request, "id")
     write_frame(request)?
     loop {
         let .Some(reply) = read_frame(mut buf)? else { fail die("the browser closed the bridge") }
-        record(reply, last)?
-        if jraw(reply, "id") == id { return reply }
+        if jpath(reply, "file").is_empty() {
+            record(reply, last)?
+            if jraw(reply, "id") == id { return reply }
+        } else if for_host(reply, mut buf, last)? is .Some(found) {
+            if jraw(found, "id") == id { return found }
+        }
     }
 }
 
@@ -79,7 +145,7 @@ priv fn still_ours(socket: Socket) -> bool needs { std.sys.Fs } {
 
 /// Waits for something to read on `fd`, keeping whatever the browser sends meanwhile. False once
 /// the browser has closed its end, which is how the host learns that the browser is gone.
-priv fn wait_for(mut poller: std.sys.Poller, fd: i32, mut from_browser: std.bytes.Bytes, socket: Socket) -> bool needs { Env } fails { Fail, std.sys.IoError } {
+priv fn wait_for(mut poller: std.sys.Poller, fd: i32, mut from_browser: std.bytes.Bytes, socket: Socket) -> bool needs { std.sys.Env, Env, std.os.Libc } fails { Fail, std.sys.IoError } {
     let events: Vec<std.sys.PollEvent> = []
     std.sys.Poll.register(mut poller, fd, std.sys.Token { raw: AGENT }, std.sys.Interest.of(.Readable))?
     defer std.sys.Poll.deregister(mut poller, fd) ?? ()
@@ -92,7 +158,7 @@ priv fn wait_for(mut poller: std.sys.Poller, fd: i32, mut from_browser: std.byte
                 ready = true
             } else {
                 if std.sys.Stdio.read_in(mut from_browser)? == 0 { return false }
-                while take_frame(mut from_browser) is .Some(msg) { record(msg, socket.last)? }
+                while take_frame(mut from_browser) is .Some(msg) { let _ = for_host(msg, mut from_browser, socket.last)? }
             }
         }
         if ready { return true }
@@ -122,7 +188,7 @@ priv fn call_only(request: str) -> str {
 }
 
 /// What Chrome runs. Serves one client at a time until the browser closes its end.
-pub fn bridge_host() needs { std.sys.Env, std.sys.Clock, Env, std.sys.Unix } fails { Fail } {
+pub fn bridge_host() needs { std.sys.Env, std.sys.Clock, Env, std.sys.Unix, std.os.Libc } fails { Fail } {
     let path = bridge_socket()
     mkdirs(std.path.parent(path) ?? ".")?
     let lock = "$path.lock"

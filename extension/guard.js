@@ -24,6 +24,7 @@ async function arm(tabId, g) {
   await cdp(tabId, 'Network.setBypassServiceWorker', { bypass: true });
   await cdp(tabId, 'Fetch.enable', { patterns: PATTERNS });
   await cdp(tabId, 'Log.enable');
+  await cdp(tabId, 'Page.setInterceptFileChooserDialog', { enabled: false });
 }
 
 function guard(tabId) {
@@ -71,6 +72,7 @@ chrome.debugger.onEvent.addListener(async ({ tabId }, method, params) => {
     if (g.holding) g.holding.push(params);
     else await decide(tabId, g, params);
   }
+  if (method === 'Page.fileChooserOpened') choosers.get(tabId)?.(params);
   if (method === 'Log.entryAdded') {
     const address = params.entry.text.match(/^Blocked opening '(.*?)' in a new window/)?.[1];
     if (address !== undefined) guards.get(tabId)?.opens.push({ url: address, at: Date.now() });

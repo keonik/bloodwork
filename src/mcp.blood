@@ -57,7 +57,7 @@ priv fn tool_list() -> str {
 }
 
 /// The tools of the extension in the person's own browser.
-priv const REAL_TOOLS: [(str, str, str); 12] = [
+priv const REAL_TOOLS: [(str, str, str); 13] = [
     ("tabs_list", "", "Settings in effect, then tabs you may use: id, owner, title, URL"),
     ("tab_open", "url", "Open an allowed site in your own window"),
     ("tab_goto", "tab url", "Navigate a tab"),
@@ -66,6 +66,7 @@ priv const REAL_TOOLS: [(str, str, str); 12] = [
     ("tab_click", "tab target", "Click. target is CSS, text=Visible text, or ref=N"),
     ("tab_type", "tab target text", "Replace a field's text"),
     ("tab_select", "tab target value", "Choose an option by value or label"),
+    ("tab_upload", "tab target file", "Give a file input a file from the person's upload folder; file is a path inside it"),
     ("tab_press", "tab key", "Press a key, e.g. Enter"),
     ("tab_scroll", "tab dy?", "Scroll down by dy pixels"),
     ("tab_wait", "tab target", "Wait up to 5 s for an element"),
