@@ -24,7 +24,7 @@ jobs:
       - name: Install the pinned Blood
         run: |
           pinned=$(sed -n 's/^ *toolchain: "\(.*\)"$/\1/p' package.blood)
-          curl -fsSL -o "$RUNNER_TEMP/install-blood.sh" https://raw.githubusercontent.com/anomalyco/blood/HEAD/tools/install/install.sh
+          curl -fsSL -o "$RUNNER_TEMP/install-blood.sh" https://raw.githubusercontent.com/anomalyco/blood/635fdfc3b31d20361847ba01d5da6d3fd8193937/tools/install/install.sh
           sh "$RUNNER_TEMP/install-blood.sh" --version "$pinned"
           echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
       - name: Build

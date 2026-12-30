@@ -153,7 +153,6 @@ pub fn manifest_dir(profile: str) -> str needs { std.sys.Env, std.sys.Fs } fails
     "$home/.config/google-chrome/NativeMessagingHosts"
 }
 
-/// The absolute path of the running binary, for the manifest.
 pub fn manifest_text(host: str) -> str {
     "{\"name\":${q(NM_NAME)},\"description\":\"Bloodwork bridge\",\"path\":${q(host)},\"type\":\"stdio\",\"allowed_origins\":[\"chrome-extension://$EXTENSION_ID/\"]}\n"
 }
@@ -174,6 +173,7 @@ priv fn stable_path(said: str) -> str needs { std.sys.Env, std.sys.Fs } {
     said.clone()
 }
 
+/// The absolute path of the running binary, for the manifest.
 priv fn own_path() -> str needs { std.sys.Fs, std.sys.Process } fails { Fail } {
     let said = system_tool("/bin/ps", ["-o", "comm=", "-p", "${std.sys.Process.pid()}"])?.trim().clone()
     if said.contains("/") { return absolute(said)? }
