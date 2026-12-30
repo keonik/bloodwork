@@ -1,6 +1,6 @@
 // The trust boundary. bwork is only a pipe: what an agent may see or touch is decided here.
 const HOST = 'dev.bwork.bridge';
-const BUILD = '1615ea61';
+const BUILD = 'd042f8f8';
 const KEPT = ['enabled', 'sites', 'useMyTabs'];
 let port = null;
 let lastError = '';
@@ -254,7 +254,7 @@ chrome.runtime.onMessage.addListener((m, _, reply) => {
   if (m?.change) change(m.change).then(() => reply({ ok: true }), (e) => reply({ error: String(e?.message ?? e) }));
   return m === 'status' || m === 'reconnect' || m === 'agentTabs' || !!m?.takeOver || !!m?.change || m?.folder !== undefined;
 });
-importScripts('guard.js', 'upload.js');
+importScripts('guard.js', 'upload.js', 'look.js');
 sync();
 
 async function serve({ id, tool, args }) {
@@ -355,10 +355,19 @@ async function same(tabId, s, doc) {
 // Out of reach of the page's own scripts, and gone when its document goes.
 const world = async (tabId, doc) => (await cdp(tabId, 'Page.createIsolatedWorld', { frameId: doc.id, worldName: 'bwork' })).executionContextId;
 
+const looks = new Map();
+async function lookWorld(tabId, doc) {
+  const known = looks.get(tabId);
+  if (known?.loader === doc.loaderId) return known.id;
+  const id = await world(tabId, doc);
+  looks.set(tabId, { loader: doc.loaderId, id });
+  return id;
+}
+
 /** Runs `body` in `doc`. It looks at its own address first, in the same turn as what it does. */
-async function script(tabId, s, doc, body, byValue = true) {
+async function script(tabId, s, doc, body, byValue = true, context) {
   const expression = `(()=>{if(!(${allowed})(location.href,${JSON.stringify(s.sites)}))return 'bwork:left';${body}})()`;
-  const r = await cdp(tabId, 'Runtime.evaluate', { expression, contextId: await world(tabId, doc), returnByValue: byValue, awaitPromise: true });
+  const r = await cdp(tabId, 'Runtime.evaluate', { expression, contextId: context ?? await world(tabId, doc), returnByValue: byValue, awaitPromise: true });
   if (r.result?.value === 'bwork:left') { await same(tabId, s, doc); throw new Error('the page changed during the call; look again'); }
   return r;
 }
@@ -556,6 +565,14 @@ const notATarget = (sel, why) => new Error(`${why} ${sel.replace(/\s+/g, ' ').sl
 /** A remote object for `ref=N`, CSS or `text=`, waiting up to 5 s for it, and the listed document it is in. */
 async function element(tabId, s, sel) {
   if (!sel) throw new Error('missing target');
+  if (/^e\d+$/.test(sel)) {
+    const doc = await approved(tabId, s);
+    const { result } = await script(tabId, s, doc, `const e=window.__bw?.els[${Number(sel.slice(1))}];return e?.isConnected?e:null`, false, await lookWorld(tabId, doc));
+    await same(tabId, s, doc);
+    if (!result.objectId) throw new Error(`${sel} is not on this page any more; look again`);
+    await outsideFrames(tabId, result.objectId);
+    return { objectId: result.objectId, doc };
+  }
   if (sel.startsWith('ref=')) {
     const doc = await approved(tabId, s);
     const node = await cdp(tabId, 'DOM.resolveNode', { backendNodeId: Number(sel.slice(4)), executionContextId: await world(tabId, doc) }).catch(async (e) => {
@@ -737,6 +754,16 @@ const TOOLS = {
     await attach(tab.id, s);
     const [title, url, text] = await run(tab.id, s, 'return [document.title,location.href,(document.body?.innerText??"").slice(0,100000)]');
     return `<${url}> title ${quoted(title)}\n${block(text)}`;
+  },
+  async tab_look(args, s) {
+    const tab = await target(args, s);
+    await attach(tab.id, s);
+    const doc = await approved(tab.id, s);
+    const r = await script(tab.id, s, doc, `return ${SETTLE}.then(()=>[location.href,document.title,${LOOK}])`, true, await lookWorld(tab.id, doc)).catch(async (e) => { await same(tab.id, s, doc); throw e; });
+    await same(tab.id, s, doc);
+    if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text);
+    const [url, title, page] = r.result.value;
+    return `url: ${url}\ntitle: ${quoted(title)}\n${block(page.split('\n').slice(2).join('\n'))}`;
   },
   async tab_snapshot(args, s) {
     const tab = await target(args, s);

@@ -227,7 +227,7 @@ To enable Safari, run once: `sudo safaridriver --enable`.
 
 `bwork mcp` speaks MCP on stdio: `browser_goto`, `browser_snapshot`, `browser_click`, `browser_fill` and the rest, plus `browser_save_test`, `brecord_start` and `brecord_stop`. It uses the daemon's browser when one is running. A click on `ref=N` is saved to the test file as a stable selector.
 
-**Small models.** `bwork mcp --small` serves six tools, a page as short lines with stable refs, and answers every action with the page it left: 825 tokens of tool definitions against 1,897, and 358 against 2,031 for one page. `bwork agent` with `bwork do` or `bwork ext` offers the same from a shell or a Blood Lite extension. Measurements and the eval: [docs/agent-eval.md](docs/agent-eval.md). `--small` does not work with `--browser real` yet, and `bwork` says so.
+**Small models.** `bwork mcp --small` serves six tools, a page as short lines with stable refs, and answers every action with the page it left: 825 tokens of tool definitions against 1,897, and 358 against 2,031 for one page. `bwork agent` with `bwork do` or `bwork ext` offers the same from a shell or a Blood Lite extension. Measurements and the eval: [docs/agent-eval.md](docs/agent-eval.md). With `--browser real` the same six tools drive your own browser: [docs/real-browser.md](docs/real-browser.md#small-models).
 
 `bwork record URL -o FILE` opens a window and writes your clicks, edits and Enter presses as a test. Ctrl-C or closing the window ends it.
 
@@ -260,6 +260,7 @@ Off unless you ask (`--shot DIR`). Screencast frames are piped to ffmpeg (`h264_
 
 Unreleased
 
+- Added: `bwork mcp --browser real --small` serves the six small tools in your own browser. Reload the extension and rebuild `bwork` together.
 - Added: in `--browser real`, `tab_steps` runs several actions in one call and stops at the first that fails.
 - Added: in `--browser real`, `tab_upload` gives a file input a file from a folder you pick in the popup. Off until you pick one. See [docs/real-browser.md](docs/real-browser.md#sending-files). Reload the extension and rebuild `bwork` together.
 - **Breaking:** in `--browser real`, only one browser or profile holds the bridge at a time, and it changes only when you switch another one on again. Reload the extension and rebuild `bwork` together.

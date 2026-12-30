@@ -176,6 +176,7 @@ try {
     await mine.close();
     const stamped = readFileSync(path.join(extension, 'background.js'), 'utf8').match(/^const BUILD = '([0-9a-f]{8})';$/m)?.[1];
     check(build === stamped && build === (await import('./build-id.mjs')).buildId(), 'the build id is the one stamped from these sources', `${build} ${stamped}`);
+    check(readFileSync(path.join(extension, 'look.js'), 'utf8') === (await import('./build-id.mjs')).look(), 'the page the extension shows small models is the one bwork shows them');
 
     const opened = await call('tab_open', { url: `${HOME}/agent` });
     await popup.run('window.focus()');

@@ -92,6 +92,108 @@ priv fn run_real(name: str, args: str) -> str needs { std.sys.Env, Env, std.sys.
     "{\"content\":[{\"type\":\"image\",\"mimeType\":\"image/png\",\"data\":${q(image)}}]}"
 }
 
+struct Here {
+    tab: str
+    url: str
+}
+
+priv fn tab_of(said: str) -> str {
+    for line in said.split("\n") {
+        if line.starts_with("tab ") && line.contains(":") {
+            let head = line.split(":")
+            return head[0][4..head[0].len()].clone()
+        }
+    }
+    ""
+}
+
+priv fn bridged(tool: str, args: str) -> str needs { std.sys.Env, Env, std.sys.Unix } fails { Fail } {
+    jpath(bridge_call(tool, args)?, "result")
+}
+
+/// What bwork itself has to say about the action, which the page that follows does not show.
+priv fn news_of(said: str) -> str {
+    let out = ""
+    for line in said.split("\n") {
+        if line.starts_with("bwork: ") {
+            out.push(line)
+            out.push("\n")
+        }
+    }
+    out
+}
+
+priv fn absolute_url(typed: str, here: str) -> str fails { Fail } {
+    if typed.contains("://") { return typed.clone() }
+    let parts = here.split("/")
+    if !typed.starts_with("/") || parts.len() < 3 { fail die("give the whole URL, such as https://example.com/page") }
+    "${parts[0]}//${parts[2]}$typed"
+}
+
+priv fn open_or_go(mut here: Here, url: str) -> str needs { std.sys.Env, Env, std.sys.Unix } fails { Fail } {
+    if !here.tab.is_empty() {
+        try {
+            return bridged("tab_goto", "{\"tab\":${q(here.tab)},\"url\":${q(url)}}")?
+        } catch {
+            Fail { msg } => {
+                if !msg.contains("No tab with id") && !msg.contains("not one of the agent's tabs") { fail die(msg) }
+                here.tab = ""
+            }
+        }
+    }
+    try {
+        let said = bridged("tab_open", "{\"url\":${q(url)}}")?
+        here.tab = tab_of(said)
+        said
+    } catch {
+        Fail { msg } => {
+            here.tab = tab_of(msg)
+            fail die(msg)
+        }
+    }
+}
+
+priv fn act_small(mut here: Here, name: str, words: Vec<str>) -> str needs { std.sys.Env, Env, std.sys.Unix } fails { Fail } {
+    if name == "goto" { return open_or_go(mut here, absolute_url(words[0], here.url)?)? }
+    let tab = "\"tab\":${q(here.tab)}"
+    if name == "press" { return bridged("tab_press", "{$tab,\"key\":${q(words[0])}}")? }
+    if name == "look" { return "" }
+    let at = words[0].clone()
+    if !at.starts_with("e") || parse_u64_or(at[1..at.len()], 0) == 0 { fail die("ref is what the page shows before an element, such as e3") }
+    let target = "$tab,\"target\":${q(at)}"
+    match name {
+        "click" => bridged("tab_click", "{$target}")?,
+        "fill" => bridged("tab_type", "{$target,\"text\":${q(words[1])}}")?,
+        _ => bridged("tab_select", "{$target,\"value\":${q(words[1])}}")?,
+    }
+}
+
+/// The six small tools over the bridge. Every answer ends with the page as the extension lets it be
+/// seen after the action, and a page it does not let be seen shows nothing.
+priv fn run_small(mut here: Here, name: str, input: str) -> str needs { std.sys.Env, Env, std.sys.Unix } fails { Fail } {
+    let words = small_words(name, input)?
+    if here.tab.is_empty() && name != "goto" { fail die("open a page with goto first") }
+    let news = ""
+    let failed = ""
+    try {
+        news = news_of(act_small(mut here, name, words)?)
+    } catch {
+        Fail { msg } => failed = msg.clone(),
+    }
+    let page = ""
+    try {
+        page = bridged("tab_look", "{\"tab\":${q(here.tab)}}")?
+    } catch {
+        Fail { msg } => if failed.is_empty() { fail die("$news$msg") },
+    }
+    if !page.is_empty() {
+        let first = page.split("\n")[0].clone()
+        if first.starts_with("url: ") { here.url = first[5..first.len()].clone() }
+    }
+    if !failed.is_empty() { fail die(if page.is_empty() { failed } else { "$failed\n$page" }) }
+    "$news$page"
+}
+
 priv fn text_content(s: str) -> str { "{\"content\":[{\"type\":\"text\",\"text\":${q(s)}}]}" }
 
 priv fn run_tool(mut s: Session, name: str, args: str, base: str) -> str needs { std.sys.Env, Env } fails { Fail } {
@@ -151,14 +253,14 @@ pub fn mcp(url: str, base: str, trace: str, small: bool) needs { std.sys.Env, En
     s.small = small && !url.is_empty()
     let sessions: Vec<Session> = Vec.new_linear()
     sessions.push_linear(move s)
-    serve_mcp(mut sessions, base)
+    serve_mcp(mut sessions, base, false)
     close_sessions(move sessions)
 }
 
 /// MCP for the browser the person already uses; it holds no session of its own.
-pub fn mcp_real() needs { std.sys.Env, Env, std.sys.Unix } {
+pub fn mcp_real(small: bool) needs { std.sys.Env, Env, std.sys.Unix } {
     let none: Vec<Session> = Vec.new_linear()
-    serve_mcp(mut none, "")
+    serve_mcp(mut none, "", small)
     close_sessions(move none)
 }
 
@@ -167,8 +269,9 @@ priv fn close_sessions(move sessions: Vec<Session>) needs { Env } {
 }
 
 /// With no session, tool calls go over the bridge.
-priv fn serve_mcp(mut sessions: Vec<Session>, base: str) needs { std.sys.Env, Env, std.sys.Unix } {
+priv fn serve_mcp(mut sessions: Vec<Session>, base: str, small: bool) needs { std.sys.Env, Env, std.sys.Unix } {
     let buf = LineBuf.new()
+    let here = Here { tab: "", url: "" }
     try {
         loop {
             let .Some(line) = buf.take_line() else {
@@ -182,9 +285,11 @@ priv fn serve_mcp(mut sessions: Vec<Session>, base: str) needs { std.sys.Env, En
             let result = match method {
                 "initialize" => "{\"protocolVersion\":${q(jpath(line, "params.protocolVersion"))},\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":${q(PRODUCT)},\"version\":${q(VERSION)}}}",
                 "ping" => "{}",
-                "tools/list" => if sessions.is_empty() { real_list() } else if sessions[0].small { small_list() } else { tool_list() },
+                "tools/list" => if sessions.is_empty() { if small { small_list() } else { real_list() } } else if sessions[0].small { small_list() } else { tool_list() },
                 "tools/call" => try {
-                    if sessions.is_empty() {
+                    if sessions.is_empty() && small {
+                        text_content(run_small(mut here, jpath(line, "params.name"), jraw(line, "params.arguments"))?)
+                    } else if sessions.is_empty() {
                         run_real(jpath(line, "params.name"), jraw(line, "params.arguments"))?
                     } else if sessions[0].small {
                         let input = jraw(line, "params.arguments")

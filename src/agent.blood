@@ -40,9 +40,8 @@ pub const SMALL_TOOLS: [(str, str, str); 6] = [
     ("press", "key", "Press a key, e.g. Enter."),
 ]
 
-/// One tool call: `input` is the arguments object. Returns the page after it.
-pub fn agent_tool(mut s: Session, tool: str, input: str, base: str) -> str needs { Env } fails { Fail } {
-    let start = std.sys.Clock.now()
+/// The arguments of a call, in the order the tool lists them.
+pub fn small_words(tool: str, input: str) -> Vec<str> fails { Fail } {
     let words: Vec<str> = []
     let known = false
     for i in 0..SMALL_TOOLS.len() {
@@ -61,6 +60,13 @@ pub fn agent_tool(mut s: Session, tool: str, input: str, base: str) -> str needs
     if (tool == "click" || tool == "fill" || tool == "select") && parse_u64_or(words[0], 0) > 0 {
         words[0] = "e${words[0]}"
     }
+    words
+}
+
+/// One tool call: `input` is the arguments object. Returns the page after it.
+pub fn agent_tool(mut s: Session, tool: str, input: str, base: str) -> str needs { Env } fails { Fail } {
+    let start = std.sys.Clock.now()
+    let words = small_words(tool, input)?
     let cmd = resolve_cmd(Cmd { verb: tool.clone(), args: words }, base)
     let failed = ""
     if tool != "look" {
