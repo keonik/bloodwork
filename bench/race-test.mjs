@@ -123,7 +123,7 @@ try {
   await sleep(800);
   const popup = await attach((await cdp('Target.createTarget', { url: 'chrome-extension://jajjpklmcabeffnboiefoloohcfflmbp/popup.html' })).result.targetId);
   await sleep(700);
-  await evaluate(popup, `document.getElementById('sites').value='127.0.0.1:${port}';document.getElementById('enabled').checked=true;document.getElementById('save').click()`);
+  await evaluate(popup, `chrome.storage.local.set({enabled:true,sites:['127.0.0.1:${port}']})`);
   await sleep(900);
   const tab = (await call('tab_open', { url: `${base}/listed` })).text.match(/tab (\d+)/)[1];
   const target = (await cdp('Target.getTargets')).result.targetInfos.find((t) => t.url === `${base}/listed`);
@@ -233,7 +233,7 @@ try {
   if (want('back')) console.log(`     back: the unlisted page came back from the back-forward cache ${restored} times`);
 
   if (want('yours')) {
-    await evaluate(popup, `document.getElementById('useMyTabs').checked=true;document.getElementById('save').click()`);
+    await evaluate(popup, `chrome.storage.local.set({useMyTabs:true})`);
     await sleep(700);
     const theirs = await attach((await cdp('Target.createTarget', { url: `${base}/listed?theirs` })).result.targetId);
     await sleep(500);
@@ -255,7 +255,7 @@ try {
       }
       console.log(`     yours: ${tool} reached the unlisted page in ${reached}/${rounds} rounds (history.back() in the person's own tab)`);
     }
-    await evaluate(popup, `document.getElementById('useMyTabs').checked=false;document.getElementById('save').click()`);
+    await evaluate(popup, `chrome.storage.local.set({useMyTabs:false})`);
     await sleep(700);
   }
 
@@ -295,9 +295,9 @@ try {
   }
 
   if (want('worker')) {
-    await cdp('Page.navigate', { url: `http://localhost:${port}/secret?register` }, page);
+    const person = await attach((await cdp('Target.createTarget', { url: `http://localhost:${port}/secret?register` })).result.targetId);
     await sleep(500);
-    const ready = await evaluate(page, `navigator.serviceWorker.register('/worker.js').then(()=>navigator.serviceWorker.ready).then(()=>true)`);
+    const ready = await evaluate(person, `navigator.serviceWorker.register('/worker.js').then(()=>navigator.serviceWorker.ready).then(()=>true)`);
     console.log(`     worker: registered on the unlisted host: ${ready}`);
     for (const [tool, { waits, ...args }] of tools) {
       for (let i = 0; i < ROUNDS; i++) {

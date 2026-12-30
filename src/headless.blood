@@ -830,7 +830,7 @@ test "links resolve against the page" {
 }
 
 test "find and snapshot read what HTML shows" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, http.DnsLookup, tls.Unaudited } {
         let w = Web.new()?
         w.doc = aloha.parse("<title>T</title><p hidden id=h>no</p><a href=/x><b>Go</b></a><p>Go away</p>")
         w.url = "http://h/"
