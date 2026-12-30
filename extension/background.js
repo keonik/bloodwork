@@ -1,5 +1,5 @@
 const HOST = 'dev.bwork.bridge';
-const BUILD = '28469ee9';
+const BUILD = 'ab1ccbab';
 const KEPT = ['enabled', 'sites', 'useMyTabs'];
 let port = null;
 let lastError = '';
@@ -693,8 +693,7 @@ const TOOLS = {
     const tab = await target(args, s);
     await attach(tab.id, s);
     const doc = await approved(tab.id, s);
-    const from = Math.max(0, Math.trunc(Number(args.from)) || 0);
-    const r = await script(tab.id, s, doc, `return ${SETTLE}.then(()=>[location.href,document.title,${LOOK}(${from})])`, true, await lookWorld(tab.id, doc)).catch(async (e) => { await same(tab.id, s, doc); throw e; });
+    const r = await script(tab.id, s, doc, `return ${SETTLE}.then(()=>[location.href,document.title,${LOOK}])`, true, await lookWorld(tab.id, doc)).catch(async (e) => { await same(tab.id, s, doc); throw e; });
     await same(tab.id, s, doc);
     if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text);
     const [url, title, page] = r.result.value;

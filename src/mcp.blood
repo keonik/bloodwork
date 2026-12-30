@@ -160,7 +160,8 @@ priv fn act_small(mut here: Here, name: str, words: Vec<str>) -> str needs { std
     if name == "press" { return bridged("tab_press", "{$tab,\"key\":${q(words[0])}}")? }
     if name == "look" { return "" }
     let at = words[0].clone()
-    if !at.starts_with("e") || parse_u64_or(at[1..at.len()], 0) == 0 { fail die("ref is what the page shows before an element, such as e3") }
+    let shown = at.starts_with("e") && parse_u64_or(at[1..at.len()], 0) > 0
+    if !shown && !(at.starts_with("text=") && at.len() > 5) { fail die("ref is what the page shows before an element, such as e3, or text=Label") }
     let target = "$tab,\"target\":${q(at)}"
     match name {
         "click" => bridged("tab_click", "{$target}")?,
@@ -179,10 +180,9 @@ priv fn run_small(mut here: Here, name: str, input: str) -> str needs { std.sys.
     } catch {
         Fail { msg } => failed = msg.clone(),
     }
-    let from: u64 = if name == "look" && words.len() > 0 { parse_u64_or(words[0], 0) } else { 0 }
     let page = ""
     try {
-        page = bridged("tab_look", "{\"tab\":${q(here.tab)},\"from\":$from}")?
+        page = bridged("tab_look", "{\"tab\":${q(here.tab)}}")?
     } catch {
         Fail { msg } => if failed.is_empty() { fail die("$news$msg") },
     }

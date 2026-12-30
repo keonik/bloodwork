@@ -102,7 +102,7 @@ try {
   check(pressed.ok && pressed.text.includes(`url: ${url}next?q=lamp`) && pressed.text.includes('Second page'), 'press, and the page it lands on is shown', pressed.text);
   const stale = await small('click', { ref: ref(page, 'button "Go"') });
   check(!stale.ok && stale.text.includes('not on this page any more') && stale.text.includes('Second page'), 'a ref from a page that has gone is refused', stale.text);
-  for (const bad of ['#user', 'text=Go', 'e0', 'button']) {
+  for (const bad of ['#user', 'text=', 'e0', 'button']) {
     const said = await small('click', { ref: bad });
     check(!said.ok && said.text.includes('such as e3'), `'${bad}' is not taken as a ref`, said.text);
   }
@@ -133,22 +133,12 @@ try {
   check(again.ok && again.text.includes('button "Go"'), 'switched on again, goto carries on', again.text);
 
   const long = await small('goto', { url: `${url}long` });
-  const cut = long.text.match(/\(cut after line (\d+) of (\d+); look with from=(\d+) goes on\)/);
-  check(long.ok && long.text.length < 4600 && !long.text.includes('Below the feed') && cut?.[1] === cut?.[3] && cut?.[2] === '601', 'a long page is cut, and the cut says where to go on', long.text.slice(-300));
-  const seen = [long.text];
-  for (let from = cut?.[3]; from && seen.length < 20;) {
-    const next = (await small('look', { from })).text;
-    seen.push(next);
-    from = next.match(/look with from=(\d+)/)?.[1];
-  }
-  const posts = new Set(seen.join('\n').match(/Post \d+:/g));
-  check(posts.size === 600 && seen.every((x) => x.length < 4600), 'following it shows every line once, never more than the limit', `${posts.size} ${seen.length}`);
-  const end = await small('look', { from: 590 });
-  const reached = await small('click', { ref: ref(end.text, 'Below the feed') });
-  check(reached.ok, 'a button below the feed can be reached and clicked, and a number is a start too', reached.text);
-  check((await small('look', { from: 590 })).text.includes('button "reached"'), 'and the click landed', '');
-  const past = await small('look', { from: 5000 });
-  check(past.ok && !past.text.includes('Post '), 'a start past the end shows no lines', past.text);
+  check(long.ok && long.text.length < 4600 && !long.text.includes('Below the feed') && long.text.includes('give text=Label as the ref'), 'a long page is cut, and the cut says how to act on the rest', long.text.slice(-300));
+  const reached = await small('click', { ref: 'text=Below the feed' });
+  check(reached.ok, 'a button below the feed is clicked by its text', reached.text);
+  check((await small('click', { ref: 'text=reached' })).ok, 'and the click landed', '');
+  const nowhere = await small('click', { ref: 'text=No such label' });
+  check(!nowhere.ok && nowhere.text.includes('no element matches'), 'a text that is nowhere is said', nowhere.text.slice(0, 200));
 
   const tabId = (await call('tabs_list')).text.split('\n').reverse().find((l) => l.includes('\tagent\t'))?.split('\t')[0];
   await popup(`chrome.runtime.sendMessage({takeOver:${tabId}})`);

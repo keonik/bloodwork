@@ -1,6 +1,6 @@
 namespace bloodwork
 
-priv const LOOK_JS: str = r##"(from=>{const S=window.__bw||(window.__bw={els:[null],ids:new WeakMap()});
+priv const LOOK_JS: str = r##"(()=>{const S=window.__bw||(window.__bw={els:[null],ids:new WeakMap()});
 const ref=e=>{let n=S.ids.get(e);if(!n){n=S.els.push(e)-1;S.ids.set(e,n)}return 'e'+n};
 const clean=s=>(s||'').replace(/\s+/g,' ').trim();const cut=(s,n)=>s.length>n?s.slice(0,n)+'…':s;
 const shown=e=>{const s=getComputedStyle(e);return s.display!=='none'&&s.visibility!=='hidden'&&!e.hidden&&(e.tagName!=='DIALOG'||e.open)};
@@ -21,15 +21,14 @@ if(c.tagName==='TR'){flush();const cells=[...c.cells].map(d=>{const inner=[...d.
 const block=!/^(inline|contents)/.test(getComputedStyle(c).display);if(block)flush();if(/^H[1-6]$/.test(c.tagName))line+='# ';walk(c);if(block)flush()}};
 const walk2=l=>{for(const c of l.children){const k=control(c);if(k!==null){flush();out.push(k)}else walk2(c)}};
 if(document.body)walk(document.body);flush();
-let n=from,size=0;while(n<out.length&&(n===from||size+out[n].length<=4000)){size+=out[n].length+1;n++}
-let text=out.slice(from,n).join('\n').slice(0,4000);if(n<out.length)text+='\n… (cut after line '+n+' of '+out.length+'; look with from='+n+' goes on)';
-return 'url: '+location.pathname+location.search+'\ntitle: '+document.title+'\n'+text})"##
+let text=out.join('\n');if(text.length>4000)text=text.slice(0,4000)+'\n… (more below; to act on it, give text=Label as the ref)';
+return 'url: '+location.pathname+location.search+'\ntitle: '+document.title+'\n'+text})()"##
 
 priv const SETTLE_JS: str = r##"new Promise(ok=>{const start=Date.now();let last=start;const m=new MutationObserver(()=>last=Date.now());m.observe(document,{subtree:true,childList:true,attributes:true,characterData:true});
 const t=setInterval(()=>{const now=Date.now();if((document.readyState==='complete'&&now-last>=100)||now-start>1500){clearInterval(t);m.disconnect();ok(1)}},20)})"##
 
 pub const SMALL_TOOLS: [(str, str, str); 6] = [
-    ("look", "from?", "Show the current page. Elements have refs like e3. from: go on where a long page was cut."),
+    ("look", "", "Show the current page. Elements have refs like e3."),
     ("goto", "url", "Open a URL or path."),
     ("click", "ref", "Click an element."),
     ("fill", "ref text", "Type text into a field, replacing it."),
@@ -46,13 +45,8 @@ pub fn small_words(tool: str, input: str) -> Vec<str> fails { Fail } {
         let params = SMALL_TOOLS[i].1.split(" ")
         for p in params {
             if p.is_empty() { continue }
-            let optional = p.ends_with("?")
-            let key = if optional { p[0..p.len() - 1].clone() } else { p.clone() }
-            let v = jpath(input, key)
-            if jraw(input, key).is_empty() {
-                if optional { continue }
-                fail die("$tool needs $key")
-            }
+            let v = jpath(input, p)
+            if jraw(input, p).is_empty() { fail die("$tool needs $p") }
             words.push(v)
         }
     }
@@ -66,8 +60,7 @@ pub fn small_words(tool: str, input: str) -> Vec<str> fails { Fail } {
 pub fn agent_tool(mut s: Session, tool: str, input: str, base: str) -> str needs { Env } fails { Fail } {
     let start = std.sys.Clock.now()
     let words = small_words(tool, input)?
-    let from: u64 = if tool == "look" && words.len() > 0 { parse_u64_or(words[0], 0) } else { 0 }
-    let cmd = resolve_cmd(Cmd { verb: tool.clone(), args: if tool == "look" { [] } else { words } }, base)
+    let cmd = resolve_cmd(Cmd { verb: tool.clone(), args: words }, base)
     let failed = ""
     if tool != "look" {
         try {
@@ -77,7 +70,7 @@ pub fn agent_tool(mut s: Session, tool: str, input: str, base: str) -> str needs
             Fail { msg } => failed = msg.clone(),
         }
     }
-    let page = jpath("{\"v\":${s.page.tabs[0].eval_stable("$LOOK_JS($from)", 3000)?}}", "v")
+    let page = jpath("{\"v\":${s.page.tabs[0].eval_stable(LOOK_JS, 3000)?}}", "v")
     s.trace_tool(tool, input, cmd, ms_since(start), failed, page)?
     if !failed.is_empty() { fail die("$failed\n$page") }
     page
@@ -91,14 +84,9 @@ pub fn small_input(tool: str, words: Vec<str>) -> str fails { Fail } {
         let at: u64 = 0
         for p in params {
             if p.is_empty() { continue }
-            let optional = p.ends_with("?")
-            let key = if optional { p[0..p.len() - 1].clone() } else { p.clone() }
-            if at >= words.len() {
-                if optional { continue }
-                fail die("$tool needs $key")
-            }
+            if at >= words.len() { fail die("$tool needs $p") }
             if at > 0 { out.push(",") }
-            out.push("${q(key)}:${q(words[at])}")
+            out.push("${q(p)}:${q(words[at])}")
             at += 1
         }
         out.push("}")
@@ -113,14 +101,12 @@ priv fn parameters(params: str) -> str {
     let names = params.split(" ")
     for n in names {
         if n.is_empty() { continue }
-        let optional = n.ends_with("?")
-        let key = if optional { n[0..n.len() - 1].clone() } else { n.clone() }
-        if !props.is_empty() { props.push(",") }
-        props.push("${q(key)}:{\"type\":\"string\"}")
-        if !optional {
-            if !required.is_empty() { required.push(",") }
-            required.push(q(key))
+        if !props.is_empty() {
+            props.push(",")
+            required.push(",")
         }
+        props.push("${q(n)}:{\"type\":\"string\"}")
+        required.push(q(n))
     }
     "{\"type\":\"object\",\"properties\":{$props},\"required\":[$required]}"
 }
