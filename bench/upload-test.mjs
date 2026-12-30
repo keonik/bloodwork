@@ -41,7 +41,9 @@ const PAGE = `<title>form</title><form id="form">
 <button type="button" id="nothing">Does nothing</button>
 <button type="button" id="framed" onclick="document.querySelector('iframe').contentDocument.getElementById('inner').click()">Choose elsewhere</button>
 <iframe srcdoc="<html onclick='if(event.isTrusted)parent.clicked=1'><input type=file id=inner>"></iframe></form>
-<script>window.seen=[];async function got(i){const f=i.files[0];const d=await crypto.subtle.digest('SHA-256',await f.arrayBuffer());seen.push({id:i.id,name:f.name,type:f.type,size:f.size,sha:[...new Uint8Array(d)].map(x=>x.toString(16).padStart(2,'0')).join('')})}
+<div id="shadowed" style="width:200px;height:60px"></div>
+<script>const under=document.createElement('iframe');under.style.cssText='width:200px;height:60px;border:0';under.srcdoc="<html onclick='if(event.isTrusted)top.clicked=1'>";document.getElementById('shadowed').attachShadow({mode:'open'}).append(under);
+window.seen=[];async function got(i){const f=i.files[0];const d=await crypto.subtle.digest('SHA-256',await f.arrayBuffer());seen.push({id:i.id,name:f.name,type:f.type,size:f.size,sha:[...new Uint8Array(d)].map(x=>x.toString(16).padStart(2,'0')).join('')})}
 document.getElementById('form').addEventListener('change',(e)=>got(e.target));</script>`;
 const serve = async () => {
   const server = http.createServer((_, res) => { res.writeHead(200, { 'content-type': 'text/html' }); res.end(PAGE); });
@@ -136,7 +138,7 @@ try {
   }
   check((await got()).length === 0, 'and the page got none of them');
 
-  for (const [target, part, what] of [['#pdf', 'accepts only', 'a type the input does not accept'], ['#off', 'disabled', 'a disabled input'], ['#nothing', 'does not take a file', 'a control that opens no chooser'], ['#form', '', 'something that is no control'], ['iframe', 'frame', 'a frame'], ['#framed', 'frame', 'a button whose chooser is inside a frame'], ['#none', 'no element matches', 'a target that is not there']]) {
+  for (const [target, part, what] of [['#pdf', 'accepts only', 'a type the input does not accept'], ['#off', 'disabled', 'a disabled input'], ['#nothing', 'does not take a file', 'a control that opens no chooser'], ['#form', '', 'something that is no control'], ['iframe', 'frame', 'a frame'], ['#framed', 'frame', 'a button whose chooser is inside a frame'], ['#none', 'no element matches', 'a target that is not there'], ['#shadowed', 'frame', 'a control with a frame under the pointer']]) {
     const said = await send('note.txt', target);
     check(!said.ok && said.text.includes(part), `refuses ${what}`, said.text);
     check(await dialogFree(), `and afterwards a click still asks for a dialog (${what})`);
