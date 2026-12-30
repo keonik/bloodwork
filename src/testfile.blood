@@ -11,8 +11,6 @@ pub struct Case {
     pub steps: Vec<Step>,
 }
 
-/// Parses a test file. `test "name"` starts a case; steps above the first `test` run before
-/// every case in the file.
 pub fn parse_tests(file: str, text: str) -> Vec<Case> fails { Fail } {
     let out: Vec<Case> = []
     let setup: Vec<Step> = []
@@ -38,7 +36,6 @@ pub fn parse_tests(file: str, text: str) -> Vec<Case> fails { Fail } {
     out
 }
 
-/// Relative `goto` targets are taken against `base`.
 pub fn resolve_cmd(c: Cmd, base: str) -> Cmd {
     if c.verb == "goto" && c.args.len() == 1 && c.args[0].starts_with("/") && !base.is_empty() {
         let root = if base.ends_with("/") { base[0..base.len() - 1].clone() } else { base.clone() }

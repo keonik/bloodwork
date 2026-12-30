@@ -1,14 +1,9 @@
 namespace bloodwork
 
-/// The bridge to the browser a person already uses: an extension there, and this binary as its
-/// native messaging host. Chrome starts the host; agents reach it on a unix socket. The host
-/// only relays: what may be touched is decided inside the extension.
 pub const NM_NAME: str = "dev.bwork.bridge"
 
-/// Fixed by the `key` in `extension/manifest.json`.
 priv const EXTENSION_ID: str = "jajjpklmcabeffnboiefoloohcfflmbp"
 
-/// Under the home directory, not `/tmp`: whoever can connect can drive the browser.
 pub fn bridge_socket() -> str needs { std.sys.Env } {
     std.sys.Env.var("BWORK_BRIDGE") ?? "${std.sys.Env.var("HOME") ?? "/tmp"}/.cache/$CLI/bridge.sock"
 }
@@ -25,7 +20,6 @@ priv fn take_frame(mut buf: std.bytes.Bytes) -> Option<str> {
     .Some(msg)
 }
 
-/// One length-prefixed JSON message from the extension; `.None` once the browser hangs up.
 priv fn read_frame(mut buf: std.bytes.Bytes) -> Option<str> needs { Env } fails { Fail } {
     loop {
         if take_frame(mut buf) is .Some(msg) { return .Some(msg) }
@@ -115,7 +109,6 @@ priv fn for_host(msg: str, mut buf: std.bytes.Bytes, last: str) -> Option<str> n
     }
 }
 
-/// The reply to `request`, skipping anything left over from a client that went away.
 priv fn ask_extension(request: str, mut buf: std.bytes.Bytes, last: str) -> str needs { std.sys.Env, Env, std.os.Libc } fails { Fail } {
     let id = jraw(request, "id")
     write_frame(request)?
@@ -143,8 +136,6 @@ priv fn still_ours(socket: Socket) -> bool needs { std.sys.Fs } {
     try { std.sys.Fs.stat(socket.path)?.inode == socket.inode } catch { std.sys.IoError { .. } => false }
 }
 
-/// Waits for something to read on `fd`, keeping whatever the browser sends meanwhile. False once
-/// the browser has closed its end, which is how the host learns that the browser is gone.
 priv fn wait_for(mut poller: std.sys.Poller, fd: i32, mut from_browser: std.bytes.Bytes, socket: Socket) -> bool needs { std.sys.Env, Env, std.os.Libc } fails { Fail, std.sys.IoError } {
     let events: Vec<std.sys.PollEvent> = []
     std.sys.Poll.register(mut poller, fd, std.sys.Token { raw: AGENT }, std.sys.Interest.of(.Readable))?
@@ -187,7 +178,6 @@ priv fn call_only(request: str) -> str {
     "{\"id\":$id,\"tool\":${q(jpath(request, "tool"))},\"args\":$args}"
 }
 
-/// What Chrome runs. Serves one client at a time until the browser closes its end.
 pub fn bridge_host() needs { std.sys.Env, std.sys.Clock, Env, std.sys.Unix, std.os.Libc } fails { Fail } {
     let path = bridge_socket()
     mkdirs(std.path.parent(path) ?? ".")?
@@ -220,7 +210,6 @@ pub fn bridge_host() needs { std.sys.Env, std.sys.Clock, Env, std.sys.Unix, std.
                     continue
                 }
                 if !wait_for(mut poller, client.borrow().raw_fd(), mut from_browser, socket)? { return }
-                // A client that went away badly is no reason to stop serving the others.
                 let got = try {
                     std.sys.Net.recv_upto(client, mut lines.bytes, 65536)?
                 } catch {
@@ -235,7 +224,6 @@ pub fn bridge_host() needs { std.sys.Env, std.sys.Clock, Env, std.sys.Unix, std.
     }
 }
 
-/// Runs one tool in the person's browser; `args` is a JSON object. Returns the reply object.
 pub fn bridge_call(tool: str, args: str) -> str needs { std.sys.Env, Env, std.sys.Unix } fails { Fail } {
     let path = bridge_socket()
     try {
@@ -290,14 +278,12 @@ priv fn stable_path(said: str) -> str needs { std.sys.Env, std.sys.Fs } {
     said.clone()
 }
 
-/// The absolute path of the running binary, for the manifest.
 priv fn own_path() -> str needs { std.sys.Fs, std.sys.Process } fails { Fail } {
     let said = system_tool("/bin/ps", ["-o", "comm=", "-p", "${std.sys.Process.pid()}"])?.trim().clone()
     if said.contains("/") { return absolute(said)? }
     system_tool("/usr/bin/which", [said])?.trim().clone()
 }
 
-/// Tells Chrome (or the profile directory `profile`) how to start the host, or forgets it.
 pub fn bridge_install(profile: str, remove: bool, replace: bool) needs { std.sys.Env, Env } fails { Fail } {
     let dir = manifest_dir(profile)?
     let file = "$dir/$NM_NAME.json"
@@ -320,7 +306,6 @@ pub fn bridge_install(profile: str, remove: bool, replace: bool) needs { std.sys
     say("wrote $file")
 }
 
-/// `key=value` words as a JSON object.
 pub fn json_args(words: Vec<str>) -> str fails { Fail } {
     let out = "{"
     for word in words {
@@ -331,4 +316,17 @@ pub fn json_args(words: Vec<str>) -> str fails { Fail } {
     }
     out.push("}")
     out
+}
+
+test "the only extension the host is registered for is the one the manifest key names" {
+    provide { std.sys.Host } {
+        let key = b64(jpath(read_file("extension/manifest.json")?, "key"))?
+        let digest = std.crypto.sha256(key.view_of())
+        let id: Vec<u8> = []
+        for i in 0..16 {
+            id.push('a' + (digest[i] >> 4))
+            id.push('a' + (digest[i] & 15))
+        }
+        assert std.text.from_utf8_lossy(id) == EXTENSION_ID
+    }
 }

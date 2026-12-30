@@ -3,7 +3,6 @@ namespace bloodwork
 priv struct Tool {
     name: str,
     verb: str,
-    /// Space-separated parameter names, `?` marking optional ones.
     params: str,
     about: str,
 }
@@ -57,7 +56,6 @@ priv fn tool_list() -> str {
     "{\"tools\":[$out]}"
 }
 
-/// The tools of the extension in the person's own browser.
 priv const REAL_TOOLS: [(str, str, str); 14] = [
     ("tabs_list", "", "Settings in effect, then tabs you may use: id, owner, title, URL"),
     ("tab_open", "url", "Open an allowed site in your own window"),
@@ -147,9 +145,7 @@ priv fn run_tool(mut s: Session, name: str, args: str, base: str) -> str needs {
     text_content(if out.is_empty() { "ok" } else { out })
 }
 
-/// Serves the Model Context Protocol on stdio with one page that lives as long as the client.
 pub fn mcp(url: str, base: str, trace: str, small: bool) needs { std.sys.Env, Env, std.sys.Unix } fails { Fail } {
-    // An empty URL asks for the built-in engine.
     let s = if url.is_empty() { Session.headless()? } else { Session.open(url)? }
     s.trace = trace.clone()
     s.small = small && !url.is_empty()
@@ -159,7 +155,6 @@ pub fn mcp(url: str, base: str, trace: str, small: bool) needs { std.sys.Env, En
     close_sessions(move sessions)
 }
 
-/// MCP for the browser the person already uses; it holds no session of its own.
 pub fn mcp_real() needs { std.sys.Env, Env, std.sys.Unix } {
     let none: Vec<Session> = Vec.new_linear()
     serve_mcp(mut none, "")
@@ -170,7 +165,6 @@ priv fn close_sessions(move sessions: Vec<Session>) needs { Env } {
     Vec.drain_with(move sessions) { move s => s.close() }
 }
 
-/// With no session, tool calls go over the bridge.
 priv fn serve_mcp(mut sessions: Vec<Session>, base: str) needs { std.sys.Env, Env, std.sys.Unix } {
     let buf = LineBuf.new()
     try {

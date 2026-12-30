@@ -1,14 +1,8 @@
 namespace bloodwork
 
-/// The next isolated context, built while the current test runs. Creating one costs tens of
-/// milliseconds, nearly all of it Chrome starting a renderer, so the driver asks early and
-/// collects the answers as it reads other messages.
 pub struct Spare {
-    /// 0 none, 1 context asked for, 2 target asked for, 3 attach asked for, 4 domains being
-    /// enabled, 5 ready.
     pub stage: u8 = 0,
     pub id: u64 = 0,
-    /// Replies still due while enabling.
     pub due: u64 = 0,
     pub context: str = "",
     pub target: str = "",
@@ -21,7 +15,6 @@ pub fn Tab.prepare_spare(mut t: Tab) needs { Env } fails { Fail } {
     t.spare.stage = 1
 }
 
-/// Moves the spare on if `msg` is a reply it is waiting for, and says whether it was.
 pub fn Tab.advance_spare(mut t: Tab, msg: str) -> bool needs { Env } fails { Fail } {
     if t.spare.stage == 0 || t.spare.stage == 5 { return false }
     let got = jnum(msg, "id").to_u64()
@@ -55,7 +48,6 @@ pub fn Tab.advance_spare(mut t: Tab, msg: str) -> bool needs { Env } fails { Fai
     true
 }
 
-/// A fresh isolated browser context with one page: the spare if one was prepared, else built now.
 pub fn Tab.open_page(mut t: Tab) needs { Env } fails { Fail } {
     t.prepare_spare()?
     let deadline = std.sys.Clock.now() + 30000000000
@@ -69,7 +61,6 @@ pub fn Tab.open_page(mut t: Tab) needs { Env } fails { Fail } {
     t.spare = Spare {}
 }
 
-/// Drops the current context without waiting for Chrome to finish tearing it down.
 pub fn Tab.close_page(mut t: Tab) needs { Env } fails { Fail } {
     if t.context.is_empty() { return }
     t.session = ""

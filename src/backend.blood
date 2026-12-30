@@ -1,7 +1,5 @@
 namespace bloodwork
 
-/// One driver action: the same shape for a test-file line, a JSON-RPC call, an MCP tool call
-/// and a recorded step.
 pub struct Cmd {
     pub verb: str,
     pub args: Vec<str>,
@@ -9,19 +7,13 @@ pub struct Cmd {
 
 @derive(Copy)
 pub struct Opts {
-    /// How long an action waits for its element or condition.
     pub timeout_ms: u64 = 5000,
 }
 
-/// The seam between the driver API and the engines. Blood traits are pure and `match` cannot
-/// hand out a mutable payload, so the seam is this struct: `kind` picks the engine and its
-/// state sits in the matching field. An engine is added as a `Kind`, a field and a `perform`.
 pub linear struct Page {
     pub kind: Kind,
-    /// Exactly one for `Kind.Cdp`, else empty.
     pub tabs: Vec<Tab>,
     pub safari: SafariPage,
-    /// Exactly one for `Kind.Headless`, else empty.
     pub web: Vec<Web>,
 }
 
@@ -42,7 +34,6 @@ pub fn Cmd.arg_or(c: Cmd, i: u64, fallback: str) -> str {
     if i >= c.args.len() { fallback.clone() } else { c.args[i].clone() }
 }
 
-/// Splits a line into words. Double or single quotes group words; `\` escapes inside them.
 pub fn words(line: str) -> Vec<str> fails { Fail } {
     let out: Vec<str> = []
     let b: [u8] = line
@@ -93,7 +84,6 @@ priv fn utf8(b: Vec<u8>) -> str fails { Fail } {
     }
 }
 
-/// The test-file spelling of one word.
 pub fn quote_word(s: str) -> str {
     let plain = !s.is_empty() && !s.contains(" ") && !s.contains("\"") && !s.contains("'") && !s.contains("\n") && !s.contains("\\") && !s.contains("\t") && s != "#"
     if plain { return s.clone() }
