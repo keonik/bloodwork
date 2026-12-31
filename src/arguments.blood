@@ -1,0 +1,90 @@
+namespace bloodwork
+
+pub fn argument_names(object: str) -> Vec<str> {
+    let names: Vec<str> = []
+    let b: [u8] = object
+    let cursor = std.json.Cursor.new(b)
+    try {
+        while cursor.next_field()? is .Some(field) { names.push(field.key_str()?) }
+    } catch {
+        std.json.Bad { .. } => {}
+    }
+    names
+}
+
+priv fn listed(params: str) -> str {
+    let names: Vec<str> = []
+    for p in params.split(" ") {
+        if !p.is_empty() { names.push(p.replace("?", "")) }
+    }
+    if names.is_empty() { "no arguments" } else { std.text.join(names, ", ") }
+}
+
+pub fn check_arguments(tool: str, params: str, args: str) fails { Fail } {
+    let takes = params.split(" ")
+    for name in argument_names(args) {
+        if name.starts_with("_") { continue }
+        if name.is_empty() || name.ends_with("?") || !(takes.contains(name) || takes.contains("$name?")) {
+            fail die("$tool does not take ${q(name)}; it takes ${listed(params)}. Nothing was done")
+        }
+    }
+    for p in takes {
+        if p.is_empty() || p.ends_with("?") || !jraw(args, p).is_empty() { continue }
+        if p == "tab" {
+            fail die("$tool needs tab, the number that tab_open or tabs_list gives; it never means the tab in front. Nothing was done")
+        }
+        fail die("$tool needs $p; it takes ${listed(params)}. Nothing was done")
+    }
+}
+
+pub fn step_list(args: str) -> Vec<str> {
+    let steps: Vec<str> = []
+    let said = jpath(args, "steps")
+    let b: [u8] = said
+    let cursor = std.json.Cursor.new(b)
+    try {
+        while cursor.next_elem()? is .Some(step) { steps.push(std.text.from_utf8_slice(step.raw()?)?) }
+    } catch {
+        std.json.Bad { .. } => {}
+        std.Malformed { .. } => {}
+    }
+    steps
+}
+
+priv fn refused(tool: str, params: str, args: str) -> str {
+    try {
+        check_arguments(tool, params, args)?
+        ""
+    } catch {
+        Fail { msg } => msg.clone(),
+    }
+}
+
+test "an argument the tool does not take is refused by name, with the names it takes" {
+    assert refused("tab_read", "tab", "{\"target\":\"690\"}") == "tab_read does not take \"target\"; it takes tab. Nothing was done"
+    assert refused("tab_scroll", "tab dy?", "{\"tab\":\"1\",\"y\":\"5\"}") == "tab_scroll does not take \"y\"; it takes tab, dy. Nothing was done"
+    assert refused("tabs_list", "", "{\"tab\":1}") == "tabs_list does not take \"tab\"; it takes no arguments. Nothing was done"
+    assert refused("tab_read", "tab", "{\"tab\":1,\"a\\nb\":1}").contains("\"a\\nb\"")
+    assert refused("tab_read", "tab", "{\"\":1,\"tab\":1}").contains("does not take \"\"")
+    assert refused("tab_scroll", "tab dy?", "{\"tab\":1,\"dy?\":1}").contains("does not take \"dy?\"")
+}
+
+test "a call without a tab says so, and that the tab in front is not meant" {
+    let said = refused("tab_read", "tab", "{}")
+    assert said.contains("tab_read needs tab") && said.contains("never means the tab in front")
+    assert refused("tab_click", "tab target", "{\"tab\":1}") == "tab_click needs target; it takes tab, target. Nothing was done"
+}
+
+test "numbers, empty text, left-out optional arguments and a client's own underscore fields are let through" {
+    assert refused("tab_scroll", "tab dy?", "{\"tab\":7}").is_empty()
+    assert refused("tab_type", "tab target text", "{\"tab\":7,\"target\":\"#a\",\"text\":\"\"}").is_empty()
+    assert refused("tab_read", "tab", "{\"tab\":7,\"_meta\":{\"progressToken\":3}}").is_empty()
+    assert refused("tabs_list", "", "").is_empty()
+    assert refused("tabs_list", "", "null").is_empty()
+}
+
+test "steps are read from a list and from a list written as text" {
+    assert step_list("{\"steps\":[{\"do\":\"click\"},{\"do\":\"wait\"}]}").len() == 2
+    assert step_list("{\"steps\":\"[{\\\"do\\\":\\\"click\\\"}]\"}") == ["{\"do\":\"click\"}"]
+    assert step_list("{\"steps\":\"nonsense\"}").is_empty()
+}

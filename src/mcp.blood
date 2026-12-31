@@ -56,7 +56,7 @@ priv fn tool_list() -> str {
     "{\"tools\":[$out]}"
 }
 
-priv const REAL_TOOLS: [(str, str, str); 14] = [
+priv const REAL_TOOLS: [(str, str, str); 15] = [
     ("tabs_list", "", "Settings in effect, then tabs you may use: id, owner, title, URL"),
     ("tab_open", "url", "Open an allowed site in your own window"),
     ("tab_goto", "tab url", "Navigate a tab"),
@@ -71,6 +71,7 @@ priv const REAL_TOOLS: [(str, str, str); 14] = [
     ("tab_wait", "tab target", "Wait up to 5 s for an element"),
     ("tab_screenshot", "tab", "PNG of the visible page"),
     ("tab_steps", "tab steps", "Several actions in one call, stopping at the first that fails. steps: [{do: click|type|select|press|scroll|wait|goto, target, text, value, key, dy, url}]"),
+    ("tab_close", "tab", "Close one of your tabs"),
 ]
 
 priv fn real_list() -> str {
@@ -79,11 +80,34 @@ priv fn real_list() -> str {
         let t = REAL_TOOLS[i]
         tool_entry(t.0, t.1, t.2, mut out)
     }
-    tool_entry("tab_close", "tab", "Close one of your tabs", mut out)
     "{\"tools\":[$out]}"
 }
 
+priv fn real_params(name: str) -> Option<str> {
+    if name == "tab_look" { return .Some("tab") }
+    for i in 0..REAL_TOOLS.len() {
+        if REAL_TOOLS[i].0 == name { return .Some(REAL_TOOLS[i].1.clone()) }
+    }
+    .None
+}
+
+pub fn check_real(name: str, args: str) fails { Fail } {
+    let .Some(params) = real_params(name) else { return }
+    check_arguments(name, params, args)?
+    if name != "tab_steps" { return }
+    let steps = step_list(args)
+    for i in 0..steps.len() {
+        let verb = jpath(steps[i], "do")
+        let .Some(takes) = real_params("tab_$verb") else { continue }
+        if !jraw(steps[i], "tab").is_empty() && jpath(steps[i], "tab") != jpath(args, "tab") {
+            fail die("step ${i + 1}: all steps run in the call's tab, ${jpath(args, "tab")}. Nothing was done")
+        }
+        check_arguments("step ${i + 1}: $verb", "do${takes[3..takes.len()]} tab?", steps[i])?
+    }
+}
+
 priv fn run_real(name: str, args: str) -> str needs { std.sys.Env, Env, std.sys.Unix } fails { Fail } {
+    check_real(name, args)?
     let reply = bridge_call(name, if args.is_empty() { "{}" } else { args })?
     let image = jpath(reply, "image")
     if image.is_empty() { return text_content(jpath(reply, "result")) }
@@ -198,6 +222,7 @@ priv fn run_tool(mut s: Session, name: str, args: str, base: str) -> str needs {
         if TOOLS[i].0 == name { found = .Some((TOOLS[i].1.clone(), TOOLS[i].2.clone())) }
     }
     let .Some(tool) = found else { fail die("unknown tool $name") }
+    check_arguments(name, tool.1, args)?
     let verb = tool.0.clone()
     if name == "browser_save_test" {
         let path = jpath(args, "path")
@@ -304,4 +329,28 @@ priv fn serve_mcp(mut sessions: Vec<Session>, base: str, small: bool) needs { st
     } catch {
         std.sys.IoError { kind, .. } => std.sys.Stdio.eprintln("$CLI mcp: ${kind.message()}"),
     }
+}
+
+priv fn real_refusal(name: str, args: str) -> str {
+    try {
+        check_real(name, args)?
+        ""
+    } catch {
+        Fail { msg } => msg.clone(),
+    }
+}
+
+test "every tool for the person's own browser refuses a name it does not take" {
+    for i in 0..REAL_TOOLS.len() {
+        assert real_refusal(REAL_TOOLS[i].0, "{\"tabb\":1}").contains("${REAL_TOOLS[i].0} does not take \"tabb\"")
+    }
+    assert real_refusal("tab_from_a_later_version", "{\"new\":1}").is_empty()
+}
+
+test "a step is checked like the tool it runs, and named by its number" {
+    let good = "{\"do\":\"click\",\"target\":\"#a\"}"
+    assert real_refusal("tab_steps", "{\"tab\":7,\"steps\":[$good,{\"do\":\"click\",\"selector\":\"#a\"}]}") == "step 2: click does not take \"selector\"; it takes do, target, tab. Nothing was done"
+    assert real_refusal("tab_steps", "{\"tab\":7,\"steps\":[{\"do\":\"scroll\"},$good]}").is_empty()
+    assert real_refusal("tab_steps", "{\"tab\":7,\"steps\":[{\"do\":\"click\",\"target\":\"#a\",\"tab\":\"7\"}]}").is_empty()
+    assert real_refusal("tab_steps", "{\"tab\":7,\"steps\":[{\"do\":\"click\",\"target\":\"#a\",\"tab\":8}]}").contains("step 1: all steps run in the call's tab, 7")
 }

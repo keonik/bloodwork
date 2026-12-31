@@ -34,7 +34,7 @@ main() {
     mkdir "$work/unpacked"
     tar -xzf "$work/$archive" -C "$work/unpacked" || die "cannot unpack $archive"
     said=$("$work/unpacked/bwork" --version) || die "the downloaded bwork does not run. Nothing was changed."
-    version=${said#bwork }
+    version=$(printf '%s\n' "$said" | sed -n '1s/^bwork //p')
     case $version in
         "" | *[!0-9A-Za-z.-]*) die "unexpected version '$said'" ;;
     esac
