@@ -135,6 +135,16 @@ let kept = Buffer.alloc(0);
 process.stdin.on('data', (d) => { kept = Buffer.concat([kept, d]); while (kept.length >= 4 && kept.length >= 4 + kept.readUInt32LE(0)) { const n = kept.readUInt32LE(0); fs.appendFileSync(${JSON.stringify(path.join(home, 'heard'))}, kept.subarray(4, 4 + n) + '\\n'); kept = kept.subarray(4 + n); } });
 process.stdin.on('end', () => process.exit(0));`;
 
+const heardBy = async (s) => {
+  const file = path.join(s.home, 'heard');
+  let heard = [];
+  for (let i = 0; i < 200 && !heard.some((m) => m.id === 7); i++) {
+    await sleep(50);
+    if (existsSync(file)) heard = readFileSync(file, 'utf8').split('\n').slice(0, -1).map((l) => JSON.parse(l));
+  }
+  return heard;
+};
+
 const scenes = {
   async same() {
     const s = await session(variant([]));
@@ -185,7 +195,7 @@ const scenes = {
   async silenthost() {
     const s = await session(variant([]), FAKE_HOST(''));
     await sleep(500);
-    const heard = readFileSync(path.join(s.home, 'heard'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+    const heard = await heardBy(s);
     const reply = heard.find((m) => m.id === 7);
     check(reply?.error?.includes('Update bwork') && (await s.tabs()).length === 0, 'a host that never says it has the bridge is refused as one with no number', JSON.stringify(heard));
     check((await s.state()) === 'ON. Waiting for bwork.', 'and the popup still says it is waiting', await s.state());
@@ -194,7 +204,7 @@ const scenes = {
   async oldhost() {
     const s = await session(variant([]), FAKE_HOST("send({ bridge: 'yours', host: '0.0.1', previous: '' });"));
     await sleep(500);
-    const heard = readFileSync(path.join(s.home, 'heard'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+    const heard = await heardBy(s);
     const reply = heard.find((m) => m.id === 7);
     check(reply?.error?.includes('Update bwork') && (await s.tabs()).length === 0, 'a host with no number is refused by the extension', JSON.stringify(heard));
     check((await s.state()).includes('bwork is too old for this extension') && (await s.badge()) === '!' && (await s.height()) <= 600, 'and the popup and badge say so, without scrolling', `${await s.state()} ${await s.badge()} ${await s.height()}`);
