@@ -1,5 +1,5 @@
 const HOST = 'dev.bwork.bridge';
-const BUILD = '73772d07';
+const BUILD = '7353a5fa';
 const KEPT = ['enabled', 'sites', 'useMyTabs'];
 let port = null;
 let lastError = '';
@@ -103,10 +103,10 @@ function change(op) {
   queue = next;
   return next;
 }
-const mismatch = () => {
-  if (hostProtocol === null) return '';
-  if (hostProtocol < OLDEST) return 'bwork is too old for this extension. Update bwork: run the install command again, or rebuild it, then switch the bridge off and on';
-  if (hostProtocol > PROTOCOL) return `this extension is too old for bwork. ${STORE ? 'Chrome updates it by itself; to do it now, press Update at chrome://extensions' : 'Reload it at chrome://extensions'}`;
+const mismatch = (protocol = hostProtocol) => {
+  if (protocol === null) return '';
+  if (protocol < OLDEST) return 'bwork is too old for this extension. Update bwork: run the install command again, or rebuild it, then switch the bridge off and on';
+  if (protocol > PROTOCOL) return `this extension is too old for bwork. ${STORE ? 'Chrome updates it by itself; to do it now, press Update at chrome://extensions' : 'Reload it at chrome://extensions'}`;
   return '';
 };
 const off = () => new Error('the bridge is switched off');
@@ -282,7 +282,8 @@ async function serve({ id, tool, args }) {
     if (!s.enabled) throw off();
     if (!TOOLS[tool]) throw new Error(`unknown tool ${tool}`);
     await claim;
-    if (mismatch()) throw new Error(`nothing was done: ${mismatch()}`);
+    const wrong = mismatch(hostProtocol ?? 0);
+    if (wrong) throw new Error(`nothing was done: ${wrong}`);
     if (tool !== 'tabs_list' && tool !== 'tab_open' && (await chrome.storage.local.get('switched')).switched) throw new Error('another browser or profile had the bridge before this one, so tab numbers from there mean nothing here: open a tab with tab_open first');
     const out = await TOOLS[tool](args ?? {}, s);
     await live(s, s.tabId);
