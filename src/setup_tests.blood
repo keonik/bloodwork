@@ -22,8 +22,20 @@ test "claude's description of a server gives its command line" {
     assert command_of("No MCP server named \"bwork\".") == ""
 }
 
-test "an extension of another version is named" {
-    assert version_note("{\"v\":\"$VERSION\"}") == ""
-    assert version_note("{\"v\":\"9.9.9\"}").contains("the Chrome extension is 9.9.9")
-    assert version_note("{}").contains("an older version")
+test "an extension with an older or no protocol number is refused with one fix" {
+    assert with_number(PROTOCOL, false) == ""
+    assert with_number(PROTOCOL + 1, false) == ""
+    assert with_number(0, false).ends_with("reload it at chrome://extensions")
+    assert with_number(0, true).contains("press Update")
+}
+
+test "a caller with another or no protocol number is refused" {
+    assert caller_refusal("{\"protocol\":$PROTOCOL}") == ""
+    assert caller_refusal("{\"protocol\":${PROTOCOL + 1}}").contains("switch the bridge off and on")
+    assert caller_refusal("{\"id\":1}").contains("restart the agent")
+    assert caller_refusal("{\"protocol\":\"soon\"}").contains("restart the agent")
+}
+
+priv fn with_number(protocol: u64, from_store: bool) -> str {
+    extension_refusal(Extension { answered: true, protocol, from_store, last: "" })
 }

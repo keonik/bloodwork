@@ -293,8 +293,6 @@ priv fn run(a: Args) -> u8 needs { std.sys.Env, Env, std.sys.Unix, std.sys.Signa
                 "" => fail die("usage: $CLI bridge install|uninstall|TOOL name=value..."),
                 tool => {
                     let reply = bridge_call(tool, json_args(a.rest.slice(2, a.rest.len()))?)?
-                    let note = version_note(reply)
-                    if !note.is_empty() { std.sys.Stdio.eprintln("$CLI: $note") }
                     let image = jpath(reply, "image")
                     if image.is_empty() {
                         say(jpath(reply, "result"))

@@ -228,7 +228,7 @@ try {
   check(after.ok && (await got())[0]?.sha === sha(note), 'and the next upload still works', after.text);
 
   const raw = (message) => new Promise((ok) => {
-    const client = net.connect(env.BWORK_BRIDGE, () => client.write(`${JSON.stringify(message)}\n`));
+    const client = net.connect(env.BWORK_BRIDGE, () => client.write(`${JSON.stringify({ protocol: 1, ...message })}\n`));
     let heard = '';
     client.on('data', (d) => { heard += d; if (heard.includes('\n')) { client.end(); ok(heard); } });
     setTimeout(() => { client.end(); ok(heard || 'no answer'); }, 4000);

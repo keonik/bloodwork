@@ -116,6 +116,18 @@ host=$!
 for _ in 1 2 3 4 5 6 7 8 9 10; do [ -S "$home/.cache/bwork/bridge.sock" ] && break; sleep 0.3; done
 [ -S "$home/.cache/bwork/bridge.sock" ] || fail "the bridge host did not start"
 
+frame() {
+    { printf "\\$(printf '%03o' ${#1})\\000\\000\\000"; printf '%s' "$1"; } > "$work/answer.new"
+    mv "$work/answer.new" "$work/answer"
+}
+refused run "$stable" bridge tabs_list
+said "the Chrome extension is too old for this bwork"
+if grep -qaF '"tool"' "$work/host.out"; then fail "a call reached an extension that gave no protocol number"; fi
+ok "an extension that gives no protocol number is refused"
+
+protocol=$(sed -n 's/^const PROTOCOL = \([0-9]*\);$/\1/p' "$repo/extension/background.js")
+frame "{\"bridge\":\"me\",\"profile\":\"p\",\"protocol\":$protocol}"
+for _ in 1 2 3 4 5 6 7 8 9 10; do [ ! -e "$work/answer" ] && break; sleep 0.2; done
 run "$stable" bridge tabs_list > "$work/out" 2>&1 &
 call=$!
 id=""
@@ -125,14 +137,11 @@ for _ in 1 2 3 4 5 6 7 8 9 10; do
     sleep 0.3
 done
 [ -n "$id" ] || fail "the call did not reach the browser side"
-reply="{\"id\":$id,\"v\":\"0.0.1\",\"result\":\"no tabs\"}"
-{ printf "\\$(printf '%03o' ${#reply})\\000\\000\\000"; printf '%s' "$reply"; } > "$work/answer.new"
-mv "$work/answer.new" "$work/answer"
+frame "{\"id\":$id,\"result\":\"no tabs\"}"
 wait "$call" || fail "bridge tabs_list"
-said "bwork is $version but the Chrome extension is 0.0.1: reload it"
 said "no tabs"
-grep -qaF "\"host\":\"$version\"" "$work/host.out" || fail "the host did not say its version"
-ok "an extension of another version is named in the answer"
+grep -qaF "\"protocol\":$protocol" "$work/host.out" || fail "the host did not say its protocol"
+ok "an extension with the same protocol number is passed the call"
 
 publish v2
 printf 'x' >> "$work/release/bwork-macos-arm64.tar.gz"
