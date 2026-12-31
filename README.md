@@ -8,7 +8,7 @@ A browser test driver written in [Blood](https://github.com/anomalyco/blood). On
 
 Run browser tests near instantly, using whatever browser is already on the machine. When there is none, fetch one with `bwork install`, or run server-rendered pages on the built-in headless engine (HTTP and the [aloha-html](https://github.com/keonik/aloha-html) HTML parser and DOM). Let an agent drive it and write the tests. Record what happened well enough to show a person, with Blood Record.
 
-Speed comes first, and every speed claim here has a measured number beside it.
+Speed comes first, and every speed claim here has a measured number beside it. **Those numbers are from builds before 0.1.0**; each table names its build.
 
 ## Set up
 
@@ -79,7 +79,7 @@ Selectors are CSS, `text=Visible text`, or `ref=N` from a snapshot. A CSS select
 
 ### 100 tests against `@playwright/test`
 
-`bench/suite100.sh` writes the same 100 tests for both tools: five flows in a small client-side app (todo list, log in, checkout wizard, search, dialog) with timers, CSS transitions and controls that start disabled. Playwright 1.66.1, same browser binary for both, wall time of one command, medians of 3, all 100 passing (25 December 2026, Apple M4 Max).
+`bench/suite100.sh` writes the same 100 tests for both tools: five flows in a small client-side app (todo list, log in, checkout wizard, search, dialog) with timers, CSS transitions and controls that start disabled. Playwright 1.66.1, same browser binary for both, wall time of one command, medians of 3, all 100 passing (25 December 2026, Apple M4 Max; `bwork` at commit `5dad9d2`, built with Blood 0.0.22).
 
 | browser, workers | bwork | `@playwright/test` |
 |---|---|---|
@@ -107,7 +107,7 @@ Most of each test is the app's own delays and animations, which neither tool can
 
 ## Benchmarks
 
-Measured on 25 December 2026: Apple M4 Max (16 cores), macOS 27.3.1, Google Chrome 159, Playwright and Puppeteer current from npm, the same Chrome binary and the same local pages for all three. The machine was also running other work, so each section started only with the 5-minute load average under 6. Medians. `bench/run.sh` reproduces it all, installing the rivals under `/tmp` and removing them.
+Not 0.1.0: `bwork` at commit `5dad9d2`, built with Blood 0.0.22. Measured on 25 December 2026: Apple M4 Max (16 cores), macOS 27.3.1, Google Chrome 159, Playwright and Puppeteer current from npm, the same Chrome binary and the same local pages for all three. The machine was also running other work, so each section started only with the 5-minute load average under 6. Medians. `bench/run.sh` reproduces it all, installing the rivals under `/tmp` and removing them.
 
 **Whole runs** (what you wait for)
 
@@ -160,7 +160,7 @@ That is roughly 220 ms more per test: an ffmpeg process to start, frames to enco
 
 It runs no JavaScript. Where only a script could act, the action fails and says so (`use --browser chrome`), as do `eval`, `expect js` and `screenshot`. Also missing: stylesheets (only `hidden` and inline `style` hide an element), recording, file upload and multipart forms, `meta` refresh, web storage, form validation beyond `required` and a missing `@`. It dials IPv4 only, opens a new connection per request, and its HTTPS is Blood's own TLS, which has not been audited.
 
-On server-rendered pages (`bench/static.sh`; 25 December 2026, Apple M4 Max, loopback, medians):
+On server-rendered pages (`bench/static.sh`; 25 December 2026, Apple M4 Max, loopback, medians; `bwork` at commit `5dad9d2`, built with Blood 0.0.22):
 
 | | bwork headless | Chrome headless shell | Google Chrome, headless |
 |---|---|---|---|
@@ -177,6 +177,8 @@ The pages are tiny, and headless fetches no stylesheets or images and lays nothi
 ## Downloaded Chromium
 
 `bwork install chromium` fetches Google's Chrome for Testing into `~/.cache/bwork/browsers` (or `$BWORK_BROWSERS`), and `bwork install headless-shell` the smaller headless-only build. `auto` uses them after any system browser. The download goes through the system `curl`; Google publishes no checksums for these builds, so TLS is the integrity check.
+
+Measured on 25 December 2026 with `bwork` at commit `5dad9d2`, built with Blood 0.0.22:
 
 | | system Chrome 159 | `chromium` 159.0.8154.112 | `headless-shell` 159.0.8154.112 |
 |---|---|---|---|
@@ -200,7 +202,7 @@ The pages are tiny, and headless fetches no stylesheets or images and lays nothi
 
 **A pass on it is not a pass on Chrome**, and each test run says so. It is days old, moving fast and unaudited, its TLS included. Why it was added, and what was measured before: [docs/community-browser.md](docs/community-browser.md).
 
-`bench/blood-browser.sh` runs the example suites and the 50 and 100-test suites on Chrome, the headless shell and Blood Browser, then measures. All of them pass on all three, `--shot` included (27 December 2026, Apple M4 Max, Blood Browser 0.1.9, Google Chrome 159 headless, `headless-shell` 159.0.8154.112, loopback, medians, each timing started with the 5-minute load under 6):
+`bench/blood-browser.sh` runs the example suites and the 50 and 100-test suites on Chrome, the headless shell and Blood Browser, then measures. All of them pass on all three, `--shot` included (27 December 2026, Apple M4 Max, Blood Browser 0.1.9, Google Chrome 159 headless, `headless-shell` 159.0.8154.112, loopback, medians, each timing started with the 5-minute load under 6; `bwork` at commit `1e91a41`, built with Blood 0.0.22):
 
 | | Blood Browser | headless shell | Google Chrome, headless |
 |---|---|---|---|
@@ -235,7 +237,7 @@ To enable Safari, run once: `sudo safaridriver --enable`.
 
 ### Safari, measured
 
-25 December 2026, same Mac, **screen locked and display asleep**, so the automation window was `hidden`. `examples/core.bwork` (4 tests, only actions Safari supports) passes. The smoke suite does not run whole on Safari: it uses console, network and download.
+25 December 2026, same Mac, `bwork` at commit `9566a9d` for Safari and `5dad9d2` for Chrome, both built with Blood 0.0.22, **screen locked and display asleep**, so the automation window was `hidden`. `examples/core.bwork` (4 tests, only actions Safari supports) passes. The smoke suite does not run whole on Safari: it uses console, network and download.
 
 | | Safari | Chrome |
 |---|---|---|
@@ -280,7 +282,7 @@ Off unless you ask (`--shot DIR`). Screencast frames are piped to ffmpeg (`h264_
 - `record` captures clicks, fills, selects and Enter. It misses typed URLs, other keys, uploads, and writes no `expect` lines.
 - A `ref=` from a snapshot is stale after a navigation.
 - On Safari, `bwork` has no `serve` or `mcp` support, and a `bwork` killed mid-run can leave safaridriver running with its session held.
-- The browser is killed, not closed, because a graceful close took 2.2 s. If `bwork` is killed, which is how some MCP clients end a server, a small `/bin/sh` watchdog per browser kills that browser and removes its profile within about a second. It is in place before the browser starts, and costs about 2 ms per launch (one test on the headless shell: 102.4 ms without it in the launch path, 104.6 ms with it, medians of 60). `node bench/orphan-test.mjs` kills `bwork` at 14 points, most of them during start-up, and checks.
+- The browser is killed, not closed, because a graceful close took 2.2 s. If `bwork` is killed, which is how some MCP clients end a server, a small `/bin/sh` watchdog per browser kills that browser and removes its profile within about a second. It is in place before the browser starts, and costs about 2 ms per launch (one test on the headless shell, at commit `e5c3add` with Blood 0.0.22: 102.4 ms without it in the launch path, 104.6 ms with it, medians of 60). `node bench/orphan-test.mjs` kills `bwork` at 14 points, most of them during start-up, and checks.
 - The daemon trusts anyone who can open its socket (mode 0600) and serves 16 connections at once. Agent sessions use its first browser.
 
 ## Changelog
