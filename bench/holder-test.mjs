@@ -51,7 +51,7 @@ const start = async (name) => {
   const gone = () => new Promise((ok) => (browser.exitCode === null && browser.signalCode === null ? browser.once('exit', ok) : ok()));
   const one = {
     pid: browser.pid,
-    set: (enabled) => run(`chrome.storage.local.set({enabled:${enabled},sites:['${sites[name].entry}']})`),
+    set: (enabled) => run(`chrome.storage.local.set({enabled:${enabled},agreed:1,sites:['${sites[name].entry}']})`),
     on: async () => { await one.set(true); await sleep(3000); },
     off: async () => { await one.set(false); await sleep(1200); },
     says: () => run(`document.getElementById('state').textContent`),

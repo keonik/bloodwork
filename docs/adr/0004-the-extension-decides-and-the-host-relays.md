@@ -20,6 +20,8 @@ governs:
 - `wait_for` keeps reading the browser's pipe while it waits on an agent: that is how the host learns the browser is gone.
 - `ask_extension` matches replies by `id`, skipping anything left over from a client that went away.
 - A client that went away badly does not stop `bridge_host` serving the others.
+- `allowed_origins` names the unpacked copy's id and, once known, the store copy's. Nothing at run time can add another.
+- `settings` counts the bridge as off until `agreed` holds the current `AGREEMENT`, however `enabled` was written. Raise `AGREEMENT` when the popup's sentence about page content changes meaning.
 - `bridge_host` holds a lock, so one browser or profile has the bridge at a time; a second host says `held` and leaves.
 - `call_only` passes on only the `id`, `tool` and `args` of an agent's request, so an agent cannot speak to the extension as the host does.
 - Files are the exception to relaying, because an extension cannot read them. The popup picks the folder and the extension asks for a file; the host decides whether the folder may be used (`check_folder`) and whether the name stays inside it (`open_upload`), and reads the bytes.

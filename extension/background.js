@@ -1,6 +1,7 @@
 const HOST = 'dev.bwork.bridge';
-const BUILD = '73772d07';
-const KEPT = ['enabled', 'sites', 'useMyTabs'];
+const BUILD = '1673c7bf';
+const KEPT = ['enabled', 'agreed', 'sites', 'useMyTabs'];
+const AGREEMENT = 1;
 let port = null;
 let lastError = '';
 let ours = false;
@@ -12,7 +13,10 @@ const attached = new Set();
 const running = new Set();
 const dialogs = new Map();
 
-const settings = async () => ({ enabled: false, sites: [], useMyTabs: false, ...(await chrome.storage.local.get(['enabled', 'sites', 'useMyTabs'])) });
+const settings = async () => {
+  const now = { enabled: false, sites: [], useMyTabs: false, ...(await chrome.storage.local.get(KEPT)) };
+  return { ...now, enabled: now.enabled === true && now.agreed === AGREEMENT };
+};
 let shelf = Promise.resolve();
 function locked(work) {
   const turn = shelf.catch(() => {}).then(work);
@@ -47,6 +51,7 @@ const entryFor = (url) => {
   } catch { return url; }
 };
 const blocked = (url) => {
+  if (!url) return new Error('Chrome does not show the extension the address of that tab, so it is refused');
   const entry = entryFor(url);
   const can = allowed(url, [entry]) ? 'the person at this browser can add it in the Bloodwork popup' : 'and no entry can allow it: the list takes full names, addresses and localhost';
   return new Error(`${entry} is not on the allow list; ${can}`);
@@ -82,9 +87,11 @@ const check = (entry) => {
 };
 const parse = (text) => String(text).split(/[\s,]+/).map((x) => x.toLowerCase().replace(/^https:\/\//, '').replace(/^((?:http:\/\/)?[^/]*).*$/, '$1')).filter((x) => x && x !== 'http://').map(check);
 
-async function write({ enabled, useMyTabs, add, remove, upload }) {
+async function write({ enabled, agreed, useMyTabs, add, remove, upload }) {
   const patch = {};
+  if (enabled && agreed !== AGREEMENT && (await chrome.storage.local.get('agreed')).agreed !== AGREEMENT) throw new Error('it can only be switched on once you have agreed to what the popup says about page content');
   if (enabled !== undefined) patch.enabled = enabled;
+  if (enabled && agreed === AGREEMENT) patch.agreed = agreed;
   if (useMyTabs !== undefined) patch.useMyTabs = useMyTabs;
   if (upload !== undefined) patch.upload = upload && { dev: upload.dev, inode: upload.inode, path: upload.path };
   if (add || remove !== undefined) {
@@ -137,7 +144,7 @@ async function badge() {
   await chrome.action.setBadgeText({ text });
   await chrome.action.setBadgeBackgroundColor({ color: enabled && useMyTabs ? '#b45309' : '#c8102e' });
   const reach = useMyTabs ? '; your own tabs are open to the agent' : '';
-  const why = wrong ? wrong : held ? 'another browser or profile has the bridge' : `bwork is not reachable: ${lastError}`;
+  const why = wrong ? wrong : held ? 'another browser, profile or copy of this extension has the bridge' : `bwork is not reachable: ${lastError}`;
   await chrome.action.setTitle({ title: `Bloodwork bridge: ${!enabled ? 'off' : up ? 'on' + reach : 'on' + reach + ', but ' + why}` });
 }
 
@@ -164,6 +171,8 @@ async function revise(now) {
   }
 }
 
+const unreachable = (said) => (/forbidden/.test(said) ? 'it was set up before it knew this copy of the extension. Update bwork: run the install command again, or rebuild it and run bridge install' : said);
+
 async function sync() {
   const now = await settings();
   const { enabled } = now;
@@ -176,7 +185,7 @@ async function sync() {
     lastError = 'waiting for bwork; if this stays, rebuild it';
     port.onMessage.addListener((m) => (m.file ? answered(m) : m.bridge ? holder(m) : serve(m)));
     port.onDisconnect.addListener(() => {
-      lastError = chrome.runtime.lastError?.message ?? 'disconnected';
+      lastError = unreachable(chrome.runtime.lastError?.message ?? 'disconnected');
       port = null;
       hostProtocol = null;
       lost();
@@ -251,7 +260,7 @@ chrome.debugger.onEvent.addListener(({ tabId }, method, { type, message } = {}) 
   else for (const domain of ['Fetch', 'Network']) chrome.debugger.sendCommand({ tabId }, `${domain}.disable`).catch(() => {});
 });
 chrome.runtime.onMessage.addListener((m, _, reply) => {
-  if (m === 'status') chrome.storage.local.get('held').then(({ held }) => reply({ connected: !!port && ours && !held, held: !!held, lastError, build: BUILD, mismatch: mismatch() }));
+  if (m === 'status') chrome.storage.local.get('held').then(({ held }) => reply({ connected: !!port && ours && !held, held: !!held, lastError, build: BUILD, mismatch: mismatch(), agreement: AGREEMENT }));
   if (m === 'reconnect') chrome.storage.local.remove('held').then(sync).then(() => reply({ ok: true }));
   if (m === 'agentTabs') agentTabs().then(reply);
   if (m?.takeOver) takeOver(m.takeOver).then(() => reply(true));

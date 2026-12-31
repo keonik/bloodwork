@@ -166,13 +166,20 @@ priv fn register(stable: str, dry: bool, wanted: bool, before: Vec<Item>, mut it
     }
 }
 
+pub fn chrome_steps(root: str, store: str) -> str {
+    let unpacked = "open chrome://extensions, turn on Developer mode, choose \"Load unpacked\", press Cmd+Shift+G, paste $root/extension and select it."
+    let start = "Click the extension's icon, press Add for each site, then Agree and switch on."
+    if store.is_empty() { return "  1. In Chrome, $unpacked\n  2. $start" }
+    "  1. Add the extension: https://chromewebstore.google.com/detail/$store\n     Or, to use this copy instead, $unpacked\n  2. $start"
+}
+
 priv fn next_steps(home: str, was: str) needs { std.sys.Env, Env } {
     let root = install_root(home)
     let stable = "$root/current/$CLI"
     if !was.is_empty() && was != VERSION {
-        say("\nUpdated from $was to $VERSION. Reload the $PRODUCT extension at chrome://extensions.")
+        say("\nUpdated from $was to $VERSION. If you loaded the $PRODUCT extension from $root/extension, reload it at chrome://extensions; Chrome updates a store copy by itself.")
     }
-    say("\nLeft to do in Chrome, if not done yet:\n  1. Open chrome://extensions and turn on Developer mode.\n  2. Choose \"Load unpacked\", press Cmd+Shift+G, paste $root/extension and select it.\n  3. Click the extension's icon, press Add for each site, then Switch on.")
+    say("\nLeft to do in Chrome, if not done yet:\n${chrome_steps(root, STORE_ID)}")
     let path = std.sys.Env.var("PATH") ?? ""
     if !path.split(":").contains("$home/.local/bin") {
         say("\nTo type just `$CLI`, add this line to your shell profile (setup does not edit it):\n  export PATH=\"$$HOME/.local/bin:$$PATH\"")

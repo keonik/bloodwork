@@ -47,7 +47,7 @@ try {
   const session = (await cdp('Target.attachToTarget', { targetId, flatten: true })).result.sessionId;
   const popup = async (expression) => (await cdp('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }, session)).result?.result?.value;
   await sleep(900);
-  await popup(`chrome.storage.local.set(${JSON.stringify({ enabled: true, sites: [entry], useMyTabs: false })})`);
+  await popup(`chrome.storage.local.set(${JSON.stringify({ enabled: true, agreed: 1, sites: [entry], useMyTabs: false })})`);
   await sleep(900);
 
   await cdp('Target.createTarget', { url: `${url}person` });

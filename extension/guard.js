@@ -128,5 +128,5 @@ chrome.tabs.onAttached.addListener((tabId) => strayed(tabId));
 
 const agentTabs = async () => Promise.all((await agent()).tabs.map(async (id) => {
   const tab = await chrome.tabs.get(id).catch(() => null);
-  return tab && { id, title: tab.title, url: tab.url, stopped: guards.get(id)?.last ?? null };
+  return tab && { id, title: tab.title ?? '', url: tab.url ?? 'address not shown', stopped: guards.get(id)?.last ?? null };
 })).then((found) => found.filter(Boolean));

@@ -57,7 +57,7 @@ try {
   const popup = evaluate(await attach(targetId));
   await sleep(900);
   const settings = async (value) => { await popup(`chrome.storage.local.set(${JSON.stringify(value)})`); await sleep(900); };
-  await settings({ enabled: true, sites: [entry], useMyTabs: false });
+  await settings({ enabled: true, agreed: 1, sites: [entry], useMyTabs: false });
 
   const opened = new Set((await targets()).map((t) => t.targetId));
   const id = (await call('tab_open', { url })).text.match(/tab (\d+)/)?.[1];

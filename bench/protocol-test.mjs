@@ -78,7 +78,7 @@ async function session(extension, host) {
   const popup = await page('chrome-extension://jajjpklmcabeffnboiefoloohcfflmbp/popup.html');
   const settings = async (value) => { await popup(`chrome.storage.local.set(${JSON.stringify(value)})`); await sleep(1500); };
   await sleep(700);
-  await settings({ enabled: true, sites: [entry], useMyTabs: true });
+  await settings({ enabled: true, agreed: 1, sites: [entry], useMyTabs: true });
   const call = (tool, args = {}) => new Promise((ok) => execFile(bwork, ['bridge', tool, ...Object.entries(args).map(([k, v]) => `${k}=${v}`)], { env, timeout: 25000 }, (e, out, err) => ok({ ok: !e, text: out + err })));
   const raw = (request) => new Promise((ok) => {
     const to = net.connect(socket, () => to.write(`${JSON.stringify(request)}\n`));

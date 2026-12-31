@@ -4,7 +4,8 @@
   "version": "0.1.0",
   "description": "Lets a local agent drive this browser through bwork. Off until you switch it on, and only on sites you allow.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA1f+cw8K5hJHbsaB9wp8pqVuKahXF6Hb6qQisVobg4pJ+X/SKT/ElnnUZ26Zg9dF5WDqJUkc9t8x6pKkhPm7nY6IdM0Z5OImgRx0o3GO6q+haevKTdnllGVkML/Oqp2669thtCp11gLLhtLFz6SpiAGqKSgJOpF9l+A4D7H2WjXJa8S53G9eXEn7X4rw4O68ZCisHPJRNx8hHYt6jZvnNMwsaV/CLXzoG2Bl77q2aHrinlch4ni52LEAG24rKH84hlI1xKnu4bfALMVtE0FIAM01nP5mONDzwt0SMxVEku37r2s6VWv9uwNAp8CMk9QMyyhn9Tqgrstv5cpYhNjX+6QIDAQAB",
-  "permissions": ["nativeMessaging", "debugger", "tabs", "tabGroups", "storage", "declarativeNetRequestWithHostAccess"],
+  "icons": { "16": "icon-16.png", "32": "icon-32.png", "48": "icon-48.png", "128": "icon-128.png" },
+  "permissions": ["nativeMessaging", "debugger", "tabGroups", "storage", "declarativeNetRequestWithHostAccess"],
   "host_permissions": ["<all_urls>"],
   "background": { "service_worker": "background.js" },
   "action": { "default_popup": "popup.html", "default_title": "Bloodwork bridge: off" }
