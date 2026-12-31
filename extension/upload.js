@@ -43,11 +43,12 @@ async function fileInput(tabId, s, sel) {
   }
   const found = await element(tabId, s, sel);
   if (await on(tabId, found.objectId, "function(){return this.nodeName==='INPUT'&&this.type==='file'}")) return found;
-  const { at, doc } = await actionable(tabId, s, sel);
+  const aim = await actionable(tabId, s, sel);
+  const { doc } = aim;
   const opened = new Promise((ok) => choosers.set(tabId, ok));
   try {
     await cdp(tabId, 'Page.setInterceptFileChooserDialog', { enabled: true });
-    await press(tabId, s, doc, at);
+    await press(tabId, s, aim);
     const chooser = await Promise.race([opened, sleep(3000).then(() => null)]);
     if (!chooser) throw new Error(`that page does not take a file there: clicking ${line(sel).slice(0, 60)} opened no file chooser`);
     if (chooser.frameId !== doc.id) throw inFrame();
@@ -60,7 +61,7 @@ async function fileInput(tabId, s, sel) {
   }
 }
 
-const stateOfInput = (sites) => `if(!(${allowed})(location.href,${JSON.stringify(sites)}))return 'the page changed during the call; look again';
+const stateOfInput = (sites) => `if(!(${allowed})(location.href,${JSON.stringify(sites)}))return 'the page changed during the call (its address changed); look again';
 if((!this.isConnected&&!this.__loose)||this.nodeName!=='INPUT'||this.type!=='file')return 'that page does not take a file there: it is not a file input any more';
 if(this.matches(':disabled'))return 'that page does not take a file there: the file input is disabled';`;
 

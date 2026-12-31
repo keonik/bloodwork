@@ -53,7 +53,11 @@ try {
     return { targetId, sessionId, run: evaluate(sessionId), close: () => cdp('Target.closeTarget', { targetId }) };
   };
   await sleep(700);
-  const openPopup = () => open('chrome-extension://jajjpklmcabeffnboiefoloohcfflmbp/popup.html');
+  const openPopup = async () => {
+    const popup = await open('chrome-extension://jajjpklmcabeffnboiefoloohcfflmbp/popup.html');
+    for (let i = 0; i < 100 && !(await popup.run(`typeof shown !== 'undefined' && !!shown`)); i++) await sleep(100);
+    return popup;
+  };
   const admin = await open('chrome-extension://jajjpklmcabeffnboiefoloohcfflmbp/manifest.json', 300);
   const stored = async () => JSON.parse(await admin.run(`chrome.storage.local.get(['enabled','sites','useMyTabs']).then(JSON.stringify)`));
   const put = async (value) => { await admin.run(`chrome.storage.local.set(${JSON.stringify(value)})`); await sleep(900); };
@@ -115,6 +119,10 @@ try {
     await sleep(900);
     let popup = await openPopup();
     const text = (id) => popup.run(`document.getElementById('${id}').textContent`);
+    const comes = async (start, ms = 20000) => {
+      for (const end = Date.now() + ms; Date.now() < end; await sleep(100)) if ((await text('state'))?.startsWith(start)) return true;
+      return false;
+    };
     const press = async (id, wait = 900) => { await popup.run(`document.getElementById('${id}').click()`); await sleep(wait); };
     const type = async (value) => { await popup.run(`(() => { const box = document.getElementById('new'); box.value = ${JSON.stringify(value)}; box.dispatchEvent(new Event('input')); })()`); await sleep(500); };
     const places = () => popup.run(`JSON.stringify(['power','result','tabs','sites','new','add'].map((id) => { const r = document.getElementById(id).getBoundingClientRect(); return [id, Math.round(r.y + scrollY)]; }))`);
@@ -132,7 +140,7 @@ try {
 
     check(await popup.run(`(() => { document.getElementById('power').click(); return document.getElementById('result').textContent === 'Saving…' && document.getElementById('power').getAttribute('aria-busy') === 'true'; })()`), 'a click is answered in the same frame');
     await sleep(900);
-    check((await text('state')) === 'ON. Connected to bwork.' && (await stored()).enabled === true, 'switching on shows connected', await seen(popup));
+    check((await comes('ON. Connected to bwork.')) && (await stored()).enabled === true, 'switching on shows connected', await seen(popup));
     const fresh = await places();
     await press('power');
     check((await text('power')) === 'Switch on' && !(await seen(popup)).includes(await text('agreement')) && (await places()) === fresh, 'agreed once, it does not ask again, and nothing moves', `${fresh} ${await places()}`);
@@ -220,7 +228,7 @@ try {
     await sleep(700);
     await press('power', 1500);
     await popup.run('render()');
-    check((await text('state')) === 'ON. Connected to bwork.' && (await stored()).enabled === true, 'a click wakes it and takes effect', await seen(popup));
+    check((await comes('ON. Connected to bwork.')) && (await stored()).enabled === true, 'a click wakes it and takes effect', await seen(popup));
     check((await (await worker())('globalThis.woken ?? 0')) === 0, 'from a worker that had been put to sleep');
     await popup.close();
     popup = await openPopup();
@@ -272,13 +280,31 @@ try {
     await sleep(900);
     check((await text('state')).startsWith('ON, NOT connected: another browser, profile or extension copy') && (await text('retry')) === 'Try here again' && (await places()) === fresh, 'a bridge held elsewhere is said, not called connected', await seen(popup));
     await shot(popup, 'held-elsewhere');
-    await press('retry', 3000);
-    check((await text('state')) === 'ON. Connected to bwork.', 'and can be tried again from here', await seen(popup));
+    await press('retry', 0);
+    check(await comes('ON. Connected to bwork.'), 'and can be tried again from here', await seen(popup));
+
+    await popup.run(`(() => { const send = chrome.runtime.sendMessage.bind(chrome.runtime); self.quick = send; chrome.runtime.sendMessage = async (m) => { const said = await send(m); if (m === 'status') await new Promise((ok) => setTimeout(ok, 1000)); return said; }; })()`);
+    await press('power', 0);
+    check(await comes('OFF.', 6000), 'when every status answer takes a second, the open popup still comes to show off', await seen(popup));
+    await popup.run('chrome.runtime.sendMessage = self.quick');
+    await sleep(1200);
+    await press('power', 0);
+    check(await comes('ON. Connected to bwork.'), 'and on again', await seen(popup));
+
+    const slowed = await worker();
+    await slowed(`(() => { const get = chrome.storage.local.get.bind(chrome.storage.local); self.slow = true; chrome.storage.local.get = async (keys) => { const late = keys === 'held' && self.slow; if (late) await new Promise((ok) => setTimeout(ok, 800)); return get(keys); }; })()`);
+    await admin.run('chrome.storage.local.set({ enabled: false })');
+    await sleep(300);
+    await slowed('self.slow = false');
+    await admin.run('chrome.storage.local.set({ enabled: true })');
+    await sleep(1500);
+    check(await comes('ON. Connected to bwork.'), 'switched on while switching off is still under way, it ends up connected', await seen(popup));
 
     execFileSync(bwork, ['bridge', 'uninstall', '--profile', profile], { env });
-    await press('power');
-    await press('power', 1500);
-    check((await places()) === fresh && (await text('state')).startsWith('ON, but bwork is not reachable') && (await popup.run(`!document.getElementById('retry').classList.contains('off')`)), 'an unreachable bwork is said, with a way to retry', await seen(popup));
+    await press('power', 0);
+    await comes('OFF.');
+    await press('power', 0);
+    check((await comes('ON, but bwork is not reachable')) && (await places()) === fresh && (await popup.run(`!document.getElementById('retry').classList.contains('off')`)), 'an unreachable bwork is said, with a way to retry', await seen(popup));
     await shot(popup, 'unreachable');
   }
 } finally {

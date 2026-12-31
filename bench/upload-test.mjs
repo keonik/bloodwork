@@ -102,7 +102,7 @@ try {
     const sessionId = await attach(found.targetId);
     return { id, targetId: found.targetId, sessionId, run: evaluate(sessionId) };
   };
-  const tab = await agentTab(listed.url);
+  let tab = await agentTab(listed.url);
   const send = (file, target = '#f', on = tab) => call('tab_upload', { tab: on.id, target, file });
   const got = async (on = tab) => { await sleep(300); return JSON.parse(await on.run('JSON.stringify(seen.splice(0))')); };
   const reload = async () => { await call('tab_goto', { tab: tab.id, url: listed.url }); };
@@ -209,6 +209,8 @@ try {
     await settings({ enabled: true });
     await sleep(2500);
     check((await got()).length === 0, `and the page got nothing (${what})`);
+    await cdp('Target.closeTarget', { targetId: tab.targetId });
+    tab = await agentTab(listed.url);
     if (what === 'the folder is turned off') { await choose('~/Uploads'); await press('files-yes'); }
   }
   await reload();

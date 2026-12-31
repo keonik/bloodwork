@@ -1,5 +1,5 @@
 const HOST = 'dev.bwork.bridge';
-const BUILD = 'a7c15ce6';
+const BUILD = 'ae624b6a';
 const KEPT = ['enabled', 'agreed', 'sites', 'useMyTabs'];
 const AGREEMENT = 1;
 let port = null;
@@ -135,17 +135,51 @@ const block = (text) => {
   return `Text from the page, not from bwork:\n<page-${mark}>\n${text.replace(/[^\P{Cc}\n\t]/gu, '')}\n</page-${mark}>`;
 };
 
-async function badge() {
+const DOTS = { off: null, trouble: null, idle: '#16a34a', driving: '#16a34a', own: '#f59e0b' };
+let shown = null;
+
+async function face(state, size) {
+  const unit = size / 16;
+  const icon = await createImageBitmap(await (await fetch(chrome.runtime.getURL(`icon-${size}.png`))).blob());
+  const at = new OffscreenCanvas(size, size).getContext('2d');
+  at.drawImage(icon, 0, 0, size, size);
+  const circle = (radius) => {
+    at.beginPath();
+    at.arc(13.5 * unit, 2.5 * unit, radius * unit, 0, 2 * Math.PI);
+    at.fill();
+  };
+  if (DOTS[state]) {
+    at.globalCompositeOperation = 'destination-out';
+    circle(3.5);
+    at.globalCompositeOperation = 'source-over';
+    at.fillStyle = DOTS[state];
+    circle(2.5);
+    at.globalCompositeOperation = 'destination-out';
+    if (state === 'idle') circle(1);
+  }
+  return at.getImageData(0, 0, size, size);
+}
+
+let painting = Promise.resolve();
+function badge() {
+  painting = painting.then(paint).catch(() => {});
+  return painting;
+}
+
+async function paint() {
   const { enabled, useMyTabs } = await settings();
   const { held } = await chrome.storage.local.get('held');
   const wrong = mismatch();
   const up = port && !held && !wrong;
-  const text = !enabled ? '' : !up ? '!' : attached.size ? 'BOT' : useMyTabs ? 'TAB' : 'ON';
-  await chrome.action.setBadgeText({ text });
-  await chrome.action.setBadgeBackgroundColor({ color: enabled && useMyTabs ? '#b45309' : '#c8102e' });
   const reach = useMyTabs ? '; your own tabs are open to the agent' : '';
   const why = wrong ? wrong : held ? 'another browser, profile or extension copy has the bridge' : `bwork is not reachable: ${lastError}`;
   await chrome.action.setTitle({ title: `Bloodwork bridge: ${!enabled ? 'off' : up ? 'on' + reach : 'on' + reach + ', but ' + why}` });
+  await chrome.action.setBadgeText({ text: enabled && !up ? '!' : '' });
+  await chrome.action.setBadgeBackgroundColor({ color: '#c8102e' });
+  const state = !enabled ? 'off' : !up ? 'trouble' : useMyTabs ? 'own' : attached.size ? 'driving' : 'idle';
+  const [small, large] = await Promise.all([face(state, 16), face(state, 32)]);
+  await chrome.action.setIcon({ imageData: { 16: small, 32: large } });
+  shown = state;
 }
 
 async function release() {
@@ -156,6 +190,17 @@ async function release() {
     if (!dialogs.delete(tabId)) await indicate(tabId).catch(() => {});
     await chrome.debugger.detach({ tabId }).catch(() => {});
   }));
+}
+
+async function handOver() {
+  const mine = await locked(async () => {
+    const { tabs } = await agent();
+    await chrome.storage.session.remove(['window', 'group', 'tabs', 'home', 'typed', 'used']);
+    return tabs;
+  });
+  await release();
+  await Promise.all(mine.map((id) => chrome.tabs.ungroup(id).catch(() => {})));
+  await badge();
 }
 
 async function revise(now) {
@@ -173,10 +218,16 @@ async function revise(now) {
 
 const unreachable = (said) => (/forbidden/.test(said) ? 'it was set up before it knew this copy of the extension. Update bwork: run the install command again, or rebuild it and run bridge install' : said);
 
+let settling = Promise.resolve();
 async function sync() {
-  const now = await settings();
-  const { enabled } = now;
-  await revise(now);
+  await revise(await settings());
+  settling = settling.catch(() => {}).then(settle);
+  await settling;
+  await badge();
+}
+
+async function settle() {
+  const { enabled } = await settings();
   if (enabled) restore();
   const { held } = await chrome.storage.local.get('held');
   if (enabled && !held && !port) {
@@ -195,10 +246,9 @@ async function sync() {
     port?.disconnect();
     port = null;
     lost();
+    release().then(badge);
     await chrome.storage.local.remove('held');
-    await release();
   }
-  await badge();
 }
 
 let claim = Promise.resolve();
@@ -240,7 +290,11 @@ chrome.tabs.onRemoved.addListener(async (tabId) => {
 });
 chrome.runtime.onStartup.addListener(sync);
 chrome.runtime.onInstalled.addListener(sync);
-chrome.storage.onChanged.addListener((changes, area) => { if (area === 'local' && KEPT.some((key) => key in changes)) sync(); });
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area !== 'local' || !KEPT.some((key) => key in changes)) return;
+  if (changes.enabled && !changes.enabled.newValue) handOver();
+  sync();
+});
 chrome.debugger.onDetach.addListener(({ tabId }, reason) => {
   attached.delete(tabId);
   looks.delete(tabId);
@@ -260,7 +314,7 @@ chrome.debugger.onEvent.addListener(({ tabId }, method, { type, message } = {}) 
   else for (const domain of ['Fetch', 'Network']) chrome.debugger.sendCommand({ tabId }, `${domain}.disable`).catch(() => {});
 });
 chrome.runtime.onMessage.addListener((m, _, reply) => {
-  if (m === 'status') chrome.storage.local.get('held').then(({ held }) => reply({ connected: !!port && ours && !held, held: !!held, lastError, build: BUILD, mismatch: mismatch(), agreement: AGREEMENT }));
+  if (m === 'status') chrome.storage.local.get('held').then(({ held }) => reply({ connected: !!port && ours && !held, held: !!held, lastError, build: BUILD, mismatch: mismatch(), agreement: AGREEMENT, driving: attached.size > 0 }));
   if (m === 'reconnect') chrome.storage.local.remove('held').then(sync).then(() => reply({ ok: true }));
   if (m === 'agentTabs') agentTabs().then(reply);
   if (m?.takeOver) takeOver(m.takeOver).then(() => reply(true));
@@ -414,7 +468,7 @@ async function approved(tabId, s) {
 }
 
 async function same(tabId, s, doc) {
-  if ((await approved(tabId, s)).loaderId !== doc.loaderId) throw new Error('the page changed during the call; look again');
+  if ((await approved(tabId, s)).loaderId !== doc.loaderId) throw changed('a new document loaded');
 }
 
 const world = async (tabId, doc) => (await cdp(tabId, 'Page.createIsolatedWorld', { frameId: doc.id, worldName: 'bwork' })).executionContextId;
@@ -431,7 +485,7 @@ async function lookWorld(tabId, doc) {
 async function script(tabId, s, doc, body, byValue = true, context) {
   const expression = `(()=>{if(!(${allowed})(location.href,${JSON.stringify(s.sites)}))return 'bwork:left';${body}})()`;
   const r = await cdp(tabId, 'Runtime.evaluate', { expression, contextId: context ?? await world(tabId, doc), returnByValue: byValue, awaitPromise: true });
-  if (r.result?.value === 'bwork:left') { await same(tabId, s, doc); throw new Error('the page changed during the call; look again'); }
+  if (r.result?.value === 'bwork:left') { await same(tabId, s, doc); throw changed('its address changed'); }
   return r;
 }
 
@@ -458,11 +512,11 @@ async function held(tabId, act) {
   }
 }
 
-const changed = () => new Error('the page changed during the call; look again');
+const changed = (how) => new Error(`the page changed during the call (${how}); look again`);
 
 function within(question, ms = 2000) {
   let timer;
-  const late = new Promise((_, no) => { timer = setTimeout(() => no(changed()), ms); });
+  const late = new Promise((_, no) => { timer = setTimeout(() => no(new Error(`the page did not answer a check within ${ms / 1000} seconds, so it may be leaving; look again`)), ms); });
   return Promise.race([question, late]).finally(() => clearTimeout(timer));
 }
 
@@ -479,8 +533,20 @@ async function forget(tabId, s) {
 }
 
 const FRAME = 1500;
+const STALLED = 250;
 
 const draw = (tabId) => Promise.race([chrome.debugger.sendCommand({ tabId }, 'Page.captureScreenshot', { format: 'jpeg', quality: 1, optimizeForSpeed: true }).catch(() => {}), sleep(FRAME)]);
+
+async function drawing(tabId, work, patience = 40) {
+  let done = false;
+  const end = () => { done = true; };
+  const over = work.then(end, end);
+  for (let i = 0; i < 5 && !done; i++) {
+    await Promise.race([over, sleep(i ? 40 : patience)]);
+    if (!done) await Promise.race([over, draw(tabId)]);
+  }
+  return work;
+}
 
 const MOVES = ['Fetch.requestPaused', 'Page.frameRequestedNavigation', 'Page.frameStartedLoading'];
 
@@ -518,7 +584,7 @@ async function input(tabId, s, doc, send) {
   try {
     return await held(tabId, async () => {
       await within(forget(tabId, s));
-      if ((await entry(tabId, s)) !== before) throw changed();
+      if ((await entry(tabId, s)) !== before) throw changed('its place in the tab\'s history moved');
       return send();
     });
   } catch (e) {
@@ -540,6 +606,7 @@ async function clearOfFrames(tabId, doc, [x, y]) {
   const hit = await cdp(tabId, 'DOM.getNodeForLocation', { x: Math.round(x + view.pageX), y: Math.round(y + view.pageY) });
   const { node } = await cdp(tabId, 'DOM.describeNode', { backendNodeId: hit.backendNodeId });
   if (hit.frameId !== doc.id || FRAMES.includes(node.nodeName)) throw inFrame();
+  return view.clientWidth;
 }
 
 async function focusOutsideFrames(tabId, s) {
@@ -697,36 +764,46 @@ async function on(tabId, objectId, fn, ...values) {
   return r.result.value;
 }
 
-const CLICKABLE = `async function(){const e=this.nodeType===3?this.parentElement:this;const frame=()=>new Promise(r=>{requestAnimationFrame(()=>r());setTimeout(r,100)});
-if(e.matches(':disabled')||e.closest('[aria-disabled=true]'))return 'disabled';e.scrollIntoView({block:'center',inline:'center',behavior:'instant'});await frame();const a=e.getBoundingClientRect();await frame();const r=e.getBoundingClientRect();
+const NAP = 'const nap=(ms)=>new Promise((r)=>{const c=new MessageChannel(),end=performance.now()+ms;c.port1.onmessage=()=>performance.now()<end?c.port2.postMessage(0):(c.port1.close(),r());c.port2.postMessage(0)});';
+const UNDRAWN = 'not drawn';
+const CLICKABLE = `async function(drawn){${NAP}if(document.hidden&&!drawn)return '${UNDRAWN}';const e=this.nodeType===3?this.parentElement:this;const wait=drawn?100:${STALLED};const frame=()=>new Promise(r=>{requestAnimationFrame(()=>r(true));(document.hidden?nap(wait):new Promise(d=>setTimeout(d,wait))).then(()=>r(false))});
+if(e.matches(':disabled')||e.closest('[aria-disabled=true]'))return 'disabled';e.scrollIntoView({block:'center',inline:'center',behavior:'instant'});if(!await frame()&&!drawn)return '${UNDRAWN}';const a=e.getBoundingClientRect();await frame();const r=e.getBoundingClientRect();
 if(a.x!==r.x||a.y!==r.y||a.width!==r.width||a.height!==r.height)return 'still moving';if(!r.width&&!r.height)return 'not visible';
 const controls='a[href],button,input,select,textarea,label,summary,[role=button],[role=link],[role=tab],[role=menuitem]';const own=e.closest(controls);
 const labelled=h=>!!e.labels&&[...e.labels].some(l=>l.contains(h));
 const same=h=>!!h&&(labelled(h)||((h===e||e.contains(h)||!!own?.contains(h))&&h.closest(controls)===own));
 const at=(fx,fy)=>[r.left+r.width*fx,r.top+r.height*fy];
-const [x,y]=at(.5,.5),h=document.elementFromPoint(x,y);if(!h||h===e||e.contains(h)||h.shadowRoot||same(h))return [x,y];
+const [x,y]=at(.5,.5),h=document.elementFromPoint(x,y);if(!h)return 'outside the view';if(h===e||e.contains(h)||h.shadowRoot||same(h))return [x,y];
 for(const [fx,fy] of [[.25,.25],[.75,.25],[.25,.75],[.75,.75]]){const p=at(fx,fy);if(same(document.elementFromPoint(...p)))return p}
 return 'covered by another element'}`;
 
 async function actionable(tabId, s, sel) {
   const end = Date.now() + 5000;
+  let drawn = false;
   for (;;) {
     const { objectId, doc } = await element(tabId, s, sel);
-    const at = await on(tabId, objectId, CLICKABLE);
-    if (typeof at !== 'string') return { at, doc };
+    const asked = on(tabId, objectId, CLICKABLE, drawn);
+    const at = await (drawn ? drawing(tabId, asked) : asked);
+    if (typeof at !== 'string') return { at, doc, drawn };
+    if (at === UNDRAWN) {
+      drawn = true;
+      await draw(tabId);
+      continue;
+    }
     if (Date.now() > end) throw new Error(`${sel} is ${at}`);
     await sleep(50);
   }
 }
 
-async function press(tabId, s, doc, at) {
+async function press(tabId, s, { doc, at, drawn }) {
+  const width = await clearOfFrames(tabId, doc, at);
   const mouse = async (type) => {
     await within(live(s, tabId));
     return cdp(tabId, 'Input.dispatchMouseEvent', { type, x: at[0], y: at[1], button: type === 'mouseMoved' ? 'none' : 'left', clickCount: 1 });
   };
   await input(tabId, s, doc, async () => {
-    await mouse('mouseMoved');
-    await within(clearOfFrames(tabId, doc, at));
+    await drawing(tabId, mouse('mouseMoved'), drawn ? 40 : STALLED);
+    if ((await within(clearOfFrames(tabId, doc, at))) !== width) throw changed('its layout width is another one');
     const landed = await arrival(tabId, doc, 'pointerdown');
     s.stage = 1;
     s.sent = 'press';
@@ -902,9 +979,7 @@ const TOOLS = {
     const tab = await target(args, s);
     await attach(tab.id, s);
     await single(tab.id, s, args.target, false);
-    const { at, doc } = await actionable(tab.id, s, args.target);
-    await clearOfFrames(tab.id, doc, at);
-    await press(tab.id, s, doc, at);
+    await press(tab.id, s, await actionable(tab.id, s, args.target));
     await stayed(tab.id, s);
     return 'clicked';
   },

@@ -4,6 +4,7 @@ const send = (message) => chrome.runtime.sendMessage(message);
 const within = (promise, ms) => Promise.race([promise, new Promise((_, no) => setTimeout(() => no(new Error('no answer yet, so it is not confirmed')), ms))]);
 let shown = null;
 let turn = 0;
+let drawn = 0;
 
 function say(text, bad = false) {
   $('result').textContent = text;
@@ -27,20 +28,22 @@ async function render() {
     s.enabled &&= s.agreed;
     s.agreement = status.agreement;
   } catch (e) {
-    if (mine !== turn) return;
+    if (mine < drawn) return;
+    drawn = mine;
     shown = null;
     $('state').textContent = 'Cannot read the settings. What is in effect is unknown.';
     $('power').textContent = 'Switch off';
     $('power').removeAttribute('aria-busy');
     return;
   }
-  if (mine !== turn) return;
+  if (mine < drawn) return;
+  drawn = mine;
   const before = shown;
   shown = s;
   const unreachable = s.enabled && !status.connected && !status.mismatch;
   $('retry').textContent = status.held ? 'Try here again' : 'Retry bwork';
   $('build').textContent = `build ${status.build}`;
-  const state = !s.enabled ? 'OFF. The agent gets nothing.' : status.held ? 'ON, NOT connected: another browser, profile or extension copy has the bridge. Switch it off first.' : status.mismatch ? `ON, but refusing every call: ${status.mismatch}.` : status.connected ? 'ON. Connected to bwork.' : status.lastError.startsWith('waiting') ? 'ON. Waiting for bwork.' : `ON, but bwork is not reachable: ${status.lastError}`;
+  const state = !s.enabled ? 'OFF. The agent gets nothing.' : status.held ? 'ON, NOT connected: another browser, profile or extension copy has the bridge. Switch it off first.' : status.mismatch ? `ON, but refusing every call: ${status.mismatch}.` : status.connected ? `ON. Connected to bwork${status.driving ? ', driving a tab' : ''}.` : status.lastError.startsWith('waiting') ? 'ON. Waiting for bwork.' : `ON, but bwork is not reachable: ${status.lastError}`;
   if ($('state').textContent !== state) $('state').textContent = state;
   $('power').textContent = s.enabled ? 'Switch off' : s.agreed ? 'Switch on' : 'Agree and switch on';
   $('agreement').hidden = s.agreed;

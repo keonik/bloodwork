@@ -33,7 +33,7 @@ In the extension's storage on your computer, not synced:
 | the last five files sent: name, site, time, and whether it is certain the page got it | five newer ones |
 | a random number for this browser profile, and two marks saying whether another profile has or had the bridge | you remove the extension |
 
-In memory only: which tabs, window and group are the agent's, when each was last used, and which page the agent last typed on. Chrome clears it when it restarts or the extension updates.
+In memory only: which tabs, window and group are the agent's, when each was last used, and which page the agent last typed on. It is cleared when you switch off, when Chrome restarts and when the extension updates.
 
 `bwork` keeps the random number and an empty lock file in `~/.cache/bwork/`, next to the socket. The bridge writes no page content to disk. Your agent may keep its own logs.
 

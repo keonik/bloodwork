@@ -193,11 +193,12 @@ try {
     check((await popup("chrome.storage.local.get('enabled').then(x=>x.enabled)")) === false, `${how}: the bridge is off`);
     await settings({ enabled: true });
     await sleep(1500);
-    const seen = await small('look');
-    check(seen.ok && seen.text.includes('button "Go"'), `${how}: look works without another goto`, seen.text);
+    const lost = await small('look');
+    check(!lost.ok && lost.text.includes('goto opens a new one'), `${how}: its tab is no longer the agent's`, lost.text);
+    const seen = await small('goto', { url });
     const used = await small('fill', { ref: ref(seen.text, 'textbox "User"'), text: 'bo' });
     const went = await small('click', { ref: ref(seen.text, 'button "Go"') });
-    check(used.ok && went.ok && went.text.includes('hello bo on Free'), `${how}: and its refs are clicked`, `${used.text} ${went.text}`);
+    check(used.ok && went.ok && went.text.includes('hello bo on Free'), `${how}: and a new one works`, `${used.text} ${went.text}`);
   }
 
   const offers = (said) => said.text.match(/<page-([0-9a-f]{8})>\n([\s\S]*?)\n<\/page-\1>/)?.[2].split('\n') ?? [];

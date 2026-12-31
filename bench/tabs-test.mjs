@@ -160,6 +160,30 @@ try {
   const rows = (await call('tabs_list')).text.split('\n').filter((l) => l.includes('\tagent\t'));
   const shown = (await pages()).filter((n) => n !== 'person');
   check((await read('c9')) && (await read('c10')) && rows.length === shown.length && shown.length === 8, 'two opened at once at the limit: none is dropped from the agent\'s list and eight stay', `${rows.length} listed, ${shown.join()}`);
+
+  const enable = (enabled) => popup(`chrome.storage.local.set({enabled:${enabled}})`);
+  const cancel = () => inWorker(`(async()=>{for(const t of await chrome.debugger.getTargets())if(t.attached&&t.tabId){await chrome.debugger.detach({tabId:t.tabId}).catch(()=>{});chrome.debugger.onDetach.dispatch({tabId:t.tabId},'canceled_by_user')}})()`);
+  for (const [how, cut, pause] of [['switched off', () => enable(false), 1500], ['switched off and on at once', () => enable(false), 0], ['Cancel on the debugging bar', cancel, 1500]]) {
+    await reset();
+    for (const name of ['x1', 'x2', 'x3']) await open(name);
+    const old = await popup(`chrome.tabs.get(${ids.get('x1')}).then((t)=>t.windowId)`);
+    await cut();
+    await sleep(pause);
+    const shut = pause ? await popup("chrome.storage.local.get('enabled').then((s)=>s.enabled)") : false;
+    check(shut === false && (await pages()).filter((n) => /^x\d$/.test(n)).length === 3, `${how}: the bridge is off and the tabs stay open`, `${shut} ${await here()}`);
+    await enable(true);
+    for (let i = 0; i < 40 && !(await call('tabs_list')).ok; i++) await sleep(250);
+    const list = (await call('tabs_list')).text;
+    check(!list.includes('\tagent\t'), `${how}, then on: none is the agent's`, list);
+    const tries = [];
+    for (const name of ['x1', 'x2', 'x3']) tries.push(await call('tab_click', { tab: ids.get(name), target: '#plain' }));
+    check(tries.every((t) => !t.ok && t.text.includes("not one of the agent's tabs")), `${how}, then on: a click on each is refused`, tries.map((t) => t.text).join());
+    const grouped = await popup(`Promise.all([${['x1', 'x2', 'x3'].map((n) => ids.get(n))}].map((id)=>chrome.tabs.get(id).then((t)=>t.groupId))).then(String)`);
+    check(grouped === '-1,-1,-1', `${how}: they are out of the bwork group`, grouped);
+    await open('fresh');
+    const made = await popup(`chrome.tabs.get(${ids.get('fresh')}).then((t)=>t.windowId)`);
+    check((await read('fresh')) && made !== old && (await call('tabs_list')).text.split('\tagent\t').length === 2, `${how}, then on: a tab it opens is its only one, in a window of its own`, `${made} ${old}`);
+  }
 } finally {
   ws?.close();
   browser.kill();

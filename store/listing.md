@@ -26,8 +26,8 @@ What you control
 - It is off until you agree to where page content goes and switch it on.
 - It works only on the sites in your list. A page in the agent's tab cannot move to a site off the list.
 - Your own tabs are closed to it unless you open them, and then only those on listed sites.
-- The toolbar badge, a red border on the page and Chrome's own debugging bar show when it is driving. Cancel on that bar switches it off.
-- You can take a tab over at any time.
+- The dot on the toolbar icon, a red border on the page and Chrome's own debugging bar show when it is driving. Cancel on that bar switches it off.
+- You can take a tab over at any time. Switching off hands you all of the agent's tabs.
 
 What it does not do
 - It gives the agent no way to run scripts, or to read cookies or saved passwords.

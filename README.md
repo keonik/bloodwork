@@ -277,6 +277,11 @@ Off unless you ask (`--shot DIR`). Screencast frames are piped to ffmpeg (`h264_
 
 Unreleased
 
+- Changed: a call refused because the page changed says which check refused it: the document, the address, the history, the layout width, or no answer in time.
+- Fixed: switching the bridge off and on again at once could leave it on without a connection, and the popup could keep showing an old state while `bwork` was slow to answer.
+- Changed: the toolbar icon keeps its face. A dot on it shows the state instead of a badge: a green ring for on, a green dot while a tab is driven, orange while your own tabs are open to the agent. `!` stays for trouble, and the popup says when a tab is driven.
+- Changed: switching the bridge off, or Cancel on Chrome's debugging bar, hands all of the agent's tabs to you. Switched on again, the agent opens new ones.
+- Fixed: in `--browser real`, a click in a background tab took 6 to 7 seconds and now takes about 0.3, and the first click in a new background tab reaches its target at any page zoom. Reload the extension and rebuild `bwork` together.
 - Added: [store/](store/README.md) holds what the Chrome Web Store asks for and a script that packs the zip. Nothing is in the store yet.
 - Changed: the popup says where page content goes and asks you to agree once before the bridge can be switched on, also if you had it on already. The extension no longer asks for the `tabs` permission.
 - **Breaking:** in `--browser real`, the extension and `bwork` refuse each other when one is too old to know a rule the other relies on, and say which to update. Rebuild `bwork`, reload the extension and restart the agent once.

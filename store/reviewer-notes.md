@@ -26,7 +26,7 @@ WITH BWORK, on an Apple silicon Mac. No account or payment is needed.
 6. Click its only link, which leads to another site:
    $B bridge tab_click tab=N target=a
    The answer says that the site is not on the allow list, and the page stays where it is.
-7. Press "Switch off" in the popup and repeat step 5. It is refused.
+7. Press "Switch off" in the popup and repeat step 5. It is refused. The tab stays open, leaves the red group and is yours: switching on again does not give it back to the program.
 8. To remove bwork: $B uninstall
 
 WHERE TO LOOK IN THE CODE (not minified)
