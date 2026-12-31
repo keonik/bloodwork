@@ -40,10 +40,10 @@ This verdict does not rest on speed against other tools, which is not measured.
 
 | number | state | one sentence for the screen |
 |---|---|---|
-| Click in a background tab, 6,842 → 294 ms (medians of 24 and 40) | **holds**: the later extension is c32254a's; the earlier one, `5ad5c8b`, was never released | "A click in a background tab: from 6.8 seconds to 0.3." |
+| Click in a background tab, 6,842 → 294 ms (medians of 24 and 40) | **holds**: the later extension is c32254a's; the earlier build, `1d33383` (pull request 32, the same code as main's `5ad5c8b`), was never released | "A click in a background tab: from 6.8 seconds to 0.3." |
 | The same click on a real Chrome on a MacBook, 0.26 to 0.29 s (10 clicks) | holds as a second check; no earlier figure there, so never pair it with 6,842 | "On a MacBook with Google Chrome: 0.28 seconds." |
 | Click in a tab in view, headless, 130 → 130 ms (30 each) | holds | "Ordinary clicks did not change." |
-| Click in the front tab of a window out of view, 151.5 → 286.5 ms (8 and 40) | holds; **slower**, and not in the pull request's table | "One case got slower: 0.15 to 0.29 seconds." |
+| Click in the front tab of a window out of view, about 0.3 s (297 ms, 32 clicks) | holds; **no earlier figure**, so say neither faster nor slower | none |
 | Binary, 3.4 MB | holds *(release)*; the exact size depends on the build (3,387,394 in the README, 3,420,450 here) | "One 3.4 MB program." |
 | Loading a post, 117.8 s against Claude in Chrome's 88.9 s | **older (before c32254a)** | "In an earlier trial, loading a post took longer: 118 seconds against 89." |
 | Comments task, 36.7 s against 40.7 s | **older (before c32254a)** | "In an earlier trial, reading comments took about the same time." |
@@ -103,11 +103,14 @@ Screen: **"Off until you switch it on, only your sites, and no script or cookie 
 
 **Bloodwork against itself** ([pull request 33](https://github.com/keonik/bloodwork/pull/33)): wall time of the whole `bwork bridge tab_click` command on a one-button local page, one Mac, one downloaded Chromium 159.0.8154.112, versions alternating over 4 rounds, load 1.4 to 4.5, one warm-up click dropped per launch.
 
-| click | before (`5ad5c8b`) | after (`c32254a`'s extension) |
+| click | before (`1d33383`) | after (`c32254a`'s extension) |
 |---|---|---|
 | in a tab behind another tab | 6,842 ms (n=24, 6,749 to 7,017) | **294 ms** (n=40, 262 to 389) |
 | in a tab in view, headless, first round left out | 130 ms (n=30) | 130 ms (n=30) |
-| in the front tab of a window out of view | 151.5 ms (n=8, 147 to 162) | 286.5 ms (n=40, 152 to 355) |
+| in the front tab, first two after opening, window still in view | 151.5 ms (n=8) | 157 ms (n=8) |
+| in the front tab, window out of view | not measured | 297 ms (n=32) |
+
+The run also had a third build, `1a1bcab`, an earlier commit of pull request 33: its front tab out of view took 285 ms (n=32). It is not the "before" of any figure here. Whether the window was in view was read after each series, not at each click; the two front-tab groups are split by the jump in the times.
 
 "Background" means behind the selected tab of the agent's window. The window itself was out of view in that run, so it says nothing about a visible window. On a real Google Chrome 159 on a MacBook, with the same extension code, 10 background clicks took 0.26 to 0.29 s and a visible front-tab click 0.141 s (median).
 
