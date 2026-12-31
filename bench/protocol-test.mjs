@@ -127,9 +127,9 @@ async function takenOver(s) {
   return { said: said.text, labels: await s.labels() };
 }
 
-const FAKE_HOST = (home) => `const fs = require('fs');
+const FAKE_HOST = (greeting) => (home) => `const fs = require('fs');
 const send = (m) => { const b = Buffer.from(JSON.stringify(m)); const n = Buffer.alloc(4); n.writeUInt32LE(b.length); process.stdout.write(Buffer.concat([n, b])); };
-send({ bridge: 'yours', host: '0.0.1', previous: '' });
+${greeting}
 setTimeout(() => send({ id: 7, tool: 'tab_open', args: { url: ${JSON.stringify(url)} } }), 300);
 let kept = Buffer.alloc(0);
 process.stdin.on('data', (d) => { kept = Buffer.concat([kept, d]); while (kept.length >= 4 && kept.length >= 4 + kept.readUInt32LE(0)) { const n = kept.readUInt32LE(0); fs.appendFileSync(${JSON.stringify(path.join(home, 'heard'))}, kept.subarray(4, 4 + n) + '\\n'); kept = kept.subarray(4 + n); } });
@@ -182,8 +182,17 @@ const scenes = {
     check(!said.ok && said.text.includes('bwork is too old for this extension. Update bwork') && (await s.tabs()).length === 0, 'a newer extension that dropped this number refuses, with the fix', said.text);
     return s;
   },
+  async silenthost() {
+    const s = await session(variant([]), FAKE_HOST(''));
+    await sleep(500);
+    const heard = readFileSync(path.join(s.home, 'heard'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+    const reply = heard.find((m) => m.id === 7);
+    check(reply?.error?.includes('Update bwork') && (await s.tabs()).length === 0, 'a host that never says it has the bridge is refused as one with no number', JSON.stringify(heard));
+    check((await s.state()) === 'ON. Waiting for bwork.', 'and the popup still says it is waiting', await s.state());
+    return s;
+  },
   async oldhost() {
-    const s = await session(variant([]), FAKE_HOST);
+    const s = await session(variant([]), FAKE_HOST("send({ bridge: 'yours', host: '0.0.1', previous: '' });"));
     await sleep(500);
     const heard = readFileSync(path.join(s.home, 'heard'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
     const reply = heard.find((m) => m.id === 7);
