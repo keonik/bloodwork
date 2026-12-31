@@ -24,6 +24,7 @@ As of 2026-12-30 at `keonik/bloodwork@0dd673e`. All run from the repo root after
 | `bench/protocol-test.mjs` | an extension or a `bwork` too old for the other refused | what `bridge-test.mjs` needs |
 | `bench/store-test.mjs` | the store zip, unpacked, beside the unpacked copy, and tabs whose address Chrome hides | what `bridge-test.mjs` needs, `openssl` |
 | `bench/popup-test.mjs` | the popup, and that `extension/` is stamped with its build | what `bridge-test.mjs` needs |
+| `bench/icon-test.mjs` | the dot on the toolbar icon in every state, after a restarted worker and after Cancel | what `bridge-test.mjs` needs |
 | `bench/upload-test.mjs` | files from the upload folder, and every way out of it refused | what `bridge-test.mjs` needs |
 | `bench/steps-test.mjs` | several steps in one call | what `bridge-test.mjs` needs |
 | `bench/engine-test.mjs [bwork]` | only `--browser blood-browser` picks Blood Browser | `bwork install blood-browser`, Chrome or Chromium, Node 22+ |

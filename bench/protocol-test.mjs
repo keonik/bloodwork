@@ -138,7 +138,7 @@ process.stdin.on('end', () => process.exit(0));`;
 const scenes = {
   async same() {
     const s = await session(variant([]));
-    check((await s.call('tab_open', { url })).ok && (await s.state()) === 'ON. Connected to bwork.', 'the same number on both sides works', await s.state());
+    check((await s.call('tab_open', { url })).ok && (await s.state()) === 'ON. Connected to bwork, driving a tab.', 'the same number on both sides works', await s.state());
     const over = await takenOver(s);
     check(over.said.includes("not one of the agent's tabs") && over.labels.every((l) => l === 'Mine'), 'small mode leaves a tab taken over alone', JSON.stringify(over));
     const old = await s.raw({ id: 5, tool: 'tab_open', args: { url } });
@@ -173,7 +173,7 @@ const scenes = {
   },
   async newer() {
     const s = await session(variant(numbered(2, 1)));
-    check((await s.call('tab_open', { url })).ok && (await s.state()) === 'ON. Connected to bwork.', 'a newer extension that still knows this number works', await s.state());
+    check((await s.call('tab_open', { url })).ok && (await s.state()) === 'ON. Connected to bwork, driving a tab.', 'a newer extension that still knows this number works', await s.state());
     return s;
   },
   async dropped() {

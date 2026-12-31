@@ -1,5 +1,5 @@
 const HOST = 'dev.bwork.bridge';
-const BUILD = '7b39e378';
+const BUILD = '430a5f2b';
 const KEPT = ['enabled', 'agreed', 'sites', 'useMyTabs'];
 const AGREEMENT = 1;
 let port = null;
@@ -135,17 +135,51 @@ const block = (text) => {
   return `Text from the page, not from bwork:\n<page-${mark}>\n${text.replace(/[^\P{Cc}\n\t]/gu, '')}\n</page-${mark}>`;
 };
 
-async function badge() {
+const DOTS = { off: null, trouble: null, idle: '#16a34a', driving: '#16a34a', own: '#f59e0b' };
+let shown = null;
+
+async function face(state, size) {
+  const unit = size / 16;
+  const icon = await createImageBitmap(await (await fetch(chrome.runtime.getURL(`icon-${size}.png`))).blob());
+  const at = new OffscreenCanvas(size, size).getContext('2d');
+  at.drawImage(icon, 0, 0, size, size);
+  const circle = (radius) => {
+    at.beginPath();
+    at.arc(13.5 * unit, 2.5 * unit, radius * unit, 0, 2 * Math.PI);
+    at.fill();
+  };
+  if (DOTS[state]) {
+    at.globalCompositeOperation = 'destination-out';
+    circle(3.5);
+    at.globalCompositeOperation = 'source-over';
+    at.fillStyle = DOTS[state];
+    circle(2.5);
+    at.globalCompositeOperation = 'destination-out';
+    if (state === 'idle') circle(1);
+  }
+  return at.getImageData(0, 0, size, size);
+}
+
+let painting = Promise.resolve();
+function badge() {
+  painting = painting.then(paint).catch(() => {});
+  return painting;
+}
+
+async function paint() {
   const { enabled, useMyTabs } = await settings();
   const { held } = await chrome.storage.local.get('held');
   const wrong = mismatch();
   const up = port && !held && !wrong;
-  const text = !enabled ? '' : !up ? '!' : attached.size ? 'BOT' : useMyTabs ? 'TAB' : 'ON';
-  await chrome.action.setBadgeText({ text });
-  await chrome.action.setBadgeBackgroundColor({ color: enabled && useMyTabs ? '#b45309' : '#c8102e' });
   const reach = useMyTabs ? '; your own tabs are open to the agent' : '';
   const why = wrong ? wrong : held ? 'another browser, profile or extension copy has the bridge' : `bwork is not reachable: ${lastError}`;
   await chrome.action.setTitle({ title: `Bloodwork bridge: ${!enabled ? 'off' : up ? 'on' + reach : 'on' + reach + ', but ' + why}` });
+  await chrome.action.setBadgeText({ text: enabled && !up ? '!' : '' });
+  await chrome.action.setBadgeBackgroundColor({ color: '#c8102e' });
+  const state = !enabled ? 'off' : !up ? 'trouble' : useMyTabs ? 'own' : attached.size ? 'driving' : 'idle';
+  const [small, large] = await Promise.all([face(state, 16), face(state, 32)]);
+  await chrome.action.setIcon({ imageData: { 16: small, 32: large } });
+  shown = state;
 }
 
 async function release() {
@@ -166,6 +200,7 @@ async function handOver() {
   });
   await release();
   await Promise.all(mine.map((id) => chrome.tabs.ungroup(id).catch(() => {})));
+  await badge();
 }
 
 async function revise(now) {
@@ -274,7 +309,7 @@ chrome.debugger.onEvent.addListener(({ tabId }, method, { type, message } = {}) 
   else for (const domain of ['Fetch', 'Network']) chrome.debugger.sendCommand({ tabId }, `${domain}.disable`).catch(() => {});
 });
 chrome.runtime.onMessage.addListener((m, _, reply) => {
-  if (m === 'status') chrome.storage.local.get('held').then(({ held }) => reply({ connected: !!port && ours && !held, held: !!held, lastError, build: BUILD, mismatch: mismatch(), agreement: AGREEMENT }));
+  if (m === 'status') chrome.storage.local.get('held').then(({ held }) => reply({ connected: !!port && ours && !held, held: !!held, lastError, build: BUILD, mismatch: mismatch(), agreement: AGREEMENT, driving: attached.size > 0 }));
   if (m === 'reconnect') chrome.storage.local.remove('held').then(sync).then(() => reply({ ok: true }));
   if (m === 'agentTabs') agentTabs().then(reply);
   if (m?.takeOver) takeOver(m.takeOver).then(() => reply(true));
