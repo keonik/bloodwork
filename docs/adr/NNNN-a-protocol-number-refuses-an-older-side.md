@@ -13,7 +13,7 @@ Chrome updates a store extension by itself and `bwork` is updated by hand, so th
 ## Rules
 
 - `PROTOCOL` goes up, on both sides, only when an older other side would do something wrong rather than refuse.
-- No number counts as older.
+- No number counts as older, also when a call arrives before the host has said anything.
 - `pass_on` refuses an older extension, and a caller whose number is not the host's. `bridge_call` asks an unknown host for its number before sending a call.
 - `mismatch` refuses a host below `OLDEST`. Raise `OLDEST` only when serving that host is unsafe.
 - Publish the extension first, let Chrome roll it out, then release `bwork`.
