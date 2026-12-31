@@ -1,5 +1,3 @@
-// One fresh Claude Code session on the signed-in subscription: no built-in tools, no settings,
-// CLAUDE.md or memory, an empty directory, and only the MCP server given.
 import { spawn } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 

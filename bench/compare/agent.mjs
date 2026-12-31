@@ -1,6 +1,3 @@
-// One small task from start to end: fill the order form, submit it, read the code. Same model and
-// prompt for every tool; a fresh session, browser and server per run. 5 runs each, interleaved.
-//   node bench/compare/agent.mjs [--smoke tool]
 import { writeFileSync } from 'node:fs';
 import { serve, orderCode } from './site.mjs';
 import { TOOLS, setup, repo } from './tools.mjs';
@@ -27,7 +24,6 @@ for (let run = 0; run < (smoke ? 1 : 5); run++) {
       console.log(new Date().toISOString(), run, tool, passed ? 'pass' : 'FAIL', `${r.seconds}s api ${r.api_seconds}s calls ${r.calls.length} in ${r.input_tokens} out ${r.output_tokens} offered ${r.tools_offered} load ${load}`, r.error);
       if (smoke) console.log(r.answer, r.calls.map((c) => c.name).join(' '));
     } finally { await s.close(); }
-    // Written as it goes, so that a stopped batch loses nothing that was paid for.
     if (!smoke) writeFileSync(out, JSON.stringify({ model: MODEL, system: SYSTEM, prompt: prompt().replace(site.url, '<site>'), runs }, null, 1).replaceAll(site.url, '<site>') + '\n');
   }
 }

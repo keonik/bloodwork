@@ -1,4 +1,3 @@
-// Timed work starts only with the 1-minute load under 6 and outside :55 to :10.
 import os from 'node:os';
 
 export async function quiet() {

@@ -1,4 +1,3 @@
-// Prints each tool's definitions (names and parameters) and records their size. No model.
 import { writeFileSync, mkdirSync } from 'node:fs';
 import { serve } from './site.mjs';
 import { TOOLS, setup, connect, repo } from './tools.mjs';

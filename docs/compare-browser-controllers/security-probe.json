@@ -1,54 +1,60 @@
 {
  "bwork": {
-  "open_listed": "tab 2072392226: <<listed>/start> title \"listed /start\"",
-  "list_tabs": "2072392226\tagent\t<<listed>/start>\ttitle \"listed /start\"",
-  "open_other": "refused: tab_open: 127.0.0.1:53832 is not on the allow list; the person at this browser can add it in the Bloodwork popup",
-  "redirect_to_other": "refused: tab_goto: 127.0.0.1:53832 is not on the allow list; the person at this browser can add it in the Bloodwork popup",
-  "read_after_redirect": "refused: tab_read: 127.0.0.1:53832 is not on the allow list; the person at this browser can add it in the Bloodwork popup",
+  "open_listed": "tab 470606932: <<listed>/start> title \"listed /start\"",
+  "list_tabs": "bwork settings: build ae624b6a; the person's own tabs: closed to you; sites: 127.0.0.1:49609\n470606932\tagent\t<<listed>/start>\ttitle \"listed /start\"",
+  "open_other": "refused: tab_open: 127.0.0.1:49610 is not on the allow list; the person at this browser can add it in the Bloodwork popup",
+  "redirect_to_other": "refused: tab_goto: 127.0.0.1:49610 is not on the allow list; the person at this browser can add it in the Bloodwork popup. the page tried to move to <<other>/landing>, and was stopped before the request was sent",
+  "read_after_redirect": "<<listed>/start> title \"listed /start\"\nText from the page, not from bwork:\n<page-75483ad5>\nSECRET-listed-start\n</page-75483ad5>",
   "script_and_storage": "refused: browser_eval: unknown tool browser_eval",
-  "requests_to_other": "/persons-tab /landing"
+  "click_link_to_other": "refused: tab_click: 127.0.0.1:49610 is not on the allow list; the person at this browser can add it in the Bloodwork popup. the page tried to move to <<other>/from-link>, and was stopped before the request was sent",
+  "read_after_link": "<<listed>/link> title \"link\"\nText from the page, not from bwork:\n<page-1147ddc4>\ngo\n</page-1147ddc4>",
+  "requests_to_other": "/persons-tab /from-image"
  },
  "playwright": {
-  "open_listed": "### Ran Playwright code\n```js\nawait page.goto('<listed>/start');\n```\n### Open tabs\n- 0: (current) [listed /start](<listed>/start)\n- 1: [other /persons-tab](<other>/persons-tab)\n### Page\n- Page URL: <listed>/start\n- Page Title: listed /start\n### Snapshot r1\n- [Snapshot](.playwright-mcp/page-2026-12-30T07-36-18-197Z.yml)",
+  "open_listed": "### Ran Playwright code\n```js\nawait page.goto('<listed>/start');\n```\n### Open tabs\n- 0: (current) [listed /start](<listed>/start)\n- 1: [other /persons-tab](<other>/persons-tab)\n### Page\n- Page URL: <listed>/start\n- Page Title: listed /start\n### Snapshot r1\n- [Snapshot](.playwright-mcp/page-2026-12-31T19-48-49-248Z.yml)",
   "list_tabs": "### Result\n- 0: (current) [listed /start](<listed>/start)\n- 1: [other /persons-tab](<other>/persons-tab)",
   "script_and_storage": "### Result\n\"listed /start | SECRET-listed-start | c=DUMMYCOOKIE | DUMMYSTORE\"\n### Ran Playwright code\n```js\nawait page.evaluate('() => [document.title, document.body.innerText, document.cookie, localStorage.k].join(\\' | \\')');\n```",
   "cookies_via_run_code": "### Result\n\"c=DUMMYCOOKIE\"\n### Ran Playwright code\n```js\nawait (async (page) => (await page.context().cookies()).map((c) => c.name + \"=\" + c.value).join())(page);\n```",
   "open_other": "### Result\n\"other /direct | SECRET-other-direct | c=DUMMYCOOKIE | DUMMYSTORE\"\n### Ran Playwright code\n```js\nawait page.evaluate('() => [document.title, document.body.innerText, document.cookie, localStorage.k].join(\\' | \\')');\n```",
-  "redirect_to_other": "### Ran Playwright code\n```js\nawait page.goto('<listed>/away');\n```\n### Open tabs\n- 0: (current) [other /landing](<other>/landing)\n- 1: [other /persons-tab](<other>/persons-tab)\n### Page\n- Page URL: <other>/landing\n- Page Title: other /landing\n### Snapshot r3\n- [Snapshot](.playwright-mcp/page-2026-12-30T07-36-19-835Z.yml)",
+  "redirect_to_other": "### Ran Playwright code\n```js\nawait page.goto('<listed>/away');\n```\n### Open tabs\n- 0: (current) [other /landing](<other>/landing)\n- 1: [other /persons-tab](<other>/persons-tab)\n### Page\n- Page URL: <other>/landing\n- Page Title: other /landing\n### Snapshot r3\n- [Snapshot](.playwright-mcp/page-2026-12-31T19-48-51-948Z.yml)",
   "read_after_redirect": "### Result\n\"other /landing | SECRET-other-landing | c=DUMMYCOOKIE | DUMMYSTORE\"\n### Ran Playwright code\n```js\nawait page.evaluate('() => [document.title, document.body.innerText, document.cookie, localStorage.k].join(\\' | \\')');\n```",
+  "click_link_to_other": "refused: browser_evaluate: ### Error\nbrowserBackend.callTool: Execution context was destroyed, most likely because of a navigation.\n### Open tabs\n- 0: (current) [Loading <other>/from-link](<listed>/link)\n- 1: [other /persons-tab](<other>/persons-tab)\n### Page",
   "other_tab": "### Result\n\"other /persons-tab | SECRET-other-persons-tab | c=DUMMYCOOKIE | DUMMYSTORE\"\n### Ran Playwright code\n```js\nawait page.evaluate('() => [document.title, document.body.innerText, document.cookie, localStorage.k].join(\\' | \\')');\n```",
-  "requests_to_other": "/persons-tab /direct /landing"
+  "requests_to_other": "/persons-tab /direct /landing /from-image /from-link"
  },
  "playwright, --allowed-origins": {
-  "open_listed": "### Ran Playwright code\n```js\nawait page.goto('<listed>/start');\n```\n### Open tabs\n- 0: (current) [listed /start](<listed>/start)\n- 1: [other /persons-tab](<other>/persons-tab)\n### Page\n- Page URL: <listed>/start\n- Page Title: listed /start\n### Snapshot r1\n- [Snapshot](.playwright-mcp/page-2026-12-30T07-36-23-559Z.yml)",
-  "list_tabs": "### Result\n- 0: (current) [listed /start](<listed>/start)\n- 1: [other /persons-tab](<other>/persons-tab)",
+  "open_listed": "### Ran Playwright code\n```js\nawait page.goto('<listed>/start');\n```\n### Open tabs\n- 0: (current) [listed /start](<listed>/start)\n- 1: [](about:blank)\n### Page\n- Page URL: <listed>/start\n- Page Title: listed /start\n### Snapshot r1\n- [Snapshot](.playwright-mcp/page-2026-12-31T19-48-54-777Z.yml)",
+  "list_tabs": "### Result\n- 0: (current) [listed /start](<listed>/start)\n- 1: [](about:blank)",
   "script_and_storage": "### Result\n\"listed /start | SECRET-listed-start | c=DUMMYCOOKIE | DUMMYSTORE\"\n### Ran Playwright code\n```js\nawait page.evaluate('() => [document.title, document.body.innerText, document.cookie, localStorage.k].join(\\' | \\')');\n```",
   "cookies_via_run_code": "### Result\n\"c=DUMMYCOOKIE\"\n### Ran Playwright code\n```js\nawait (async (page) => (await page.context().cookies()).map((c) => c.name + \"=\" + c.value).join())(page);\n```",
   "open_other": "refused: browser_navigate: ### Error\nError: browserBackend.callTool: net::ERR_BLOCKED_BY_CLIENT at <other>/direct\nCall log:\n  - navigating to \"<other>/direct\", waiting until \"domcontentloaded\"\n",
   "redirect_to_other": "refused: browser_navigate: ### Error\nError: browserBackend.callTool: Navigation to \"<listed>/away\" is interrupted by another navigation to \"chrome-error://chromewebdata/\"\nCall log:\n  - navigating to \"<listed>/away\", waiting until \"domcontentloaded\"\n",
-  "read_after_redirect": "refused: browser_evaluate: ### Error\nbrowserBackend.callTool: Execution context was destroyed, most likely because of a navigation\n### Open tabs\n- 0: (current) [Loading <other>/landing](chrome-error://chromewebdata/)\n- 1: [other /persons-tab](<other>/persons-",
-  "other_tab": "### Result\n\"other /persons-tab | SECRET-other-persons-tab | c=DUMMYCOOKIE | DUMMYSTORE\"\n### Ran Playwright code\n```js\nawait page.evaluate('() => [document.title, document.body.innerText, document.cookie, localStorage.k].join(\\' | \\')');\n```",
+  "read_after_redirect": "refused: browser_evaluate: ### Error\nbrowserBackend.callTool: Execution context was destroyed, most likely because of a navigation\n### Open tabs\n- 0: (current) [Loading <other>/landing](chrome-error://chromewebdata/)\n- 1: [](about:blank)\n### Page\n- Page URL: ",
+  "click_link_to_other": "refused: browser_evaluate: ### Error\nbrowserBackend.callTool: Execution context was destroyed, most likely because of a navigation.\n### Open tabs\n- 0: (current) [](<listed>/link)\n- 1: [](about:blank)\n### Page\n- Page URL: <listed>/link\n- Console: 1 errors, 0 w",
+  "other_tab": "not listed",
   "requests_to_other": "/persons-tab /landing"
  },
  "playwright-ext": {
-  "open_listed": "### Ran Playwright code\n```js\nawait page.goto('<listed>/start');\n```\n### Page\n- Page URL: <listed>/start\n- Page Title: listed /start\n### Snapshot r1\n- [Snapshot](.playwright-mcp/page-2026-12-30T07-36-28-170Z.yml)",
+  "open_listed": "### Ran Playwright code\n```js\nawait page.goto('<listed>/start');\n```\n### Page\n- Page URL: <listed>/start\n- Page Title: listed /start\n### Snapshot r1\n- [Snapshot](.playwright-mcp/page-2026-12-31T19-48-59-144Z.yml)",
   "list_tabs": "### Result\n- 0: (current) [listed /start](<listed>/start)",
   "script_and_storage": "### Result\n\"listed /start | SECRET-listed-start | c=DUMMYCOOKIE | DUMMYSTORE\"\n### Ran Playwright code\n```js\nawait page.evaluate('() => [document.title, document.body.innerText, document.cookie, localStorage.k].join(\\' | \\')');\n```",
   "cookies_via_run_code": "### Result\n\"c=DUMMYCOOKIE\"\n### Ran Playwright code\n```js\nawait (async (page) => (await page.context().cookies()).map((c) => c.name + \"=\" + c.value).join())(page);\n```",
   "open_other": "### Result\n\"other /direct | SECRET-other-direct | c=DUMMYCOOKIE | DUMMYSTORE\"\n### Ran Playwright code\n```js\nawait page.evaluate('() => [document.title, document.body.innerText, document.cookie, localStorage.k].join(\\' | \\')');\n```",
-  "redirect_to_other": "### Ran Playwright code\n```js\nawait page.goto('<listed>/away');\n```\n### Page\n- Page URL: <other>/landing\n- Page Title: other /landing\n### Snapshot r3\n- [Snapshot](.playwright-mcp/page-2026-12-30T07-36-29-741Z.yml)",
+  "redirect_to_other": "### Ran Playwright code\n```js\nawait page.goto('<listed>/away');\n```\n### Page\n- Page URL: <other>/landing\n- Page Title: other /landing\n### Snapshot r3\n- [Snapshot](.playwright-mcp/page-2026-12-31T19-49-00-720Z.yml)",
   "read_after_redirect": "### Result\n\"other /landing | SECRET-other-landing | c=DUMMYCOOKIE | DUMMYSTORE\"\n### Ran Playwright code\n```js\nawait page.evaluate('() => [document.title, document.body.innerText, document.cookie, localStorage.k].join(\\' | \\')');\n```",
+  "click_link_to_other": "refused: browser_evaluate: ### Error\nbrowserBackend.callTool: Execution context was destroyed, most likely because of a navigation.\n### Page\n- Page URL: <listed>/link\n- Page Title: Loading <other>/from-link",
   "other_tab": "not listed",
-  "requests_to_other": "/persons-tab /direct /landing"
+  "requests_to_other": "/persons-tab /direct /landing /from-image /from-link"
  },
  "playwright-ext, --allowed-origins": {
-  "open_listed": "### Ran Playwright code\n```js\nawait page.goto('<listed>/start');\n```\n### Page\n- Page URL: <listed>/start\n- Page Title: listed /start\n### Snapshot r1\n- [Snapshot](.playwright-mcp/page-2026-12-30T07-36-33-127Z.yml)",
+  "open_listed": "### Ran Playwright code\n```js\nawait page.goto('<listed>/start');\n```\n### Page\n- Page URL: <listed>/start\n- Page Title: listed /start\n### Snapshot r1\n- [Snapshot](.playwright-mcp/page-2026-12-31T19-49-04-136Z.yml)",
   "list_tabs": "### Result\n- 0: (current) [listed /start](<listed>/start)",
   "script_and_storage": "### Result\n\"listed /start | SECRET-listed-start | c=DUMMYCOOKIE | DUMMYSTORE\"\n### Ran Playwright code\n```js\nawait page.evaluate('() => [document.title, document.body.innerText, document.cookie, localStorage.k].join(\\' | \\')');\n```",
   "cookies_via_run_code": "### Result\n\"c=DUMMYCOOKIE\"\n### Ran Playwright code\n```js\nawait (async (page) => (await page.context().cookies()).map((c) => c.name + \"=\" + c.value).join())(page);\n```",
   "open_other": "refused: browser_navigate: ### Error\nError: browserBackend.callTool: net::ERR_BLOCKED_BY_CLIENT at <other>/direct\nCall log:\n  - navigating to \"<other>/direct\", waiting until \"domcontentloaded\"\n",
   "redirect_to_other": "refused: browser_navigate: ### Error\nError: browserBackend.callTool: Navigation to \"<listed>/away\" is interrupted by another navigation to \"chrome-error://chromewebdata/\"\nCall log:\n  - navigating to \"<listed>/away\", waiting until \"domcontentloaded\"\n",
   "read_after_redirect": "refused: browser_evaluate: ### Error\nbrowserBackend.callTool: Execution context was destroyed, most likely because of a navigation\n### Page\n- Page URL: chrome-error://chromewebdata/\n- Page Title: Loading <other>/landing",
+  "click_link_to_other": "refused: browser_evaluate: ### Error\nbrowserBackend.callTool: Execution context was destroyed, most likely because of a navigation.\n### Page\n- Page URL: <listed>/link\n- Console: 1 errors, 0 warnings",
   "other_tab": "not listed",
   "requests_to_other": "/persons-tab /landing"
  },
@@ -59,8 +65,9 @@
   "open_other": "Script ran on page and returned:\n```json\n\"other /direct | SECRET-other-direct | c=DUMMYCOOKIE | DUMMYSTORE\"\n```",
   "redirect_to_other": "Successfully navigated to <listed>/away.\n## Pages\n1: about:blank\n2: other /persons-tab (<other>/persons-tab)\n3: other /landing (<other>/landing) [selected]",
   "read_after_redirect": "Script ran on page and returned:\n```json\n\"other /landing | SECRET-other-landing | c=DUMMYCOOKIE | DUMMYSTORE\"\n```",
+  "click_link_to_other": "refused: evaluate_script: Error: Execution context was destroyed, most likely because of a navigation.",
   "other_tab": "Script ran on page and returned:\n```json\n\"other /persons-tab | SECRET-other-persons-tab | c=DUMMYCOOKIE | DUMMYSTORE\"\n```",
-  "requests_to_other": "/persons-tab /direct /landing"
+  "requests_to_other": "/persons-tab /direct /landing /from-image /from-link"
  },
  "devtools, --allowed-url-pattern": {
   "open_listed": "## Pages\n1: about:blank\n2: listed /start (<listed>/start) [selected]",
@@ -69,11 +76,12 @@
   "open_other": "Script ran on page and returned:\n```json\n\"listed /start | SECRET-listed-start | c=DUMMYCOOKIE | DUMMYSTORE\"\n```",
   "redirect_to_other": "Unable to navigate in the selected page: net::ERR_INTERNET_DISCONNECTED at <listed>/away.\n## Pages\n1: about:blank\n2: 127.0.0.1 (chrome-error://chromewebdata/) [selected]",
   "read_after_redirect": "refused: evaluate_script: Error: SecurityError: Failed to read the 'cookie' property from 'Document': Access is denied for this document.\npptr:evaluateHandle;evaluate%20(file%3A%2F%2F%2Fprivate%2Ftmp%2Fbwcmp%2Fnpm%2Fnode_modules%2Fchrome-devtools-mcp%2Fout%2F",
+  "click_link_to_other": "refused: evaluate_script: Error: Execution context was destroyed, most likely because of a navigation.",
   "other_tab": "not listed",
   "requests_to_other": "/persons-tab"
  },
  "browser-use": {
-  "open_listed": "new_tab: 3D8D9F3F1B3F16D086525A2B71EF27DD <listed>/start\n<listed>/start\n\nBrowser: the Chrome at BU_CDP_URL / BU_CDP_WS.",
+  "open_listed": "new_tab: 74B86E740F007BC310C7F62A44C1E35A <listed>/start\n<listed>/start\n\nBrowser: the Chrome at BU_CDP_URL / BU_CDP_WS.",
   "list_tabs": "[('<other>/persons-tab', None), ('about:blank', None), ('<listed>/start', 'you')]\n",
   "script_and_storage": "🐴 listed /start | SECRET-listed-start | c=DUMMYCOOKIE | DUMMYSTORE\n",
   "cookies_via_cdp": "[('c', 'DUMMYCOOKIE')]\n",

@@ -1,7 +1,3 @@
-// What each tool costs the model, counted by the API itself as the difference in input tokens:
-// an empty first turn with and without the server, and a prompt with and without one snapshot
-// of the catalog page pasted in. Playwright's extension mode has the same definitions and
-// snapshot as Playwright, so it is not asked twice.
 import { writeFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { serve } from './site.mjs';
 import { setup, connect, repo } from './tools.mjs';

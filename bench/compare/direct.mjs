@@ -1,5 +1,3 @@
-// Time of one tool call, without a model: 5 rounds, each a fresh browser and MCP server, 10 calls
-// of each operation. Tools are interleaved by round. The first call of each is thrown away.
 import { writeFileSync } from 'node:fs';
 import { serve } from './site.mjs';
 import { TOOLS, setup, connect, repo } from './tools.mjs';
@@ -27,7 +25,6 @@ for (let round = 0; round < 5; round++) {
           row.chars[op] = text.length;
         }
       }
-      // Every click has to have arrived, or the click times mean nothing.
       const seen = await ops.read();
       row.clicks_seen = Number(seen.match(/Count (\d+)/)?.[1]);
       rounds.push(row);

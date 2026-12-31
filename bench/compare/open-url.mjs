@@ -1,4 +1,3 @@
-// Opens the last argument as a tab in the running browser whose profile is the first argument.
 import { readFileSync } from 'node:fs';
 
 const [profile, ...rest] = process.argv.slice(2);

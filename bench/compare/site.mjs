@@ -1,5 +1,3 @@
-// The local test site: a product list with a button, and an order form whose result carries a
-// code the agent can only learn by submitting. `orders` records what the server received.
 import http from 'node:http';
 import { createHash } from 'node:crypto';
 

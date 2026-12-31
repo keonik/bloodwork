@@ -1,6 +1,3 @@
-// One throwaway browser and one MCP server per tool, plus a small MCP client. Every tool drives the
-// same Chromium binary, headless, on a profile that is made here and removed afterwards. HOME is
-// pointed into the scratch directory for every server, so none can find a real browser profile.
 import { spawn, execFileSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, readFileSync, existsSync, rmSync, writeFileSync, chmodSync } from 'node:fs';
 import os from 'node:os';
@@ -47,7 +44,6 @@ async function browser(work, env, extension) {
   return { profile, port, cdp, openPage, version, close };
 }
 
-/** Starts the browser for `tool` and says how to start its MCP server. */
 export async function setup(tool, site) {
   const work = mkdtempSync('/tmp/bwc.');
   const home = path.join(work, 'home');
@@ -62,10 +58,9 @@ export async function setup(tool, site) {
     b = await browser(work, env, path.join(repo, 'extension'));
     await sleep(500);
     const popup = await b.openPage(`chrome-extension://${BWORK_EXT}/popup.html`);
-    await popup.run(`document.getElementById('enabled').checked=true;document.getElementById('sites').value=${JSON.stringify(`127.0.0.1:${site.port}`)};document.getElementById('save').click()`);
     await sleep(600);
-    const status = await popup.run(`document.getElementById('status').textContent`);
-    if (!status.includes('Connected')) throw new Error(`bwork bridge: ${status}`);
+    await popup.run(`chrome.storage.local.set(${JSON.stringify({ enabled: true, agreed: 1, sites: [`127.0.0.1:${site.port}`], useMyTabs: false })})`);
+    await sleep(1500);
     await popup.close();
     server = { command: bwork, args: ['mcp', '--browser', 'real'], env };
   } else if (tool === 'playwright-ext') {
@@ -76,8 +71,6 @@ export async function setup(tool, site) {
     const token = await manage.run(`localStorage.getItem('auth-token')`);
     if (!token) throw new Error('no extension token');
     await manage.close();
-    // The server opens the extension's connect page by running "the browser" with its URL. The
-    // browser here is headless and already running, so the URL is handed to it over CDP.
     const shim = path.join(work, 'open-in-running-browser');
     writeFileSync(shim, `#!/bin/sh\nexec "${process.execPath}" "${path.join(repo, 'bench/compare/open-url.mjs')}" "${b.profile}" "$@"\n`);
     chmodSync(shim, 0o755);
@@ -90,7 +83,6 @@ export async function setup(tool, site) {
     if (tool === 'browser-use') {
       const name = `c${path.basename(work).slice(-6)}`;
       server = { command: path.join(deps, 'bu/bin/browser-use'), args: ['--cli-mcp'], env: { ...env, BU_CDP_URL: url, BU_NAME: name, BH_RUNTIME_DIR: work, ANONYMIZED_TELEMETRY: 'false', BROWSER_USE_NO_UPDATE_CHECK: '1' } };
-      // Its daemon outlives the server; only the one this scratch directory started is ended.
       cleanups.push(() => { try { execFileSync('pkill', ['-f', `browser_harness.daemon.*${name}`]); } catch {} });
     }
   }
@@ -104,7 +96,6 @@ export async function setup(tool, site) {
   return { work, browser: b, server, close };
 }
 
-/** A line-delimited JSON-RPC client for an MCP server on stdio. */
 export async function connect({ command, args, env, cwd }) {
   const child = spawn(command, args, { env, cwd, stdio: ['pipe', 'pipe', 'pipe'] });
   let buffer = '', stderr = '', next = 0;
