@@ -337,7 +337,7 @@ try {
     const d = await scene(`unload-${verb}`, '<button id="d">Go</button>', `addEventListener('beforeunload',(e)=>{e.preventDefault();e.returnValue='stay'})`);
     await cdp('Page.enable', {}, d.sessionId);
     call('tab_click', { tab: d.id, target: '#d' });
-    const r = await later(verb, { tab: d.id, url: `${base}/next.html` });
+    const r = await later(verb, { tab: d.id, ...(verb === 'tab_goto' && { url: `${base}/next.html` }) });
     check(!r.ok && r.ms < 8000 && r.text.includes('beforeunload'), `${verb} on a page that asks to stay says so`, `${Math.round(r.ms)} ms ${r.text.trim().slice(0, 200)}`);
     says(call('tab_read', { tab: s }), true, 'results', `${verb} beforeunload: another tab still works`);
     check(!(await cdp('Page.handleJavaScriptDialog', { accept: true }, d.sessionId)).error, `${verb} beforeunload: still the person's to answer`);
