@@ -30,8 +30,8 @@ for (let round = 0; round < 5; round++) {
       rounds.push(row);
       console.log(new Date().toISOString(), round, tool, load, Object.fromEntries(Object.entries(row.ms).map(([k, v]) => [k, [...v].sort((a, b) => a - b)[5]])), 'clicks', row.clicks_seen);
       await client.close();
+      writeFileSync(`${repo}/docs/compare-browser-controllers/direct.json`, JSON.stringify({ when: new Date().toISOString(), rounds }) + '\n');
     } finally { await s.close(); }
   }
 }
 site.close();
-writeFileSync(`${repo}/docs/compare-browser-controllers/direct.json`, JSON.stringify({ when: new Date().toISOString(), rounds }) + '\n');

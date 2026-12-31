@@ -34,6 +34,10 @@ export function claude(prompt, work, server) {
         calls,
         input_tokens: (u.input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0),
         output_tokens: u.output_tokens ?? 0,
+        uncached_input_tokens: u.input_tokens ?? 0,
+        cache_write_tokens: u.cache_creation_input_tokens ?? 0,
+        cache_read_tokens: u.cache_read_input_tokens ?? 0,
+        cost_usd_list_price: done?.total_cost_usd ?? 0,
         answer: done?.result ?? '',
         error: done ? (done.is_error ? `${done.subtype} ${done.result ?? ''}`.slice(0, 300) : '') : `exit ${code} ${stderr.slice(0, 300)}`,
       });
