@@ -75,7 +75,12 @@ try {
   const settings = async (value) => { await popup(`chrome.storage.local.set(${JSON.stringify(value)})`); await sleep(900); };
   await settings({ enabled: true, agreed: 1, sites: [entry], useMyTabs: false });
 
-  const id = (await call('tab_open', { url })).text.match(/tab (\d+)/)?.[1];
+  const openTab = async () => {
+    const before = new Set((await targets()).map((t) => t.targetId));
+    const number = (await call('tab_open', { url })).text.match(/tab (\d+)/)?.[1];
+    return [number, (await targets()).find((t) => !before.has(t.targetId))?.targetId];
+  };
+  let [id, page] = await openTab();
   const steps = (list, tab = id) => call('tab_steps', { tab, steps: list });
   const home = () => call('tab_goto', { tab: id, url });
   const name = async () => (await call('tab_snapshot', { tab: id })).text;
@@ -121,7 +126,10 @@ try {
     await settings({ enabled: false });
     await settings({ enabled: true, agreed: 1, sites: [entry] });
     await sleep(5000);
-    check((await call('tabs_list')).text.split('\n').some((l) => l.startsWith(`${id}\t`) && l.includes(`<${url}>`)), `and the later click never happens (${what})`, (await call('tabs_list')).text);
+    const still = (await targets()).find((t) => t.targetId === page);
+    check(still?.url === url, `and the later click never happens (${what})`, JSON.stringify(still));
+    await cdp('Target.closeTarget', { targetId: page });
+    [id, page] = await openTab();
   }
 
   await home();

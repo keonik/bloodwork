@@ -292,13 +292,15 @@ try {
     check((await popup.run('chrome.declarativeNetRequest.getSessionRules().then(r=>r.length)')) === 0, 'switching off removes the rule', '');
     await settings({ enabled: true });
     await sleep(1500);
-    check((await popup.run('chrome.declarativeNetRequest.getSessionRules().then(r=>r.length)')) === 1, 'switching on holds the agent\'s tabs again', '');
-    await call('tab_goto', { tab: third.id, url: page(`<button id="a" onclick="window.got=window.open('/page?n=signin','signin','width=300,height=300')===null?'blocked':'opened'">sign in</button>`) });
-    await call('tab_click', { tab: third.id, target: '#a' });
-    console.log('popup sign-in in an agent tab:', await third.run('window.got'));
+    check((await popup.run('chrome.declarativeNetRequest.getSessionRules().then(r=>r.length)')) === 0, 'switching on holds none of the tabs from before', '');
+    const later = await agentTab(page('<p>later</p>'));
+    check((await popup.run('chrome.declarativeNetRequest.getSessionRules().then(r=>r.length)')) === 1, 'and a tab opened after it is held', later.said.text);
+    await call('tab_goto', { tab: later.id, url: page(`<button id="a" onclick="window.got=window.open('/page?n=signin','signin','width=300,height=300')===null?'blocked':'opened'">sign in</button>`) });
+    await call('tab_click', { tab: later.id, target: '#a' });
+    console.log('popup sign-in in an agent tab:', await later.run('window.got'));
 
-    await call('tab_goto', { tab: third.id, url: page(`<button id="a" onclick="window.printed=(print(),true)">print</button>`) });
-    console.log('print() in an agent tab:', (await call('tab_click', { tab: third.id, target: '#a' })).text.trim(), 'returned', await third.run('window.printed'));
+    await call('tab_goto', { tab: later.id, url: page(`<button id="a" onclick="window.printed=(print(),true)">print</button>`) });
+    console.log('print() in an agent tab:', (await call('tab_click', { tab: later.id, target: '#a' })).text.trim(), 'returned', await later.run('window.printed'));
   }
   await cdp('Browser.close');
 } finally {

@@ -130,7 +130,7 @@ try {
   says(call('tab_goto', { tab, url: `${base}/away` }), false, 'not on the allow list', 'reports a redirect off the list');
   says(call('tab_read', { tab }), true, `<${base}/`, 'the tab is still on the listed page it was on');
 
-  const s = call('tab_open', { url: `${base}/search` }).text.match(/tab (\d+)/)?.[1];
+  let s = call('tab_open', { url: `${base}/search` }).text.match(/tab (\d+)/)?.[1];
   call('tab_type', { tab: s, target: '#q', text: 'red' });
   says(call('tab_select', { tab: s, target: '#max', value: 'Under 20' }), true, 'selected', 'selects an option');
   says(call('tab_press', { tab: s, key: 'Enter' }), true, 'pressed', 'presses Enter');
@@ -360,14 +360,16 @@ try {
     await cdp('Page.enable', {}, d.sessionId);
     d.run(`setTimeout(()=>alert('early'),0);1`);
     await sleep(500);
-    await save(true, `127.0.0.1:${port}`, false);
+    await save(true, `127.0.0.1:${port}`, true);
     await until(() => call('tabs_list').ok);
     const r = await later('tab_read', { tab: d.id });
     check(!r.ok && r.ms < 15000 && r.text.includes('did not answer'), 'a dialog from before the bridge attached ends by the time limit', `${Math.round(r.ms)} ms ${r.text.trim()}`);
     says(call('tab_read', { tab: s }), true, 'results', 'and other tabs work');
     await cdp('Page.handleJavaScriptDialog', { accept: true }, d.sessionId);
     says(call('tab_read', { tab: d.id }), true, 'x', 'and so does this one once it is answered');
-    call('tab_close', { tab: d.id });
+    await save(true, `127.0.0.1:${port}`, false);
+    says(call('tab_read', { tab: d.id }), false, 'not one of the agent', 'switched off and on, a tab the agent had is not its own any more');
+    s = call('tab_open', { url: `${base}/search?q=red&max=20` }).text.match(/tab (\d+)/)?.[1];
   }
 
   {
@@ -386,21 +388,22 @@ try {
   const slowUrl = `http://127.0.0.1:${slow.address().port}/`;
   for (const [what, sites, enabled] of [['switching off', only, false], ['taking the site off the list', 'other.example', true]]) {
     await save(true, `${only} 127.0.0.1:${slow.address().port}`, false);
-    const d = await scene(`live-${enabled}`, '<button id="d">Go</button><div id="cover" style="position:fixed;inset:0"></div>', `window.clicks=0;document.getElementById('d').onclick=()=>window.clicks++`);
+    let d;
     for (const [tool, args, meanwhile] of [
-      ['tab_wait', { tab: d.id, target: '#never' }],
-      ['tab_wait', { tab: d.id, target: '#soon' }, `setTimeout(()=>document.body.insertAdjacentHTML('beforeend','<i id="soon">soon</i>'),1500)`],
-      ['tab_click', { tab: d.id, target: '#d' }, `setTimeout(()=>document.getElementById('cover').remove(),1500)`],
+      ['tab_wait', { target: '#never' }],
+      ['tab_wait', { target: '#soon' }, `setTimeout(()=>document.body.insertAdjacentHTML('beforeend','<i id="soon">soon</i>'),1500)`],
+      ['tab_click', { target: '#d' }, `setTimeout(()=>document.getElementById('cover').remove(),1500)`],
     ]) {
       await save(true, `${only} 127.0.0.1:${slow.address().port}`, false);
+      if (!d || !enabled) d = await scene(`live-${enabled}-${args.target.slice(1)}`, '<button id="d">Go</button><div id="cover" style="position:fixed;inset:0"></div>', `window.clicks=0;document.getElementById('d').onclick=()=>window.clicks++`);
       if (meanwhile) await d.run(meanwhile);
-      const running = later(tool, args);
+      const running = later(tool, { tab: d.id, ...args });
       await sleep(500);
       const switched = performance.now();
       await press(enabled, sites);
       const r = await running;
       await sleep(1500);
-      check(!r.ok && r.at - switched < 3000, `${what} ends a running ${tool} ${args.target} with no result`, `${Math.round(r.at - switched)} ms ${r.text.trim().slice(0, 200)}`);
+      check(!r.ok && r.at > switched && r.at - switched < 3000, `${what} ends a running ${tool} ${args.target} with no result`, `${Math.round(r.at - switched)} ms ${r.text.trim().slice(0, 200)}`);
     }
     check((await d.run('window.clicks')) === 0, `${what}: the waiting click never landed`);
     await save(true, `${only} 127.0.0.1:${slow.address().port}`, false);

@@ -782,7 +782,8 @@ async function actionable(tabId, s, sel) {
   }
 }
 
-async function press(tabId, s, doc, at, width) {
+async function press(tabId, s, doc, at) {
+  const width = await clearOfFrames(tabId, doc, at);
   const mouse = async (type) => {
     await within(live(s, tabId));
     return cdp(tabId, 'Input.dispatchMouseEvent', { type, x: at[0], y: at[1], button: type === 'mouseMoved' ? 'none' : 'left', clickCount: 1 });
@@ -966,8 +967,7 @@ const TOOLS = {
     await attach(tab.id, s);
     await single(tab.id, s, args.target, false);
     const { at, doc } = await actionable(tab.id, s, args.target);
-    const width = await clearOfFrames(tab.id, doc, at);
-    await press(tab.id, s, doc, at, width);
+    await press(tab.id, s, doc, at);
     await stayed(tab.id, s);
     return 'clicked';
   },
