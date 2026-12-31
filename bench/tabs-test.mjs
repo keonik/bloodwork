@@ -142,6 +142,17 @@ try {
   check(after.includes('w1') && !after.includes('w2'), 'after a restart of the worker the order of use still holds', after.join());
 
   await reset();
+  for (let i = 1; i <= 8; i++) await open(`v${i}`);
+  const inFront = () => popup(`chrome.tabs.get(${ids.get('v1')}).then(async(t)=>{await chrome.windows.update(t.windowId,{focused:true});await chrome.tabs.update(t.id,{active:true});return (await chrome.windows.get(t.windowId)).focused})`);
+  check(await inFront(), 'the agent\'s window can be given focus');
+  await sleep(500);
+  await open('v9');
+  const frontmost = (name) => popup(`chrome.tabs.get(${ids.get(name)}).then((t)=>t.active)`);
+  check((await frontmost('v1')) && !(await frontmost('v9')), 'with the agent window focused a new tab opens behind the one in front', '');
+  const seen = await pages();
+  check(seen.includes('v1') && !seen.includes('v2'), 'the tab the person was looking at when another opened is passed over', seen.join());
+
+  await reset();
   await Promise.all([open('c1'), open('c2')]);
   check((await read('c1')) && (await read('c2')), 'two first tabs opened at once are both the agent\'s', (await call('tabs_list')).text);
   for (let i = 3; i <= 8; i++) await open(`c${i}`);
