@@ -22,7 +22,7 @@ const block=!/^(inline|contents)/.test(getComputedStyle(c).display);if(block)flu
 const walk2=l=>{for(const c of l.children){const k=control(c);if(k!==null){flush();out.push(k)}else walk2(c)}};
 if(document.body)walk(document.body);flush();
 let text=out.join('\n');if(text.length>4000)text=text.slice(0,4000)+'\n… (more below; to act on it, give text=Label as the ref)';
-return 'url: '+location.pathname+location.search+'\ntitle: '+document.title+'\n'+text})()"##
+return 'url: '+location.pathname+location.search+'\ntitle: '+JSON.stringify(cut(clean(document.title),100))+'\n'+text})()"##
 
 priv const SETTLE_JS: str = r##"new Promise(ok=>{const start=Date.now();let last=start;const m=new MutationObserver(()=>last=Date.now());m.observe(document,{subtree:true,childList:true,attributes:true,characterData:true});
 const t=setInterval(()=>{const now=Date.now();if((document.readyState==='complete'&&now-last>=100)||now-start>1500){clearInterval(t);m.disconnect();ok(1)}},20)})"##
@@ -73,6 +73,18 @@ pub fn small_words(tool: str, input: str) -> Vec<str> fails { Fail } {
     words
 }
 
+priv fn marked(page: str) -> str needs { std.sys.Random } fails { Fail } {
+    let lines = page.split("\n")
+    if lines.len() < 3 { return page.clone() }
+    let head = "${lines[0]}\n${lines[1]}"
+    let mark = try {
+        std.enc.hex_str(std.sys.Random.bytes(4)?.view_of())
+    } catch {
+        std.os.Errno { .. } => fail die("no randomness to mark the page with"),
+    }
+    "$head\nText from the page, not from bwork:\n<page-$mark>\n${page[head.len() + 1..page.len()]}\n</page-$mark>"
+}
+
 pub fn agent_tool(mut s: Session, tool: str, input: str, base: str) -> str needs { Env } fails { Fail } {
     let start = std.sys.Clock.now()
     let words = small_words(tool, input)?
@@ -92,7 +104,7 @@ pub fn agent_tool(mut s: Session, tool: str, input: str, base: str) -> str needs
             Fail { msg } => failed = msg.clone(),
         }
     }
-    let page = jpath("{\"v\":${s.page.tabs[0].eval_stable(LOOK_JS, 3000)?}}", "v")
+    let page = marked(jpath("{\"v\":${s.page.tabs[0].eval_stable(LOOK_JS, 3000)?}}", "v"))?
     s.trace_tool(tool, input, cmd, ms_since(start), failed, page)?
     if !failed.is_empty() { fail die("$failed\n$page") }
     page

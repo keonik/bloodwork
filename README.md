@@ -244,7 +244,7 @@ To enable Safari, run once: `sudo safaridriver --enable`.
 
 `bwork mcp` speaks MCP on stdio: `browser_goto`, `browser_snapshot`, `browser_click`, `browser_fill` and the rest, plus `browser_save_test`, `brecord_start` and `brecord_stop`. It uses the daemon's browser when one is running. A click on `ref=N` is saved to the test file as a stable selector.
 
-**Small models.** `bwork mcp --small` serves six tools, a page as short lines with stable refs, and answers every action with the page it left: 825 tokens of tool definitions against 1,897, and 358 against 2,031 for one page. `bwork agent` with `bwork do` or `bwork ext` offers the same from a shell or a Blood Lite extension. Measurements and the eval: [docs/agent-eval.md](docs/agent-eval.md). With `--browser real` the same six tools drive your own browser: [docs/real-browser.md](docs/real-browser.md#small-models).
+**Small models.** `bwork mcp --small` serves six tools, a page as short lines with stable refs, and answers every action with the page it left: 825 tokens of tool definitions against 1,897, and 398 against 2,031 for one page. `bwork agent` with `bwork do` or `bwork ext` offers the same from a shell or a Blood Lite extension. Measurements and the eval: [docs/agent-eval.md](docs/agent-eval.md). With `--browser real` the same six tools drive your own browser: [docs/real-browser.md](docs/real-browser.md#small-models).
 
 `bwork record URL -o FILE` opens a window and writes your clicks, edits and Enter presses as a test. Ctrl-C or closing the window ends it.
 
@@ -277,6 +277,7 @@ Off unless you ask (`--shot DIR`). Screencast frames are piped to ffmpeg (`h264_
 
 Unreleased
 
+- Changed: `bwork mcp --small`, `do` and `ext` put the page inside a marker saying it is the page's own text, and quote its title. It costs about 40 tokens an answer. Reload the extension and rebuild `bwork` together.
 - Fixed: in `--browser real`, `tab_click` on an element the page had to scroll to failed with "No node found at given location".
 - Added: `bwork mcp --browser real --small` serves the six small tools in your own browser. Reload the extension and rebuild `bwork` together.
 - Changed: in `--browser real`, a control covered in the middle is clicked at one of four other points, if that point reaches the same control. Reload the extension and rebuild `bwork` together.
