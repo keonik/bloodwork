@@ -1,5 +1,5 @@
 const HOST = 'dev.bwork.bridge';
-const BUILD = '1673c7bf';
+const BUILD = '872742c6';
 const KEPT = ['enabled', 'agreed', 'sites', 'useMyTabs'];
 const AGREEMENT = 1;
 let port = null;
@@ -144,7 +144,7 @@ async function badge() {
   await chrome.action.setBadgeText({ text });
   await chrome.action.setBadgeBackgroundColor({ color: enabled && useMyTabs ? '#b45309' : '#c8102e' });
   const reach = useMyTabs ? '; your own tabs are open to the agent' : '';
-  const why = wrong ? wrong : held ? 'another browser, profile or copy of this extension has the bridge' : `bwork is not reachable: ${lastError}`;
+  const why = wrong ? wrong : held ? 'another browser, profile or extension copy has the bridge' : `bwork is not reachable: ${lastError}`;
   await chrome.action.setTitle({ title: `Bloodwork bridge: ${!enabled ? 'off' : up ? 'on' + reach : 'on' + reach + ', but ' + why}` });
 }
 

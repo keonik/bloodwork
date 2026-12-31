@@ -270,7 +270,7 @@ try {
 
     await (await worker())(`chrome.storage.local.set({ held: true })`);
     await sleep(900);
-    check((await text('state')).startsWith('ON, NOT connected: another browser or profile') && (await text('retry')) === 'Try here again' && (await places()) === fresh, 'a bridge held elsewhere is said, not called connected', await seen(popup));
+    check((await text('state')).startsWith('ON, NOT connected: another browser, profile or extension copy') && (await text('retry')) === 'Try here again' && (await places()) === fresh, 'a bridge held elsewhere is said, not called connected', await seen(popup));
     await shot(popup, 'held-elsewhere');
     await press('retry', 3000);
     check((await text('state')) === 'ON. Connected to bwork.', 'and can be tried again from here', await seen(popup));
