@@ -60,6 +60,8 @@ mkdirSync(downloads);
 writeFileSync(path.join(profile, 'Default/Preferences'), JSON.stringify({ download: { default_directory: downloads, prompt_for_download: false } }));
 const portFile = path.join(profile, 'DevToolsActivePort');
 let browser, cdp;
+process.on('exit', () => { browser?.kill('SIGKILL'); server.kill(); });
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => process.exit(1));
 
 async function launch() {
   rmSync(portFile, { force: true });
@@ -223,8 +225,7 @@ try {
   says(call('tab_read', { tab: s }), true, '', 'writing the port allows it again');
 
   speaks(['--browser', 'real'], 15, 'tabs_list', {}, 'agent', '--browser real');
-  const little = spawnSync(bwork, ['mcp', '--browser', 'real', '--small'], { env, input: '', encoding: 'utf8', timeout: 20000 });
-  check(little.status !== 0 && little.stderr.includes('not supported'), '--small with --browser real is refused, not ignored', `${little.status} ${little.stderr}`);
+  speaks(['--browser', 'real', '--small'], 6, 'goto', { url: `${base}/login` }, 'login', '--browser real --small');
   speaks(['--browser', 'headless'], 17, 'browser_goto', { url: `${base}/login` }, 'ok', 'default');
   speaks(['--browser', 'chromium', '--small'], 6, 'goto', { url: `${base}/login` }, 'login', '--small');
 

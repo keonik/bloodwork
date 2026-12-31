@@ -41,13 +41,15 @@ pub fn Tab.eval_stable(mut t: Tab, body: str, timeout_ms: u64) -> str needs { En
 }
 
 const JS_LIB: str = r##"const vis=e=>{const r=e.getBoundingClientRect();if(!r.width&&!r.height)return false;const s=getComputedStyle(e);return s.visibility!=='hidden'&&s.display!=='none'};
-const find=sel=>{if(!sel.startsWith('text=')){const all=document.querySelectorAll(sel);for(const e of all)if(vis(e))return e;return null}
-const t=sel.slice(5);const act=e=>!!e.closest('a,button,input,select,summary,label,[role=button],[role=link],[role=tab],[role=menuitem]');
-const better=(e,o)=>!o||(o.contains(e)||(act(e)&&!act(o)));let exact=null,part=null;const w=document.createTreeWalker(document.documentElement,1);
+const CONTROLS='a,button,input,select,summary,label,[role=button],[role=link],[role=tab],[role=menuitem]';const usable=e=>!!e.closest(CONTROLS);
+const texts=t=>{const better=(e,o)=>!o||(o.contains(e)||(usable(e)&&!usable(o)));let exact=null,part=null;const E=[],P=[];const w=document.createTreeWalker(document.documentElement,1);
 for(let e=w.nextNode();e;e=w.nextNode()){if(/^(SCRIPT|STYLE|HEAD|TITLE)$/.test(e.tagName))continue;
 const s=(e.tagName==='INPUT'&&/^(button|submit|reset)$/.test(e.type)?e.value:e.textContent||'').trim();
-if(s===t){if(better(e,exact)&&vis(e))exact=e}else if(s.includes(t)){if(better(e,part)&&vis(e))part=e}}
-return exact||part};
+if(s===t){if(vis(e)){E.push(e);if(better(e,exact))exact=e}}else if(s.includes(t)&&vis(e)){P.push(e);if(better(e,part))part=e}}
+return exact?[exact,E]:[part,P]};
+const find=sel=>{if(!sel.startsWith('text=')){const all=document.querySelectorAll(sel);for(const e of all)if(vis(e))return e;return null}return texts(sel.slice(5))[0]};
+const matches=sel=>{const [best,all]=texts(sel.slice(5));return best?all.filter(e=>usable(e)===usable(best)):[]};
+const labelled=e=>e.closest('label')?.control??e;
 const until=(f,ms,what)=>new Promise((ok,no)=>{const r=f();if(r)return ok(r);let done=false;
 const check=()=>{if(done)return;const r=f();if(r){done=true;mo.disconnect();clearTimeout(to);clearInterval(iv);ok(r)}};
 const mo=new MutationObserver(check);mo.observe(document,{subtree:true,childList:true,attributes:true,characterData:true});
@@ -62,9 +64,9 @@ const changed=()=>new Promise(r=>{const m=new MutationObserver(()=>{m.disconnect
 const box=e=>{const r=e.getBoundingClientRect();return r.x+' '+r.y+' '+r.width+' '+r.height};
 const clickable=async e=>{if(off(e))return {why:'it is disabled'};e.scrollIntoView({block:'center',inline:'center',behavior:'instant'});await frame();const a=box(e);await frame();
 if(!e.isConnected||box(e)!==a)return {why:'it is still moving'};if(!vis(e))return {why:'it is not visible'};const p=point(e);return p?{ok:p}:{why:'another element covers it'}};
-const editable=replace=>e=>{if(off(e))return {why:'it is disabled'};if(e.readOnly)return {why:'it is read-only'};e.scrollIntoView({block:'center'});e.focus();
+const editable=replace=>e=>{e=labelled(e);if(off(e))return {why:'it is disabled'};if(e.readOnly)return {why:'it is read-only'};e.scrollIntoView({block:'center'});e.focus();
 if(replace){if(e.select)e.select();else if(e.isContentEditable)document.getSelection().selectAllChildren(e)}return {ok:true}};
-const choose=v=>e=>{if(off(e))return {why:'it is disabled'};const o=[...(e.options||[])].find(o=>o.value===v||o.label===v);if(!o)return {why:'it has no option '+v};
+const choose=v=>e=>{e=labelled(e);if(off(e))return {why:'it is disabled'};const o=[...(e.options||[])].find(o=>o.value===v||o.label===v);if(!o)return {why:'it has no option '+v};
 e.value=o.value;e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));return {ok:true}};
 const act=async(sel,ms,check)=>{const end=performance.now()+ms;let why='no visible element';for(;;){const e=one(sel);if(e){const r=await check(e);if(r.ok!==undefined)return r.ok;why=r.why}
 if(performance.now()>end)throw new Error('timed out waiting for '+sel+': '+why);await changed()}};

@@ -29,6 +29,8 @@ const LOCAL = `127.0.0.1:${site.address().port}`;
 execFileSync(bwork, ['bridge', 'install', '--profile', profile], { env });
 mkdirSync(path.join(profile, 'Default'), { recursive: true });
 const browser = spawn(chrome, ['--headless=new', `--user-data-dir=${profile}`, `--load-extension=${extension}`, `--disable-extensions-except=${extension}`, '--remote-debugging-port=0', '--no-first-run', '--use-mock-keychain', '--password-store=basic', 'about:blank'], { env, stdio: 'ignore' });
+process.on('exit', () => browser.kill('SIGKILL'));
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => process.exit(1));
 let ws;
 try {
   const portFile = path.join(profile, 'DevToolsActivePort');
@@ -176,6 +178,7 @@ try {
     await mine.close();
     const stamped = readFileSync(path.join(extension, 'background.js'), 'utf8').match(/^const BUILD = '([0-9a-f]{8})';$/m)?.[1];
     check(build === stamped && build === (await import('./build-id.mjs')).buildId(), 'the build id is the one stamped from these sources', `${build} ${stamped}`);
+    check(readFileSync(path.join(extension, 'look.js'), 'utf8') === (await import('./build-id.mjs')).look(), 'the page the extension shows small models is the one bwork shows them');
 
     const opened = await call('tab_open', { url: `${HOME}/agent` });
     await popup.run('window.focus()');

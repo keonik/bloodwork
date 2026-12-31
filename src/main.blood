@@ -347,8 +347,7 @@ priv fn run(a: Args) -> u8 needs { std.sys.Env, Env, std.sys.Unix, std.sys.Signa
         },
         "mcp" => {
             if a.browser == "real" {
-                if a.small { fail die("--small is not supported with --browser real yet; leave it out") }
-                mcp_real()
+                mcp_real(a.small)
                 return 0
             }
             let found = pick_for(a)?

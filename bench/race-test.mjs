@@ -82,6 +82,8 @@ const profile = path.join(work, 'profile');
 const env = { ...process.env, BWORK_BRIDGE: path.join(work, 'bridge.sock') };
 execFileSync(bwork, ['bridge', 'install', '--profile', profile], { env });
 const browser = spawn(chrome, ['--headless=new', `--user-data-dir=${profile}`, `--load-extension=${repo}/extension`, `--disable-extensions-except=${repo}/extension`, '--remote-debugging-port=0', '--no-first-run', '--use-mock-keychain', '--password-store=basic', 'about:blank'], { env, stdio: 'ignore' });
+process.on('exit', () => browser.kill('SIGKILL'));
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => process.exit(1));
 const shot = path.join(work, 'shot.png');
 const call = (tool, args) => new Promise((ok) => {
   rmSync(shot, { force: true });

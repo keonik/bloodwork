@@ -33,7 +33,13 @@ An entry that can match nothing, such as `*.example.com`, is not added, and the 
 
 ## Tools
 
-`tabs_list`, `tab_open`, `tab_goto`, `tab_read` (page text), `tab_snapshot` (accessibility tree with `ref=N`), `tab_click`, `tab_type`, `tab_select`, `tab_press`, `tab_scroll`, `tab_wait`, `tab_screenshot`, `tab_upload`, `tab_steps`, `tab_close`. Targets are CSS, `text=Visible text` or `ref=N`; anything else gets a one-line error naming those three. The fifteen definitions are about 3.0 KB of JSON. `tabs_list` begins with one line from the extension giving its build id, whether your own tabs are open to the agent and the sites listed. There is no `--small` set for your own browser yet: `bwork mcp --browser real --small` refuses to start.
+`tabs_list`, `tab_open`, `tab_goto`, `tab_read` (page text), `tab_snapshot` (accessibility tree with `ref=N`), `tab_click`, `tab_type`, `tab_select`, `tab_press`, `tab_scroll`, `tab_wait`, `tab_screenshot`, `tab_upload`, `tab_steps`, `tab_close`. Targets are CSS, `text=Visible text` or `ref=N`; anything else gets a one-line error naming those three. The fifteen definitions are about 3.0 KB of JSON. `tabs_list` begins with one line from the extension giving its build id, whether your own tabs are open to the agent and the sites listed.
+
+## Small models
+
+`bwork mcp --browser real --small` serves [six tools](agent-eval.md) instead: `look`, `goto`, `click`, `fill`, `select`, `press`. The page is short lines, one per control or table row, with refs such as `e3`, and every action answers with the page it left. The first `goto` opens a tab in the agent's window and later calls act on it; if you close it or take it over, the next `goto` opens another. It never acts on your own tabs, whatever the popup says.
+
+The same switch, list, holds and frame rules apply, and the page after an action is read under the same checks as `tab_read`: a page that may not be read shows nothing. It is marked as the page's own text like any other. An answer holds at most 4,000 characters of the page. What is cut off can still be clicked, filled or chosen by giving `text=Label` as the ref, as the cut line says; there is no tool to read it. For `fill` and `select`, the text can be the field's label. When several elements match the text, nothing is done: the answer gives how many matched and a ref for each of the first 5, with a few words of the text before it. There is no upload, screenshot or several-steps tool in this set.
 
 ## Several steps in one call
 

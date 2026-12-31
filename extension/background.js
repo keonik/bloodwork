@@ -1,5 +1,5 @@
 const HOST = 'dev.bwork.bridge';
-const BUILD = 'bfc92fcd';
+const BUILD = 'f325e612';
 const KEPT = ['enabled', 'sites', 'useMyTabs'];
 let port = null;
 let lastError = '';
@@ -96,8 +96,8 @@ function change(op) {
   return next;
 }
 const off = () => new Error('the bridge is switched off');
-const refusal = (tab, now, mine) => {
-  if (!now.useMyTabs && !mine.includes(tab.id)) return new Error('that is not one of the agent\'s tabs, and using other tabs is switched off');
+const refusal = (tab, now, mine, own) => {
+  if ((own || !now.useMyTabs) && !mine.includes(tab.id)) return new Error('that is not one of the agent\'s tabs, and using other tabs is switched off');
   const url = tab.url || tab.pendingUrl;
   return allowed(url, now.sites) ? null : blocked(url);
 };
@@ -128,6 +128,7 @@ async function release() {
   unguard(...guards.keys());
   await Promise.all([...attached].map(async (tabId) => {
     attached.delete(tabId);
+    looks.delete(tabId);
     if (!dialogs.delete(tabId)) await indicate(tabId).catch(() => {});
     await chrome.debugger.detach({ tabId }).catch(() => {});
   }));
@@ -141,7 +142,7 @@ async function revise(now) {
     const tab = s.tabId && (await chrome.tabs.get(s.tabId).catch(() => null));
     let why = null;
     if (s.url && !allowed(s.url, now.sites)) why = blocked(s.url);
-    else if (!s.opened) why = tab ? refusal(tab, now, mine) : new Error('the settings changed during the call; try again');
+    else if (!s.opened) why = tab ? refusal(tab, now, mine, s.own) : new Error('the settings changed during the call; try again');
     if (why) s.end({ error: why.message });
   }
 }
@@ -201,6 +202,7 @@ chrome.tabs.onUpdated.addListener(async (tabId, { status }) => {
 
 chrome.tabs.onRemoved.addListener(async (tabId) => {
   attached.delete(tabId);
+  looks.delete(tabId);
   dialogs.delete(tabId);
   if (guards.delete(tabId)) rule();
   const a = await agent();
@@ -212,6 +214,7 @@ chrome.runtime.onInstalled.addListener(sync);
 chrome.storage.onChanged.addListener((changes, area) => { if (area === 'local' && KEPT.some((key) => key in changes)) sync(); });
 chrome.debugger.onDetach.addListener(({ tabId }, reason) => {
   attached.delete(tabId);
+  looks.delete(tabId);
   dialogs.delete(tabId);
   if (guards.delete(tabId)) rule();
   if (reason === 'canceled_by_user') chrome.storage.local.set({ enabled: false });
@@ -237,12 +240,12 @@ chrome.runtime.onMessage.addListener((m, _, reply) => {
   if (m?.change) change(m.change).then(() => reply({ ok: true }), (e) => reply({ error: String(e?.message ?? e) }));
   return m === 'status' || m === 'reconnect' || m === 'agentTabs' || !!m?.takeOver || !!m?.change || m?.folder !== undefined;
 });
-importScripts('guard.js', 'upload.js');
+importScripts('guard.js', 'upload.js', 'look.js');
 sync();
 
 async function serve({ id, tool, args }) {
   const to = port;
-  const s = { tabId: null, url: null, over: false, from: Date.now() };
+  const s = { tabId: null, url: null, over: false, from: Date.now(), own: !!args?.own };
   const deadline = setTimeout(() => s.end({ error: 'the browser did not answer in time' }), tool === 'tab_upload' ? 120000 : 60000);
   s.end = (reply) => {
     if (s.over) return;
@@ -278,17 +281,17 @@ async function live(s, tabId) {
   if (s.over) throw new Error('the call has ended');
   if (!now.enabled) throw off();
   if (!tabId) return;
-  const why = dialogs.get(tabId) ?? refusal(await chrome.tabs.get(tabId), now, (await agent()).tabs);
+  const why = dialogs.get(tabId) ?? refusal(await chrome.tabs.get(tabId), now, (await agent()).tabs, s.own);
   if (why) throw why;
 }
 
 async function target(args, s) {
   const tabId = Number(args.tab);
   const a = await agent();
-  if (!a.tabs.includes(tabId) && !s.useMyTabs) throw new Error('that is not one of the agent\'s tabs, and using other tabs is switched off');
+  if (!a.tabs.includes(tabId) && (s.own || !s.useMyTabs)) throw new Error('that is not one of the agent\'s tabs, and using other tabs is switched off');
   const tab = await chrome.tabs.get(tabId);
   s.tabId = tabId;
-  const why = refusal(tab, s, a.tabs) ?? dialogs.get(tabId);
+  const why = refusal(tab, s, a.tabs, s.own) ?? dialogs.get(tabId);
   if (why) throw why;
   if (a.tabs.includes(tabId)) await guard(tabId);
   return tab;
@@ -323,9 +326,18 @@ async function same(tabId, s, doc) {
 
 const world = async (tabId, doc) => (await cdp(tabId, 'Page.createIsolatedWorld', { frameId: doc.id, worldName: 'bwork' })).executionContextId;
 
-async function script(tabId, s, doc, body, byValue = true) {
+const looks = new Map();
+async function lookWorld(tabId, doc) {
+  const known = looks.get(tabId);
+  if (known?.loader === doc.loaderId) return known.id;
+  const id = await world(tabId, doc);
+  looks.set(tabId, { loader: doc.loaderId, id });
+  return id;
+}
+
+async function script(tabId, s, doc, body, byValue = true, context) {
   const expression = `(()=>{if(!(${allowed})(location.href,${JSON.stringify(s.sites)}))return 'bwork:left';${body}})()`;
-  const r = await cdp(tabId, 'Runtime.evaluate', { expression, contextId: await world(tabId, doc), returnByValue: byValue, awaitPromise: true });
+  const r = await cdp(tabId, 'Runtime.evaluate', { expression, contextId: context ?? await world(tabId, doc), returnByValue: byValue, awaitPromise: true });
   if (r.result?.value === 'bwork:left') { await same(tabId, s, doc); throw new Error('the page changed during the call; look again'); }
   return r;
 }
@@ -397,7 +409,8 @@ async function outsideFrames(tabId, objectId) {
 }
 
 async function clearOfFrames(tabId, doc, [x, y]) {
-  const hit = await cdp(tabId, 'DOM.getNodeForLocation', { x: Math.round(x), y: Math.round(y) });
+  const { cssLayoutViewport: view } = await cdp(tabId, 'Page.getLayoutMetrics');
+  const hit = await cdp(tabId, 'DOM.getNodeForLocation', { x: Math.round(x + view.pageX), y: Math.round(y + view.pageY) });
   const { node } = await cdp(tabId, 'DOM.describeNode', { backendNodeId: hit.backendNodeId });
   if (hit.frameId !== doc.id || FRAMES.includes(node.nodeName)) throw inFrame();
 }
@@ -483,18 +496,27 @@ async function arrived(tabId, s) {
 }
 
 const LIB = `const vis=e=>{const r=e.getBoundingClientRect();if(!r.width&&!r.height)return false;const s=getComputedStyle(e);return s.visibility!=='hidden'&&s.display!=='none'};
-const find=sel=>{if(!sel.startsWith('text=')){for(const e of document.querySelectorAll(sel))if(vis(e))return e;return null}
-const t=sel.slice(5);const act=e=>!!e.closest('a,button,input,select,summary,label,[role=button],[role=link],[role=tab],[role=menuitem]');
-const better=(e,o)=>!o||(o.contains(e)||(act(e)&&!act(o)));let exact=null,part=null;const w=document.createTreeWalker(document.documentElement,1);
+const CONTROLS='a,button,input,select,summary,label,[role=button],[role=link],[role=tab],[role=menuitem]';const act=e=>!!e.closest(CONTROLS);
+const texts=t=>{const better=(e,o)=>!o||(o.contains(e)||(act(e)&&!act(o)));let exact=null,part=null;const E=[],P=[];const w=document.createTreeWalker(document.documentElement,1);
 for(let e=w.nextNode();e;e=w.nextNode()){if(/^(SCRIPT|STYLE|HEAD|TITLE)$/.test(e.tagName)||e.closest('#__bwork'))continue;
 const s=(e.tagName==='INPUT'&&/^(button|submit|reset)$/.test(e.type)?e.value:e.textContent||'').trim();
-if(s===t){if(better(e,exact)&&vis(e))exact=e}else if(s.includes(t)){if(better(e,part)&&vis(e))part=e}}
-return exact||part};`;
+if(s===t){if(vis(e)){E.push(e);if(better(e,exact))exact=e}}else if(s.includes(t)&&vis(e)){P.push(e);if(better(e,part))part=e}}
+return exact?[exact,E]:[part,P]};
+const find=sel=>{if(!sel.startsWith('text=')){for(const e of document.querySelectorAll(sel))if(vis(e))return e;return null}return texts(sel.slice(5))[0]};
+const matches=sel=>{const [best,all]=texts(sel.slice(5));return best?all.filter(e=>act(e)===act(best)):[]};`;
 
 const notATarget = (sel, why) => new Error(`${why} ${sel.replace(/\s+/g, ' ').slice(0, 60)}; use CSS, text=Visible text, or ref=N from tab_snapshot`);
 
 async function element(tabId, s, sel) {
   if (!sel) throw new Error('missing target');
+  if (/^e\d+$/.test(sel)) {
+    const doc = await approved(tabId, s);
+    const { result } = await script(tabId, s, doc, `const e=window.__bw?.els[${Number(sel.slice(1))}];return e?.isConnected?e:null`, false, await lookWorld(tabId, doc));
+    await same(tabId, s, doc);
+    if (!result.objectId) throw new Error(`${sel} is not on this page any more; look again`);
+    await outsideFrames(tabId, result.objectId);
+    return { objectId: result.objectId, doc };
+  }
   if (sel.startsWith('ref=')) {
     const doc = await approved(tabId, s);
     const node = await cdp(tabId, 'DOM.resolveNode', { backendNodeId: Number(sel.slice(4)), executionContextId: await world(tabId, doc) }).catch(async (e) => {
@@ -523,6 +545,23 @@ async function element(tabId, s, sel) {
     if (Date.now() > end) throw new Error(`no element matches ${sel}`);
     await sleep(50);
   }
+}
+
+async function single(tabId, s, sel, filled) {
+  if (!s.own || !sel?.startsWith('text=')) return;
+  const { doc } = await element(tabId, s, sel);
+  const body = `${LIB}return (${MANY})(${JSON.stringify(sel)},matches(${JSON.stringify(sel)}),${filled})`;
+  const r = await script(tabId, s, doc, body, true, await lookWorld(tabId, doc));
+  await same(tabId, s, doc);
+  if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text);
+  if (r.result.value) throw new Error(r.result.value);
+}
+
+async function field(tabId, s, sel) {
+  const found = await element(tabId, s, sel);
+  if (!s.own || !sel.startsWith('text=')) return found;
+  const { result } = await cdp(tabId, 'Runtime.callFunctionOn', { objectId: found.objectId, functionDeclaration: 'function(){return this.closest("label")?.control??this}' });
+  return { ...found, objectId: result.objectId };
 }
 
 async function on(tabId, objectId, fn, ...values) {
@@ -671,6 +710,16 @@ const TOOLS = {
     const [title, url, text] = await run(tab.id, s, 'return [document.title,location.href,(document.body?.innerText??"").slice(0,100000)]');
     return `<${url}> title ${quoted(title)}\n${block(text)}`;
   },
+  async tab_look(args, s) {
+    const tab = await target(args, s);
+    await attach(tab.id, s);
+    const doc = await approved(tab.id, s);
+    const r = await script(tab.id, s, doc, `return ${SETTLE}.then(()=>[location.href,document.title,${LOOK}])`, true, await lookWorld(tab.id, doc)).catch(async (e) => { await same(tab.id, s, doc); throw e; });
+    await same(tab.id, s, doc);
+    if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text);
+    const [url, title, page] = r.result.value;
+    return `url: ${url}\ntitle: ${quoted(title)}\n${block(page.split('\n').slice(2).join('\n'))}`;
+  },
   async tab_snapshot(args, s) {
     const tab = await target(args, s);
     await attach(tab.id, s);
@@ -702,6 +751,7 @@ const TOOLS = {
   async tab_click(args, s) {
     const tab = await target(args, s);
     await attach(tab.id, s);
+    await single(tab.id, s, args.target, false);
     const { at, doc } = await actionable(tab.id, s, args.target);
     await clearOfFrames(tab.id, doc, at);
     await press(tab.id, s, doc, at);
@@ -711,7 +761,8 @@ const TOOLS = {
   async tab_type(args, s) {
     const tab = await target(args, s);
     await attach(tab.id, s);
-    const { objectId, doc } = await element(tab.id, s, args.target);
+    await single(tab.id, s, args.target, true);
+    const { objectId, doc } = await field(tab.id, s, args.target);
     await live(s, tab.id);
     const why = await on(tab.id, objectId, `function(){if(${JSON.stringify(FRAMES)}.includes(this.tagName))return 'frame';if(this.disabled||this.readOnly)return 'is disabled or read-only';this.scrollIntoView({block:"center"});this.focus();if(this.select)this.select();else if(this.isContentEditable)getSelection().selectAllChildren(this);return ''}`);
     if (why === 'frame') throw inFrame();
@@ -736,7 +787,8 @@ const TOOLS = {
   async tab_select(args, s) {
     const tab = await target(args, s);
     await attach(tab.id, s);
-    const { objectId } = await element(tab.id, s, args.target);
+    await single(tab.id, s, args.target, true);
+    const { objectId } = await field(tab.id, s, args.target);
     await live(s, tab.id);
     s.stage = 1;
     const ok = await on(tab.id, objectId, 'function(v){const o=[...(this.options??[])].find(o=>o.value===v||o.label===v);if(!o)return false;this.value=o.value;this.dispatchEvent(new Event("input",{bubbles:true}));this.dispatchEvent(new Event("change",{bubbles:true}));return true}', args.value ?? '');

@@ -24,6 +24,8 @@ const is = (r, code, part, what) => check(r.code === code && r.out.includes(part
 
 const server = spawn('node', ['examples/serve.mjs', '0'], { stdio: ['ignore', 'pipe', 'inherit'] });
 let daemon;
+process.on('exit', () => { daemon?.kill(); server.kill(); });
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => process.exit(1));
 try {
   const port = Number(await new Promise((ok) => server.stdout.once('data', ok)));
   const base = `http://127.0.0.1:${port}`;
