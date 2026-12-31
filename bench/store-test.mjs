@@ -1,9 +1,11 @@
 import { createHash } from 'node:crypto';
 import { execFile, execFileSync, spawn } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import https from 'node:https';
 import os from 'node:os';
 import path from 'node:path';
+import { pack } from '../store/pack.mjs';
+import { copyWithUnmarkedIcons } from '../store/real-icons.mjs';
 
 const repo = process.cwd();
 const bwork = process.env.BWORK ?? path.join(repo, 'build/bwork');
@@ -19,10 +21,9 @@ const idOf = (bytes) => [...createHash('sha256').update(bytes).digest('hex').sli
 const UNPACKED = 'jajjpklmcabeffnboiefoloohcfflmbp';
 const extension = path.join(repo, 'extension');
 const copy = path.join(work, 'copy');
-cpSync(extension, copy, { recursive: true });
-const manifest = JSON.parse(readFileSync(path.join(copy, 'manifest.json'), 'utf8'));
-delete manifest.key;
-writeFileSync(path.join(copy, 'manifest.json'), JSON.stringify(manifest));
+const packed = path.join(work, 'store.zip');
+writeFileSync(packed, pack(copyWithUnmarkedIcons(extension, path.join(work, 'icons'))).data);
+execFileSync('/usr/bin/unzip', ['-q', packed, '-d', copy]);
 const COPY = idOf(copy);
 
 const key = path.join(work, 'key.pem');
