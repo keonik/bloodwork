@@ -1,12 +1,12 @@
 # Privacy: Bloodwork bridge
 
-For the Chrome extension **Bloodwork bridge** and the part of `bwork` it talks to. Last changed 30 December 2026.
+For the Chrome extension **Bloodwork bridge** and the part of `bwork` it talks to. Last changed 31 December 2026.
 
 **The developer receives nothing.** The extension has no server, analytics or error reporting, and makes no network requests of its own. It talks to one thing: `bwork`, on your computer.
 
 ## What it hands over
 
-Nothing until you agree in the popup and switch it on. Then, when a program on your computer asks through `bwork`, the extension gives it, for the agent's own tabs on [sites you list](../docs/real-browser.md#what-an-entry-covers):
+Nothing until you agree in the popup and switch it on. It stays on, also after Chrome restarts, until you switch it off. While it is on, when a program on your computer asks through `bwork`, the extension gives it, for the agent's own tabs on [sites you list](../docs/real-browser.md#what-an-entry-covers):
 
 - the page's text, and the names and values of its controls, including what is typed in its fields. A password field's value is given as dots, which show its length;
 - a screenshot, which also shows frames from other sites;

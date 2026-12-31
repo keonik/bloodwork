@@ -12,7 +12,7 @@ Speed comes first, and every speed claim here has a measured number beside it.
 
 ## Set up
 
-You need an Apple silicon Mac with macOS 15 or later and Google Chrome. Nothing else has been run.
+You need an Apple silicon Mac with macOS 15 or later and Google Chrome. Other systems are untested.
 
 ```sh
 curl -fsSL https://github.com/keonik/bloodwork/releases/latest/download/install.sh | sh
