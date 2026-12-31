@@ -174,7 +174,7 @@ try {
   for (const [name, args] of [['look', {}], ['click', { ref: ref(mine, 'button "Mine"') }], ['fill', { ref: ref(mine, 'textbox "Note"'), text: 'changed' }], ['select', { ref: ref(mine, 'select "size"'), option: 'L' }], ['press', { key: 'Enter' }]]) {
     const said = await small(name, args);
     await sleep(300);
-    check(!said.ok && said.text.includes("not one of the agent's tabs") && !said.text.includes('textbox') && (await as()) === before, `use my tabs on: ${name} leaves a tab taken over alone`, `${said.text} ${await as()}`);
+    check(!said.ok && said.text.includes("not one of the agent's tabs: the person at this browser has it now. goto opens a new one") && !said.text.includes('switched off') && !said.text.includes('textbox') && (await as()) === before, `use my tabs on: ${name} leaves a tab taken over alone`, `${said.text} ${await as()}`);
   }
   const elsewhereNow = await small('goto', { url });
   check(elsewhereNow.ok && elsewhereNow.text.includes('button "Go"') && (await as()) === before, 'use my tabs on: goto opens a new tab and the taken one stays where it is', `${elsewhereNow.text} ${await as()}`);

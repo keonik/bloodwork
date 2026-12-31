@@ -1,0 +1,162 @@
+import { execFile, execFileSync, spawn } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+
+console.log('This test opens a real window and needs a macOS login session: headless Chromium delivers input to background tabs, so it passes either way.');
+const repo = process.cwd();
+const bwork = process.env.BWORK ?? path.join(repo, 'build/bwork');
+const chrome = readFileSync(path.join(process.env.BWORK_BROWSERS ?? path.join(os.homedir(), '.cache/bwork/browsers'), 'chromium.path'), 'utf8').trim();
+const work = mkdtempSync('/tmp/bwork-front.');
+const profile = path.join(work, 'profile');
+const env = { ...process.env, BWORK_BRIDGE: path.join(work, 'bridge.sock') };
+const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
+let failures = 0;
+const check = (ok, what, detail = '') => { if (!ok) failures++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}${ok ? '' : '  ' + String(detail).replace(/\s+/g, ' ').slice(0, 300)}`); };
+const call = (tool, args = {}) => new Promise((ok) => execFile(bwork, ['bridge', tool, ...Object.entries(args).map(([k, v]) => `${k}=${typeof v === 'string' ? v : JSON.stringify(v)}`)], { env, timeout: 70000 }, (e, out, err) => ok({ ok: !e, text: out + err })));
+
+let got = [];
+const reporter = "<script>for(const t of ['pointerdown','click','keydown','input'])addEventListener(t,()=>fetch('/ev?'+location.pathname.slice(1)+location.search+':'+t),true)</script>";
+const PAGES = {
+  '/plain': '<button id="b">Press</button> <input id="i">',
+  '/covered': '<button id="b" style="position:relative;width:200px;height:50px">Press<span style="position:absolute;inset:0"></span></button>',
+  '/stops': "<button id=\"b\">Press</button><script>for(const t of ['pointerdown','click','keydown'])addEventListener(t,(e)=>e.stopImmediatePropagation(),true)</script>",
+  '/leaves': '<button id="b" onpointerdown="location.href=\'/plain\'">Press</button>',
+};
+const server = http.createServer((req, res) => {
+  if (req.url.startsWith('/ev?')) { got.push(req.url.slice(4)); res.writeHead(204); return res.end(); }
+  res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+  res.end(`<title>${req.url.slice(1)}</title>${reporter}${PAGES[new URL(req.url, 'http://x').pathname] ?? ''}`);
+});
+await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
+const entry = `127.0.0.1:${server.address().port}`;
+const url = (name) => `http://${entry}/${name}`;
+
+execFileSync(bwork, ['bridge', 'install', '--profile', profile], { env });
+mkdirSync(path.join(profile, 'Default'), { recursive: true });
+const mine = () => execFileSync('/bin/ps', ['-ax', '-o', 'pid=,command='], { encoding: 'utf8' }).split('\n').filter((l) => l.includes(`--user-data-dir=${profile}`) && !l.includes('--type=')).map((l) => Number(l.trim().split(' ')[0]));
+const stop = () => { for (const pid of mine()) try { process.kill(pid, 'SIGKILL'); } catch {} };
+process.on('exit', stop);
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => process.exit(1));
+execFileSync('open', ['-g', '-n', '-a', chrome.replace(/\/Contents\/MacOS\/.*$/, ''), '--env', `BWORK_BRIDGE=${env.BWORK_BRIDGE}`, '--args', `--user-data-dir=${profile}`, `--load-extension=${repo}/extension`, `--disable-extensions-except=${repo}/extension`, '--remote-debugging-port=0', '--no-first-run', '--use-mock-keychain', '--password-store=basic', 'about:blank']);
+let ws;
+try {
+  const portFile = path.join(profile, 'DevToolsActivePort');
+  while (!existsSync(portFile) || readFileSync(portFile, 'utf8').split('\n').length < 2) await sleep(50);
+  const [dport, dpath] = readFileSync(portFile, 'utf8').split('\n');
+  ws = new WebSocket(`ws://127.0.0.1:${dport}${dpath}`);
+  await new Promise((ok) => ws.addEventListener('open', ok));
+  let next = 0;
+  const waiting = new Map();
+  ws.addEventListener('message', (m) => { const d = JSON.parse(m.data); waiting.get(d.id)?.(d); });
+  const cdp = (method, params = {}, sessionId) => Promise.race([new Promise((ok) => { waiting.set(++next, ok); ws.send(JSON.stringify({ id: next, method, params, sessionId })); }), sleep(8000).then(() => ({}))]);
+  await sleep(1500);
+  const { targetId } = (await cdp('Target.createTarget', { url: 'chrome-extension://jajjpklmcabeffnboiefoloohcfflmbp/popup.html', background: true })).result;
+  const session = (await cdp('Target.attachToTarget', { targetId, flatten: true })).result.sessionId;
+  const popup = async (expression) => (await cdp('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }, session)).result?.result?.value;
+  await sleep(900);
+  const settings = async (value) => { await popup(`chrome.storage.local.set(${JSON.stringify(value)})`); await sleep(900); };
+  await settings({ enabled: true, sites: [entry], useMyTabs: false });
+  await sleep(1500);
+
+  const open = async (name) => (await call('tab_open', { url: url(name) })).text.match(/tab (\d+)/)?.[1];
+  const front = (id) => popup(`chrome.tabs.get(${id}).then((t)=>chrome.tabs.query({windowId:t.windowId,active:true})).then((t)=>t[0].id)`);
+  const heard = async (act) => { await sleep(400); got = []; const said = await act(); await sleep(900); return { said, got: got.join() }; };
+  const lands = async (what, act, events) => {
+    const r = await heard(act);
+    check(r.said.ok && events.every((e) => r.got.includes(e)), what, `${r.said.text} got [${r.got}]`);
+  };
+
+  const first = await open('plain?first');
+  const top = await open('plain?top');
+  const fresh = async (tab, name) => { await popup(`chrome.tabs.update(${top},{active:true})`); await call('tab_goto', { tab, url: url(name) }); await sleep(800); };
+  for (const [what, target] of [['by CSS', '#b'], ['by text', 'text=Press']]) {
+    await fresh(first, 'plain?first');
+    await lands(`a page loaded while its tab was behind is clicked ${what}`, () => call('tab_click', { tab: first, target }), ['plain?first:pointerdown', 'plain?first:click']);
+  }
+  await fresh(first, 'plain?first');
+  const snapshot = (await call('tab_snapshot', { tab: first })).text.match(/button "Press" \[ref=(\d+)\]/)?.[1];
+  await lands('and by ref', () => call('tab_click', { tab: first, target: `ref=${snapshot}` }), ['plain?first:click']);
+  check((await front(first)) === Number(top), 'the tab that was in front is in front again', await front(first));
+  await fresh(first, 'plain?first');
+  await lands('a key reaches it', () => call('tab_press', { tab: first, key: 'x' }), ['plain?first:keydown']);
+  await fresh(first, 'plain?first');
+  await lands('typed text reaches it', () => call('tab_type', { tab: first, target: '#i', text: 'a' }), ['plain?first:input']);
+  await fresh(first, 'plain?first');
+  await lands('steps reach it', () => call('tab_steps', { tab: first, steps: [{ do: 'click', target: '#b' }, { do: 'press', key: 'x' }] }), ['plain?first:click', 'plain?first:keydown']);
+  const painted = await open('plain?painted');
+  await popup(`chrome.tabs.update(${top},{active:true})`);
+  await lands('a tab painted before it went behind is clicked', () => call('tab_click', { tab: painted, target: '#b' }), ['plain?painted:click']);
+  await fresh(first, 'covered');
+  await lands('a button under its own layer is clicked in a back tab', () => call('tab_click', { tab: first, target: '#b' }), ['covered:click']);
+
+  await fresh(first, 'stops');
+  const quiet = await call('tab_click', { tab: first, target: '#b' });
+  const key = await call('tab_press', { tab: first, key: 'x' });
+  check(quiet.ok && key.ok, 'a page that stops its events is not told apart from one that got them', `${quiet.text} ${key.text}`);
+  await fresh(first, 'leaves');
+  const left = await heard(() => call('tab_click', { tab: first, target: '#b' }));
+  check(left.said.ok && left.got.includes('leaves:pointerdown'), 'a press that moves the page at once is reported as done', `${left.said.text} [${left.got}]`);
+
+  const other = await open('plain?other');
+  await fresh(first, 'plain?first');
+  await fresh(other, 'plain?other');
+  const both = await heard(async () => { const said = await Promise.all([first, other].map((tab) => call('tab_click', { tab, target: '#b' }))); return { ok: said.every((s) => s.ok), text: said.map((s) => s.text).join(' ') }; });
+  check(both.said.ok && both.got.includes('plain?first:click') && both.got.includes('plain?other:click') && (await front(first)) === Number(top), 'two clicks at once in one window both land and the front tab comes back', `${both.said.text} [${both.got}]`);
+
+  await fresh(first, 'plain?first');
+  const window = await popup(`chrome.tabs.get(${first}).then((t)=>t.windowId)`);
+  await popup(`chrome.windows.update(${window},{state:'minimized'})`);
+  await sleep(1500);
+  await lands('a click lands in a minimised window', () => call('tab_click', { tab: first, target: '#b' }), ['plain?first:click']);
+  check((await popup(`chrome.windows.get(${window}).then((w)=>w.state+w.focused)`)) === 'minimizedfalse', 'and the window stays minimised', '');
+  await popup(`chrome.windows.update(${window},{state:'normal',focused:false})`);
+
+  await settings({ useMyTabs: true });
+  const theirs = await popup(`chrome.tabs.query({url:'chrome-extension://*/*'}).then((t)=>chrome.tabs.create({windowId:t[0].windowId,url:'${url('plain?theirs')}',active:false})).then((t)=>t.id)`);
+  const looking = await front(theirs);
+  await sleep(1500);
+  await lands('a tab of the person\'s own that was never in front is clicked', () => call('tab_click', { tab: String(theirs), target: '#b' }), ['plain?theirs:click']);
+  check((await front(theirs)) === looking, 'and what they are looking at is not switched', await front(theirs));
+  await settings({ useMyTabs: false });
+
+  await fresh(first, 'plain?deaf');
+  const page = (await cdp('Target.getTargets')).result.targetInfos.find((t) => t.url === url('plain?deaf'));
+  const deaf = (await cdp('Target.attachToTarget', { targetId: page.targetId, flatten: true })).result.sessionId;
+  await cdp('Input.setIgnoreInputEvents', { ignore: true }, deaf);
+  for (const [what, act] of [['click', () => call('tab_click', { tab: first, target: '#b' })], ['key', () => call('tab_press', { tab: first, key: 'x' })], ['step', () => call('tab_steps', { tab: first, steps: [{ do: 'click', target: '#b' }] })]]) {
+    const r = await heard(act);
+    check(!r.said.ok && r.said.text.includes('nothing was pressed') && !r.got.includes('deaf'), `a ${what} the page never gets is not reported as done`, `${r.said.text} [${r.got}]`);
+  }
+  await cdp('Target.detachFromTarget', { sessionId: deaf });
+
+  const mcp = spawn(bwork, ['mcp', '--browser', 'real', '--small'], { env, stdio: ['pipe', 'pipe', 'inherit'] });
+  let out = '';
+  mcp.stdout.on('data', (d) => { out += d; });
+  let asked = 0;
+  const small = async (name, args = {}) => {
+    const n = ++asked;
+    mcp.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id: n, method: 'tools/call', params: { name, arguments: args } })}\n`);
+    for (let i = 0; i < 600; i++) {
+      const found = out.split('\n').filter((l) => l.endsWith('}')).map((l) => JSON.parse(l)).find((x) => x.id === n);
+      if (found) return { ok: !found.result.isError, text: found.result.content[0].text };
+      await sleep(50);
+    }
+    return { ok: false, text: 'no answer' };
+  };
+  const seen = await small('goto', { url: url('plain?small') });
+  await popup(`chrome.tabs.update(${top},{active:true})`);
+  await small('goto', { url: url('plain?small') });
+  await sleep(800);
+  await lands('a small tools click lands in a back tab', () => small('click', { ref: seen.text.match(/\b(e\d+) button "Press"/)?.[1] }), ['plain?small:click']);
+  mcp.stdin.end();
+} finally {
+  ws?.close();
+  stop();
+  server.close();
+  await sleep(1000);
+  rmSync(work, { recursive: true, force: true, maxRetries: 10 });
+}
+console.log(failures ? `${failures} FAILED` : 'all passed');
+process.exit(failures ? 1 : 0);
