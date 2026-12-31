@@ -62,7 +62,7 @@ const start = async (name) => {
   return one;
 };
 const connected = (text) => /^ON\. Connected/.test(text);
-const refused = (text) => /another browser or profile has the bridge/.test(text);
+const refused = (text) => /another browser, profile or extension copy has the bridge/.test(text);
 const stopAll = async () => { for (const b of [...running]) await b.stop(); };
 
 try {

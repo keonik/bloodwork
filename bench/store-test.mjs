@@ -62,7 +62,7 @@ try {
   const second = await open(`chrome-extension://${COPY}/popup.html`);
   const set = async (popup, value) => { await popup(`chrome.storage.local.set(${JSON.stringify(value)})`); await sleep(2500); };
   const state = (popup) => popup(`document.getElementById('state').textContent`);
-  const on = { enabled: true, agreed: 1, sites: ['chromewebstore.google.com', 'example.com'], useMyTabs: true };
+  const on = { enabled: true, agreed: 1, sites: [`127.0.0.1:${site.address().port}`], useMyTabs: true };
 
   await set(second, on);
   check((await state(second)).includes('Update bwork: run the install command again, or rebuild it and run bridge install'), 'a copy bwork does not know yet says to update bwork', await state(second));
@@ -74,25 +74,39 @@ try {
   await sleep(2500);
   check((await state(second)) === 'ON. Connected to bwork.', 'once bwork knows its id it connects', await state(second));
   await set(unpacked, on);
-  check((await state(unpacked)).includes('a second copy of this extension, has the bridge') && (await state(second)) === 'ON. Connected to bwork.', 'the unpacked copy then stays out and says why', await state(unpacked));
+  await sleep(1500);
+  check((await state(unpacked)).includes('extension copy has the bridge') && (await state(second)) === 'ON. Connected to bwork.', 'the unpacked copy then stays out and says why', await state(unpacked));
   await set(second, { enabled: false });
   await unpacked(`chrome.runtime.sendMessage('reconnect')`);
   await sleep(2500);
   check((await state(unpacked)) === 'ON. Connected to bwork.', 'and connects once the other is off', await state(unpacked));
 
   const all = async () => JSON.parse(await unpacked('chrome.tabs.query({}).then((t) => JSON.stringify(t.map(({ id, url, pendingUrl, title }) => ({ id, url, pendingUrl, title }))))'));
-  for (const [what, url] of [['chrome://version', 'chrome://version/'], ['the Chrome Web Store', 'https://chromewebstore.google.com/'], ['another extension', `chrome-extension://${COPY}/popup.html`]]) {
+  const opened = await call('tab_open', { url: `https://127.0.0.1:${site.address().port}/` });
+  check(opened.ok, 'it can open a listed page', opened.text);
+  const strange = async (url) => {
     const before = (await all()).map((t) => t.id);
     await open(url);
-    const tab = (await all()).find((t) => !before.includes(t.id));
-    console.log(`     ${what}: the extension is shown ${tab.url ?? 'no address'}`);
-    const list = await call('tabs_list');
-    check(list.ok && !list.text.split('\n').some((l) => l.startsWith(`${tab.id}\t`)) && !list.text.includes('STORE-TITLE'), `with your own tabs open, ${what} is not listed`, list.text);
-    const tries = [['tab_read', {}], ['tab_snapshot', {}], ['tab_click', { target: 'button' }], ['tab_goto', { url: 'https://example.com/' }]];
-    const said = [];
-    for (const [tool, args] of tries) said.push(await call(tool, { tab: tab.id, ...args }));
-    check(said.every((r) => !r.ok && /refused|not on the allow list/.test(r.text) && !r.text.includes('STORE-TEXT') && !r.text.includes('undefined')), `and ${tries.map(([tool]) => tool).join(', ')} are refused there`, said.map((r) => r.text).join(' | '));
+    return (await all()).find((t) => !before.includes(t.id));
+  };
+  const TRIES = [['tab_read', {}], ['tab_snapshot', {}], ['tab_screenshot', {}], ['tab_click', { target: 'button' }], ['tab_press', { key: 'Enter' }], ['tab_goto', { url: `https://127.0.0.1:${site.address().port}/` }]];
+  const tryAll = async (tab) => { const said = []; for (const [tool, args] of TRIES) said.push(await call(tool, { tab: tab.id, ...args })); return said; };
+  const names = TRIES.map(([tool]) => tool).join(', ');
+  const listed = async (tab) => (await call('tabs_list')).text.split('\n').find((l) => l.startsWith(`${tab.id}\t`));
+  for (const [what, url] of [['chrome://version', 'chrome://version/'], ['another extension\'s page', `chrome-extension://${COPY}/popup.html`]]) {
+    const tab = await strange(url);
+    check(tab.url === undefined && tab.title === undefined, `Chrome shows the extension no address for ${what}`, JSON.stringify(tab));
+    check((await listed(tab)) === undefined, `with your own tabs open, ${what} is not listed`, await listed(tab));
+    const said = await tryAll(tab);
+    check(said.every((r) => !r.ok && r.text.includes('Chrome does not show the extension the address of that tab, so it is refused')), `and ${names} are refused there`, said.map((r) => r.text).join(' | '));
   }
+  const store = await strange('https://chromewebstore.google.com/');
+  const unlisted = await tryAll(store);
+  check((await listed(store)) === undefined && unlisted.every((r) => !r.ok && r.text.includes('not on the allow list')), 'the Chrome Web Store, off the list, is refused like any site', unlisted.map((r) => r.text).join(' | '));
+  await set(unpacked, { sites: [...on.sites, 'chromewebstore.google.com'] });
+  const allowed = await tryAll(store);
+  check(allowed.every((r) => !r.ok && !r.text.includes('STORE-TEXT')), 'and put on the list it still gives nothing: Chrome keeps extensions out', allowed.map((r) => r.text).join(' | '));
+  console.log(`     Chrome says: ${allowed[0].text.trim()}`);
 } finally {
   ws?.close();
   browser.kill();
