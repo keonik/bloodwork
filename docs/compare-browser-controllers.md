@@ -62,9 +62,9 @@ The trial against Claude in Chrome is one machine, one model (`claude-opus-5-5`)
 | Playwright MCP, extension mode | 0.0.88 with Playwright Extension 0.7.0 from the Web Store | `--extension` | the extension |
 | Chrome DevTools MCP | 1.17.0 (Dec 2026) | `--browserUrl` to the same browser | `--autoConnect` (not run) |
 | Browser Use | 1.0.12 (8 Dec 2026), `browser-harness` 0.1.16 | `--cli-mcp`, `BU_CDP_URL` to the same browser | attaches to your running Chrome |
-| Claude in Chrome | in Claude Code 2.1.358 | **not run, from docs** | the extension |
+| Claude in Chrome | in Claude Code 2.1.358 | security and access **from docs**; speed and tokens **measured on a MacBook** (section 2) | the extension |
 
-Everything run here used a downloaded Chromium 159.0.8154.112, headless, on a throwaway profile, against local pages, with dummy data. The server processes had `HOME` pointed at a scratch directory, so none could find a real profile. Claude in Chrome needs the owner's Chrome and account, so it was not run. Popularity on 30 December (Bloodwork: 31 December): Playwright MCP 41,661 GitHub stars and 9.3 M npm downloads a week, DevTools MCP 64,990 and 2.9 M, Browser Use 124,672 stars, Bloodwork 0 stars, first commit 25 December, no release.
+Everything run here used a downloaded Chromium 159.0.8154.112, headless, on a throwaway profile, against local pages, with dummy data. The server processes had `HOME` pointed at a scratch directory, so none could find a real profile. Claude in Chrome needs the owner's Chrome and account, so it was not run there; the owner approved a speed and token run on their MacBook. Popularity on 30 December (Bloodwork: 31 December): Playwright MCP 41,661 GitHub stars and 9.3 M npm downloads a week, DevTools MCP 64,990 and 2.9 M, Browser Use 124,672 stars, Bloodwork 0 stars, first commit 25 December, no release.
 
 ## 1. Security
 
@@ -99,7 +99,20 @@ Screen: **"Off until you switch it on, only your sites, and no script or cookie 
 
 ## 2. Speed
 
-**Against other tools: not measured yet.** [`direct.mjs`](../bench/compare/direct.mjs) (one tool call, no model) and [`agent.mjs`](../bench/compare/agent.mjs) (fill, submit and read, 5 fresh Claude sessions per tool) are ready. Claude in Chrome can only be timed in the owner's Chrome and account.
+**Against other tools: not measured yet.** [`direct.mjs`](../bench/compare/direct.mjs) (one tool call, no model) and [`agent.mjs`](../bench/compare/agent.mjs) (fill, submit and read, 5 fresh Claude sessions per tool) are ready.
+
+**Claude in Chrome, measured on the MacBook** (31 December 2026, with the owner's approval; [kit](compare-browser-controllers/macbook-kit/README.md)). The order task, `claude-sonnet-5-6`, 5 fresh sessions each, local page. Apple M4 Max MacBook Pro, macOS 26.6.2, Google Chrome 159.0.8154.113, Claude Code 2.1.358, load 2.7 to 5.6. Claude in Chrome 1.0.123 (version inferred from the profile) against Playwright MCP 0.0.88 `--isolated`.
+
+| on the MacBook | passed | seconds, median (range) | turns | input tokens | output tokens |
+|---|---|---|---|---|---|
+| Claude in Chrome | 5/5 | 6.9 (6.6 to 13.4) | 4 (4 to 6) | 57,021 (56,985 to 92,055) | 564 |
+| Playwright MCP | 5/5 | 6.2 (6.1 to 6.3) | 6 | 44,517 | 364 |
+
+Two of the five Chrome runs added a coordinate click and a 3 s wait, and took about 13 s. Claude in Chrome's time is 1.11 times Playwright's at the median.
+
+**Do not set these seconds beside seconds from another machine.** Claude in Chrome can be set against the other tools only as its ratio to Playwright on the MacBook against their ratio to Playwright on the other machine. Even that is approximate: Playwright on the MacBook started its own visible Chrome, and in the other runs it attaches to a headless Chromium.
+
+Screen: **"On a MacBook, Claude in Chrome did the same small task in about 7 seconds, Playwright in about 6."** This says nothing about Bloodwork.
 
 **Bloodwork against itself** ([pull request 33](https://github.com/keonik/bloodwork/pull/33)): wall time of the whole `bwork bridge tab_click` command on a one-button local page, one Mac, one downloaded Chromium 159.0.8154.112, versions alternating over 4 rounds, load 1.4 to 4.5, one warm-up click dropped per launch.
 
@@ -126,7 +139,7 @@ Input tokens counted by the API (`claude-sonnet-5-6`, Claude Code 2.1.358) as th
 | Playwright MCP (both modes) | 25 | 7,536 | 3,692 |
 | Chrome DevTools MCP | 38 | 14,308 | **2,537** |
 | Browser Use | 4 | 3,070 | 2,752 (filtered in Python, as its guide says) |
-| Claude in Chrome | not measured | not measured | not measured |
+| Claude in Chrome, **on the MacBook** | 20 | 12,196 (12,863 less the 667 baseline; 5 runs) | not measured |
 
 The page is a heading, a button and a 30-row table ([snapshots](compare-browser-controllers/)). Browser Use's figure includes the guide its server sends, as much of it as Claude Code passes on. Claude Code can defer tool definitions until they are needed, which shrinks the gap in the second column; here they were all loaded.
 
