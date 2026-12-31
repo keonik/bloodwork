@@ -125,6 +125,8 @@ Screen: **"On a MacBook, Claude in Chrome did the same small task in about 7 sec
 
 The run also had a third build, `1a1bcab`, an earlier commit of pull request 33: its front tab out of view took 285 ms (n=32). It is not the "before" of any figure here. Whether the window was in view was read after each series, not at each click; the two front-tab groups are split by the jump in the times.
 
+**Left out:** the first headless round (13:00:44 to about 13:01:15 on 31 December) ran beside another video render and other heavy processes, so it is dropped for every build. Its samples in the render window were not slower than the rest (front-tab medians 113 and 129 ms against 129.5 and 135.5 later). No background-click or out-of-view sample falls in that window.
+
 "Background" means behind the selected tab of the agent's window. The window itself was out of view in that run, so it says nothing about a visible window. On a real Google Chrome 159 on a MacBook, with the same extension code, 10 background clicks took 0.26 to 0.29 s and a visible front-tab click 0.141 s (median).
 
 ## 3. Cost to the agent
