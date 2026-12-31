@@ -8,15 +8,15 @@ mkdir -p "$work/home/Library" "$work/tmp" "$work/shim" "$work/start"
 
 block() {
   awk -v heading="$2" '
-    /^## / { inside = ($0 == heading) }
+    /^##+ / { inside = ($0 == heading) }
     inside && !open && /^ *```sh$/ { open = 1; indent = index($0, "`") - 1; next }
     open && /^ *```$/ { found = 1; exit }
     open { print substr($0, indent + 1) }
     END { if (!found) exit 1 }
   ' "$1" || { echo "no sh block under '$2' in $1" >&2; exit 1; }
 }
-block "$repo/README.md" "## Set up" > "$work/setup.zsh"
-block "$repo/docs/real-browser.md" "## Set it up once" >> "$work/setup.zsh"
+block "$repo/README.md" "### Build from source" > "$work/setup.zsh"
+block "$repo/docs/real-browser.md" "### From a source build" >> "$work/setup.zsh"
 
 documented=$(sed -n 's/.*--version \([0-9][0-9.]*\)$/\1/p' "$work/setup.zsh")
 pinned=$(sed -n 's/^ *toolchain: "\(.*\)"$/\1/p' "$repo/package.blood")

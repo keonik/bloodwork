@@ -2,7 +2,7 @@
 
 > A stupidly fast way to find out your website is broken.
 
-A browser test driver written in [Blood](https://github.com/anomalyco/blood). One 3.4 MB binary (`bwork`: 3,387,394 bytes on Apple silicon, Blood 0.0.27), no Node.
+A browser test driver written in [Blood](https://github.com/anomalyco/blood). One 3.4 MB binary (`bwork`: 3,420,450 bytes on Apple silicon, Blood 0.0.27), no Node.
 
 ## Vision
 
@@ -12,7 +12,17 @@ Speed comes first, and every speed claim here has a measured number beside it.
 
 ## Set up
 
-You need an Apple silicon Mac with macOS 15 or later, the Xcode Command Line Tools (`xcode-select --install`) and Google Chrome. Nothing else has been run. Paste this into a terminal:
+You need an Apple silicon Mac with macOS 15 or later and Google Chrome. Nothing else has been run.
+
+```sh
+curl -fsSL https://github.com/keonik/bloodwork/releases/latest/download/install.sh | sh
+```
+
+It writes only to your home folder, needs no password, and sets `bwork` up for [the Chrome you already use](docs/real-browser.md). The binary is not notarized. What that means, what the installer changes, and how to check, update and remove it: [docs/install.md](docs/install.md).
+
+### Build from source
+
+This also needs the Xcode Command Line Tools (`xcode-select --install`).
 
 ```sh
 git clone https://github.com/keonik/bloodwork.git
@@ -26,11 +36,11 @@ build/bwork --version
 
 The result is `build/bwork`. The installer puts [Blood](https://github.com/anomalyco/blood) in `~/.blood` and makes this version your default; add the `export PATH` line to `~/.zshrc` to keep `blood` on your `PATH`. `BLOOD_CC` makes the build use Apple's clang, because another clang first on `PATH` can fail to link with `library 'System' not found`.
 
-To drive the Chrome you already use, carry on with [docs/real-browser.md](docs/real-browser.md). An installer that needs no build is ready for the first release: [docs/install.md](docs/install.md).
+To drive the Chrome you already use with this build, follow [these steps](docs/real-browser.md#from-a-source-build).
 
 ## Use it
 
-The example server needs Node, and recording needs `ffmpeg` on `PATH` with `h264_videotoolbox` (macOS).
+These commands run in a clone, for its examples. With an installed `bwork`, use `~/.local/bin/bwork` in place of `build/bwork`. The example server needs Node, and recording needs `ffmpeg` on `PATH` with `h264_videotoolbox` (macOS).
 
 ```sh
 node examples/serve.mjs &                        # demo site on 127.0.0.1:8765
@@ -275,31 +285,28 @@ Off unless you ask (`--shot DIR`). Screencast frames are piped to ffmpeg (`h264_
 
 ## Changelog
 
-Unreleased
+### 0.1.0
 
-- Changed: a call refused because the page changed says which check refused it: the document, the address, the history, the layout width, or no answer in time.
-- Fixed: switching the bridge off and on again at once could leave it on without a connection, and the popup could keep showing an old state while `bwork` was slow to answer.
-- Changed: the toolbar icon keeps its face. A dot on it shows the state instead of a badge: a green ring for on, a green dot while a tab is driven, orange while your own tabs are open to the agent. `!` stays for trouble, and the popup says when a tab is driven.
-- Changed: switching the bridge off, or Cancel on Chrome's debugging bar, hands all of the agent's tabs to you. Switched on again, the agent opens new ones.
-- Fixed: in `--browser real`, a click in a background tab took 6 to 7 seconds and now takes about 0.3, and the first click in a new background tab reaches its target at any page zoom. Reload the extension and rebuild `bwork` together.
-- Added: [store/](store/README.md) holds what the Chrome Web Store asks for and a script that packs the zip. Nothing is in the store yet.
-- Changed: the popup says where page content goes and asks you to agree once before the bridge can be switched on, also if you had it on already. The extension no longer asks for the `tabs` permission.
-- **Breaking:** in `--browser real`, the extension and `bwork` refuse each other when one is too old to know a rule the other relies on, and say which to update. Rebuild `bwork`, reload the extension and restart the agent once.
-- Fixed: in `--browser real`, `tab_click` and `tab_press` on a tab that was not being drawn did nothing and reported success. Reload the extension and rebuild `bwork` together.
-- Changed: `bwork mcp --small`, `do` and `ext` put the page inside a marker saying it is the page's own text, and quote its title. It costs about 40 tokens an answer. Reload the extension and rebuild `bwork` together.
-- Fixed: in `--browser real`, `tab_click` on an element the page had to scroll to failed with "No node found at given location".
-- Added: `bwork mcp --browser real --small` serves the six small tools in your own browser. Reload the extension and rebuild `bwork` together.
-- Changed: in `--browser real`, a control covered in the middle is clicked at one of four other points, if that point reaches the same control. Reload the extension and rebuild `bwork` together.
-- Changed: in `--browser real`, at most 8 of the agent's tabs stay open; opening another closes the one unused longest. Reload the extension and rebuild `bwork` together.
+The first release. Coming from an earlier source build, update `bwork` and the extension together.
+
+- Added: an installer that needs no build, and `bwork uninstall`: [docs/install.md](docs/install.md).
 - Added: in `--browser real`, `tab_steps` runs several actions in one call and stops at the first that fails.
-- Added: in `--browser real`, `tab_upload` gives a file input a file from a folder you pick in the popup. Off until you pick one. See [docs/real-browser.md](docs/real-browser.md#sending-files). Reload the extension and rebuild `bwork` together.
-- **Breaking:** in `--browser real`, only one browser or profile holds the bridge at a time, and it changes only when you switch another one on again. Reload the extension and rebuild `bwork` together.
-- **Breaking:** in `--browser real`, the agent's page can no longer move to a site off the list, and pages in its tabs cannot open new windows. Reload the extension once: it asks for host permissions, with the same warning as before. See [docs/real-browser.md](docs/real-browser.md#what-an-agents-tab-is-held-to).
-- **Breaking:** in the `--browser real` allow list, a name without a dot (other than `localhost`) and part of an IP address now allow nothing, and IP addresses match only in full. Commas separate entries, and the popup names entries that cannot match.
-- The `--browser real` popup has no Save button: each press takes effect at once and it shows what is stored. `tabs_list` now begins with one line giving the settings in effect.
-- Anything that changes `extension/` must be followed by `node bench/build-id.mjs`; `bench/popup-test.mjs` fails otherwise.
+- Added: in `--browser real`, `tab_upload` gives a file input a file from a folder you pick in the popup. Off until you pick one: [Sending files](docs/real-browser.md#sending-files).
+- Added: `bwork mcp --browser real --small` serves the six small tools in your own browser.
 - Added: `--browser blood-browser`, an experimental engine that is used only when asked for, and `bwork install blood-browser`.
+- **Breaking:** in `--browser real`, the agent's page can no longer move to a site off the list, and pages in its tabs cannot open new windows: [what an agent's tab is held to](docs/real-browser.md#what-an-agents-tab-is-held-to).
+- **Breaking:** in the `--browser real` allow list, a name without a dot (other than `localhost`) and part of an IP address now allow nothing, and IP addresses match only in full. Commas separate entries, and the popup names entries that cannot match.
+- **Breaking:** in `--browser real`, only one browser or profile holds the bridge at a time, and it changes only when you switch another one on again.
+- **Breaking:** the extension and `bwork` refuse each other when one is too old to know a rule the other relies on, and say which to update.
 - **Breaking:** the recording layer is now called Blood Record (it was Bloodshot), and its MCP tools are renamed: `bloodshot_start` is `brecord_start`, and `bloodshot_stop` is `brecord_stop`. The old names are gone. The `--shot` and `--pace` flags have not changed.
+- Changed: the popup says where page content goes and asks you to agree once before the bridge can be switched on, also if you had it on already. It has no Save button: each press takes effect at once.
+- Changed: switching the bridge off, or Cancel on Chrome's debugging bar, hands all of the agent's tabs to you. Switched on again, the agent opens new ones.
+- Changed: a dot on the toolbar icon shows the state: a green ring for on, a green dot while a tab is driven, orange while your own tabs are open to the agent. `!` means trouble.
+- Changed: in `--browser real`, at most 8 of the agent's tabs stay open; opening another closes the one unused longest.
+- Changed: in `--browser real`, a control covered in the middle is clicked at one of four other points, if that point reaches the same control.
+- Changed: `bwork mcp --small`, `do` and `ext` put the page inside a marker saying it is the page's own text, and quote its title. It costs about 40 tokens an answer.
+- Fixed: in `--browser real`, `tab_click` failed with "No node found at given location" on an element the page had to scroll to.
+- Fixed: in `--browser real`, `tab_click` and `tab_press` on a tab that was not being drawn did nothing and reported success.
 - Fixed: `bwork` killed while its browser was starting left that browser running.
 
 ## v1

@@ -4,23 +4,38 @@ Lets a local agent work in the Chrome you already use, with your sign-ins. It is
 
 ## Set it up once
 
-1. Build `build/bwork` with the [setup commands](../README.md#set-up). Keep the clone where it is: the manifest in step 3 records the binary's path.
-2. In Chrome, open `chrome://extensions`, turn on **Developer mode**, choose **Load unpacked** and pick this repository's `extension/` directory.
-3. In the clone, run:
+1. Run the [installer](install.md), or [build from source](#from-a-source-build):
+
+   ```sh
+   curl -fsSL https://github.com/keonik/bloodwork/releases/latest/download/install.sh | sh
+   ```
+
+   It tells Chrome how to start `bwork`, and adds `bwork` to Claude Code if `claude` is on your `PATH`.
+2. In Chrome, open `chrome://extensions`, turn on **Developer mode**, choose **Load unpacked**, press Cmd+Shift+G and paste `~/.local/share/bwork/extension`.
+3. Click the extension's icon, list the sites (one per line, such as `example.com`, which covers its subdomains, or `127.0.0.1:8765`). **An entry means `https`**, except `localhost`, `127.0.0.1` and `[::1]`, which allow `http` too; for plain `http` anywhere else, write it, as in `http://intranet.example`. **Without a port it means the default port only** (443, or 80 for `http`); any other has to be written, and then the entry is that one host and port. A refusal names the entry to add. Press **Add** (or Enter) for each, then **Agree and switch on**. The popup first says where page content goes; it asks once, and removing the extension forgets the answer. There is no Save button: each press is written at once, and the top of the popup shows what is stored, including whether `bwork` is connected. Text still in the box is kept if the popup closes, marked as not in effect. Anything that widens access to many sites at once, or to your own tabs, asks a second time; removing, closing and switching off do not.
+4. Restart Claude Code if it was running. For any other agent, use the command or configuration the installer printed: it starts `~/.local/share/bwork/current/bwork mcp --browser real`, written as a full path. To call a tool yourself: `~/.local/bin/bwork bridge tab_open url=https://example.com`.
+
+**One browser, profile or copy of the extension drives at a time:** the first to connect keeps the bridge, and another says so in its popup and stays out, even after the first closes, until you press **Try here again** or switch it off and on. After such a change the agent has to `tab_open` before it can touch any tab.
+
+To remove it: press **Switch off**, delete the extension, and run `~/.local/share/bwork/current/bwork uninstall`.
+
+### From a source build
+
+1. Build `build/bwork` with the [source build commands](../README.md#build-from-source). Keep the clone where it is: the manifest in the next step records the binary's path.
+2. In the clone, run:
 
    ```sh
    build/bwork bridge install
    ```
 
    It writes one file, `~/Library/Application Support/Google/Chrome/NativeMessagingHosts/dev.bwork.bridge.json` (Linux: `~/.config/google-chrome/NativeMessagingHosts/`), which tells Chrome how to start `bwork` for this extension and no other. Use `--profile DIR` for a browser started with `--user-data-dir`. If another copy of `bwork` wrote the file, the command says which one and stops; `--replace` takes it over.
-4. Click the extension's icon, list the sites (one per line, such as `example.com`, which covers its subdomains, or `127.0.0.1:8765`). **An entry means `https`**, except `localhost`, `127.0.0.1` and `[::1]`, which allow `http` too; for plain `http` anywhere else, write it, as in `http://intranet.example`. **Without a port it means the default port only** (443, or 80 for `http`); any other has to be written, and then the entry is that one host and port. A refusal names the entry to add. Press **Add** (or Enter) for each, then **Agree and switch on**. The popup first says where page content goes; it asks once, and removing the extension forgets the answer. There is no Save button: each press is written at once, and the top of the popup shows what is stored, including whether `bwork` is connected. Text still in the box is kept if the popup closes, marked as not in effect. Anything that widens access to many sites at once, or to your own tabs, asks a second time; removing, closing and switching off do not.
-
-**One browser, profile or copy of the extension drives at a time:** the first to connect keeps the bridge, and another says so in its popup and stays out, even after the first closes, until you press **Try here again** or switch it off and on. After such a change the agent has to `tab_open` before it can touch any tab.
-5. Point the agent at `build/bwork mcp --browser real` (give it the full path), or call tools yourself: `build/bwork bridge tab_open url=https://example.com`.
+3. Carry on from step 2 above, but load the clone's `extension/` directory and give the agent the full path of `build/bwork`, followed by `mcp --browser real`.
 
 To remove it: press **Switch off**, delete the extension, and run `build/bwork bridge uninstall`.
 
-**Versions.** The extension and `bwork` each carry a protocol number. When one is too old to know a rule the other relies on, every call is refused and the popup and the answer say which one to update. Other version differences are fine.
+### Versions
+
+The extension and `bwork` each carry a protocol number. When one is too old to know a rule the other relies on, every call is refused and the popup and the answer say which one to update. Other version differences are fine.
 
 ## What an entry covers
 
@@ -154,6 +169,6 @@ Not built. A Safari Web Extension has no `debugger` API, so input would be synth
 
 ## Tested, and not
 
-`node bench/bridge-test.mjs` runs 190 checks in a throwaway profile of the downloaded Chromium, headless: the popup, the tools, the refusals, the tool lists over MCP (`--browser real`, default and `--small`), the border across page loads, dialogs, a page that stops answering, changing the settings mid-call, forged titles and text, a download, and the host exiting after a quit, a kill and a browser crash. `node bench/upload-test.mjs` sends files to local pages and tries each refusal, and `blood test` covers which folders and names are refused. `node bench/popup-test.mjs` puts the popup through each of its states, including two popups at once, a sleeping worker and storage that fails. `node bench/race-test.mjs` has listed pages leave for an unlisted host mid-call, by timer, before each DevTools command, from inside the input, by going back and through a service worker, and tries an unlisted frame. Median time for one `bwork bridge` call (29 December 2026, Apple silicon; three runs of n=20, a new process each): read 3.4 ms, snapshot 3.7 ms, screenshot 49 ms, click 100 ms. Before any of the checks made during a call, run in alternation with these: 2.9, 3.0, 49 and 100 ms. (50 ms of the click is a deliberate wait to see whether the click navigates, and much of the rest is waiting two animation frames for the element to hold still).
+`node bench/bridge-test.mjs` runs 193 checks in a throwaway profile of the downloaded Chromium, headless: the popup, the tools, the refusals, the tool lists over MCP (`--browser real`, default and `--small`), the border across page loads, dialogs, a page that stops answering, changing the settings mid-call, forged titles and text, a download, and the host exiting after a quit, a kill and a browser crash. `node bench/upload-test.mjs` sends files to local pages and tries each refusal, and `blood test` covers which folders and names are refused. `node bench/popup-test.mjs` puts the popup through each of its states, including two popups at once, a sleeping worker and storage that fails. `node bench/race-test.mjs` has listed pages leave for an unlisted host mid-call, by timer, before each DevTools command, from inside the input, by going back and through a service worker, and tries an unlisted frame. Median time for one `bwork bridge` call (29 December 2026, Apple silicon; three runs of n=20, a new process each): read 3.4 ms, snapshot 3.7 ms, screenshot 49 ms, click 100 ms. Before any of the checks made during a call, run in alternation with these: 2.9, 3.0, 49 and 100 ms. (50 ms of the click is a deliberate wait to see whether the click navigates, and much of the rest is waiting two animation frames for the element to hold still).
 
 Not run: any suite in branded Google Chrome, the real Cancel button in a suite (they send the event Chrome sends), Edge and Brave, Linux, and screenshots while the screen is locked. Frames inside the page are not read or driven, though a screenshot shows them.

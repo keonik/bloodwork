@@ -27,11 +27,11 @@ The zip leaves out the manifest's `key`: the store [gives the item its own id](h
 
 ## 3. Let `bwork` accept it
 
-- [ ] Put the id in `STORE_ID` in `src/bridge.blood`, raise the version in `src/name.blood`, `package.blood` and `extension/manifest.json`, run `node bench/build-id.mjs`, and merge. The store wants a higher version for each new upload.
+- [ ] Put the id in `STORE_ID` in `src/bridge.blood`, raise the version in `src/name.blood`, `package.blood` and `extension/manifest.json`, run `node bench/build-id.mjs`, and merge. The store wants a higher version for each new upload. A `bwork` released with `STORE_ID` empty, as 0.1.0 is, turns the store copy away.
 
 ## 4. Release `bwork`
 
-- [ ] Push the tag, then check and publish the draft release it makes. The extension does nothing without `bwork`, and a reviewer has to be able to install it.
+- [ ] Push the tag of the version from step 3, then check and publish the draft release it makes. The extension does nothing without `bwork`, and a reviewer has to be able to install it.
 - [ ] Follow [reviewer-notes.md](reviewer-notes.md) with the released `bwork`, in Google Chrome.
 - [ ] Record those steps as a short video and put the link in the notes: **[BLANK: VIDEO LINK]**
 
