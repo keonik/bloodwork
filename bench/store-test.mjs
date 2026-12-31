@@ -61,7 +61,7 @@ try {
   const unpacked = await open(`chrome-extension://${UNPACKED}/popup.html`);
   const second = await open(`chrome-extension://${COPY}/popup.html`);
   const set = async (popup, value) => { await popup(`chrome.storage.local.set(${JSON.stringify(value)})`); await sleep(2500); };
-  const state = (popup) => popup(`document.getElementById('state').textContent`);
+  const state = (popup) => popup(`['state', 'notice-title', 'notice-words'].map((id) => document.getElementById(id).textContent).join(' | ')`);
   const on = { enabled: true, agreed: 1, sites: [`127.0.0.1:${site.address().port}`], useMyTabs: true };
 
   await set(second, on);
@@ -72,14 +72,14 @@ try {
   writeFileSync(host, JSON.stringify(known));
   await second(`chrome.runtime.sendMessage('reconnect')`);
   await sleep(2500);
-  check((await state(second)) === 'ON. Connected to bwork.', 'once bwork knows its id it connects', await state(second));
+  check((await state(second)).startsWith('ON Connected'), 'once bwork knows its id it connects', await state(second));
   await set(unpacked, on);
   await sleep(1500);
-  check((await state(unpacked)).includes('extension copy has the bridge') && (await state(second)) === 'ON. Connected to bwork.', 'the unpacked copy then stays out and says why', await state(unpacked));
+  check((await state(unpacked)).toLowerCase().includes('extension copy has the bridge') && (await state(second)).startsWith('ON Connected'), 'the unpacked copy then stays out and says why', await state(unpacked));
   await set(second, { enabled: false });
   await unpacked(`chrome.runtime.sendMessage('reconnect')`);
   await sleep(2500);
-  check((await state(unpacked)) === 'ON. Connected to bwork.', 'and connects once the other is off', await state(unpacked));
+  check((await state(unpacked)).startsWith('ON Connected'), 'and connects once the other is off', await state(unpacked));
 
   const all = async () => JSON.parse(await unpacked('chrome.tabs.query({}).then((t) => JSON.stringify(t.map(({ id, url, pendingUrl, title }) => ({ id, url, pendingUrl, title }))))'));
   const opened = await call('tab_open', { url: `https://127.0.0.1:${site.address().port}/` });
