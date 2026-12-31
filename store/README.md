@@ -40,12 +40,14 @@ The zip leaves out the manifest's `key`: the store [gives the item its own id](h
 - [ ] Pack again and upload the new zip under **Package**.
 - [ ] **Store listing:** [listing.md](listing.md) and the pictures.
 - [ ] **Privacy:** [privacy-tab.md](privacy-tab.md). The policy it links to is [privacy.md](privacy.md).
-- [ ] **Distribution:** free, all regions, visibility **[BLANK: UNLISTED OR PUBLIC]**. [Unlisted](https://developer.chrome.com/docs/webstore/cws-dashboard-distribution) goes through the same review; people need the link to find it.
+- [ ] **Distribution:** free, all regions, visibility **Unlisted** for the first release. [Unlisted](https://developer.chrome.com/docs/webstore/cws-dashboard-distribution) goes through the same review; people need the link to find it.
 - [ ] **Test instructions:** [reviewer-notes.md](reviewer-notes.md).
 - [ ] **Submit for review.** Clear the box that publishes it automatically if you want to choose the day; an approved item [waits 30 days](https://developer.chrome.com/docs/webstore/publish).
 
 Google says [most reviews take a few days, some a few weeks](https://developer.chrome.com/docs/webstore/review-process), and that new developers, new extensions and powerful permissions get a closer look. This item is all three. A refusal comes by email and names the policy; fix it and submit again, or [appeal once](https://developer.chrome.com/docs/webstore/program-policies/policies).
 
 ## Later versions
+
+**To make it public:** on the **Distribution** tab change **Visibility** to **Public** and submit the item again.
 
 Publish the extension first, let Chrome roll it out, then release `bwork`: a newer extension still serves an older `bwork`, but not the reverse. The [decision records](../docs/adr) say why.
