@@ -20,4 +20,5 @@ jobs:
         with:
           bun-version: 1.5.0
       - run: bun test scripts/adrs.test.ts
+      - run: node --test store/pack.test.mjs
       - run: bun scripts/adrs.ts --check

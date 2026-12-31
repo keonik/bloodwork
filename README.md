@@ -277,6 +277,7 @@ Off unless you ask (`--shot DIR`). Screencast frames are piped to ffmpeg (`h264_
 
 Unreleased
 
+- Added: [store/](store/README.md) holds what the Chrome Web Store asks for and a script that packs the zip. Nothing is in the store yet.
 - Changed: the popup says where page content goes and asks you to agree once before the bridge can be switched on, also if you had it on already. The extension no longer asks for the `tabs` permission.
 - **Breaking:** in `--browser real`, the extension and `bwork` refuse each other when one is too old to know a rule the other relies on, and say which to update. Rebuild `bwork`, reload the extension and restart the agent once.
 - Fixed: in `--browser real`, `tab_click` and `tab_press` on a tab that was not being drawn did nothing and reported success. Reload the extension and rebuild `bwork` together.
