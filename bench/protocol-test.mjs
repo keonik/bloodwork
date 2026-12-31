@@ -112,7 +112,7 @@ async function session(extension, host) {
     await new Promise((ok) => (browser.exitCode === null && browser.signalCode === null ? browser.once('exit', ok) : ok()));
     browsers.delete(browser);
   };
-  return { home, socket, popup, page, call, raw, small, tabs, labels, close, state: () => popup(`document.getElementById('state').textContent`), badge: () => popup(`chrome.action.getBadgeText({})`) };
+  return { home, socket, popup, page, call, raw, small, tabs, labels, close, height: () => popup('document.body.getBoundingClientRect().height'), state: () => popup(`document.getElementById('state').textContent`), badge: () => popup(`chrome.action.getBadgeText({})`) };
 }
 
 async function takenOver(s) {
@@ -168,7 +168,7 @@ const scenes = {
     const s = await session(variant(numbered(0), { update_url: 'https://clients2.google.com/service/update2/crx' }));
     const said = await s.call('tab_open', { url });
     check(!said.ok && said.text.includes('Chrome updates it by itself') && said.text.includes('press Update') && (await s.tabs()).length === 0, 'an older store copy is refused and told how Chrome updates it', said.text);
-    check((await s.state()).includes('too old for bwork. Chrome updates it by itself') && (await s.badge()) === '!', 'and its popup and badge say so', `${await s.state()} ${await s.badge()}`);
+    check((await s.state()).includes('too old for bwork. Chrome updates it by itself') && (await s.badge()) === '!' && (await s.height()) <= 600, 'and its popup and badge say so, without scrolling', `${await s.state()} ${await s.badge()} ${await s.height()}`);
     return s;
   },
   async newer() {
@@ -188,7 +188,7 @@ const scenes = {
     const heard = readFileSync(path.join(s.home, 'heard'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
     const reply = heard.find((m) => m.id === 7);
     check(reply?.error?.includes('Update bwork') && (await s.tabs()).length === 0, 'a host with no number is refused by the extension', JSON.stringify(heard));
-    check((await s.state()).includes('bwork is too old for this extension') && (await s.badge()) === '!', 'and the popup and badge say so', `${await s.state()} ${await s.badge()}`);
+    check((await s.state()).includes('bwork is too old for this extension') && (await s.badge()) === '!' && (await s.height()) <= 600, 'and the popup and badge say so, without scrolling', `${await s.state()} ${await s.badge()} ${await s.height()}`);
     const lines = [];
     const old = net.createServer((c) => c.on('data', (d) => { for (const l of d.toString().trim().split('\n')) { const m = JSON.parse(l); lines.push(m.tool); c.write(`${JSON.stringify({ id: m.id, v: '0.0.1', error: `unknown tool ${m.tool}` })}\n`); } }));
     await new Promise((ok) => old.listen(s.socket, ok));
