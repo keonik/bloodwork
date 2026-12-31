@@ -1,4 +1,6 @@
 import { writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import os from 'node:os';
 import { serve, orderCode } from './site.mjs';
 import { TOOLS, setup, repo } from './tools.mjs';
 import { claude, MODEL, SYSTEM } from './claude.mjs';
@@ -10,10 +12,17 @@ const prompt = () => `Open ${site.url}/order and place an order for the name "Ad
 const expected = orderCode('Ada Lovelace', 'ada@example.com', 'Pro');
 const out = `${repo}/docs/compare-browser-controllers/agent.json`;
 const runs = [];
+const ISOLATED = 'playwright-isolated';
+const kit = `${os.homedir()}/.cache/bloodwork-raw/compare/glazed-kit/run.mjs`;
+const ARMS = [...TOOLS, ISOLATED];
 for (let run = 0; run < (smoke ? 1 : 5); run++) {
-  for (let i = 0; i < (smoke ? 1 : TOOLS.length); i++) {
-    const tool = smoke ?? TOOLS[(i + run) % TOOLS.length];
+  for (let i = 0; i < (smoke ? 1 : ARMS.length); i++) {
+    const tool = smoke ?? ARMS[(i + run) % ARMS.length];
     const load = smoke ? 0 : await quiet();
+    if (tool === ISOLATED) {
+      try { execFileSync(process.execPath, [kit, 'task', 'playwright'], { stdio: 'inherit' }); } catch (e) { console.log(run, tool, 'FAIL', e.message); }
+      continue;
+    }
     const s = await setup(tool, site);
     try {
       const before = site.orders.length;
