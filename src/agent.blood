@@ -25,7 +25,8 @@ let text=out.join('\n');if(text.length>4000)text=text.slice(0,4000)+'\n… (more
 return 'url: '+location.pathname+location.search+'\ntitle: '+JSON.stringify(cut(clean(document.title),100))+'\n'+text})()"##
 
 priv const SETTLE_JS: str = r##"new Promise(ok=>{const start=Date.now();let last=start;const m=new MutationObserver(()=>last=Date.now());m.observe(document,{subtree:true,childList:true,attributes:true,characterData:true});
-const t=setInterval(()=>{const now=Date.now();if((document.readyState==='complete'&&now-last>=100)||now-start>1500){clearInterval(t);m.disconnect();ok(1)}},20)})"##
+const later=f=>{if(!document.hidden)return setTimeout(f,20);const c=new MessageChannel(),end=Date.now()+20;c.port1.onmessage=()=>Date.now()<end?c.port2.postMessage(0):(c.port1.close(),f());c.port2.postMessage(0)};
+const look=()=>{const now=Date.now();if((document.readyState==='complete'&&now-last>=100)||now-start>1500){m.disconnect();ok(1)}else later(look)};later(look)})"##
 
 priv const MANY_JS: str = r##"((sel,found,field)=>{const S=window.__bw||(window.__bw={els:[null],ids:new WeakMap()});
 const ref=e=>{let n=S.ids.get(e);if(!n){n=S.els.push(e)-1;S.ids.set(e,n)}return 'e'+n};

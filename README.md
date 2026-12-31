@@ -277,6 +277,8 @@ Off unless you ask (`--shot DIR`). Screencast frames are piped to ffmpeg (`h264_
 
 Unreleased
 
+- Changed: switching the bridge off, or Cancel on Chrome's debugging bar, hands all of the agent's tabs to you. Switched on again, the agent opens new ones.
+- Fixed: in `--browser real`, a click in a background tab took 6 to 7 seconds and now takes about 0.3, and the first click in a new background tab reaches its target at any page zoom. Reload the extension and rebuild `bwork` together.
 - Added: [store/](store/README.md) holds what the Chrome Web Store asks for and a script that packs the zip. Nothing is in the store yet.
 - Changed: the popup says where page content goes and asks you to agree once before the bridge can be switched on, also if you had it on already. The extension no longer asks for the `tabs` permission.
 - **Breaking:** in `--browser real`, the extension and `bwork` refuse each other when one is too old to know a rule the other relies on, and say which to update. Rebuild `bwork`, reload the extension and restart the agent once.

@@ -17,12 +17,15 @@ const check = (ok, what, detail = '') => { if (!ok) failures++; console.log(`${o
 const call = (tool, args = {}) => new Promise((ok) => execFile(bwork, ['bridge', tool, ...Object.entries(args).map(([k, v]) => `${k}=${typeof v === 'string' ? v : JSON.stringify(v)}`)], { env, timeout: 70000 }, (e, out, err) => ok({ ok: !e, text: out + err })));
 
 let got = [];
+const rows = Array.from({ length: 60 }, (_, i) => `<p style="height:120px"><button id="b${i}">Row ${i}</button></p>`).join('');
 const reporter = "<script>for(const t of ['pointerdown','pointerup','click','keydown','keyup','input'])addEventListener(t,()=>fetch('/ev?'+location.pathname.slice(1)+location.search+':'+t),true)</script>";
 const PAGES = {
   '/plain': '<button id="b">Press</button> <input id="i">',
   '/covered': '<button id="b" style="position:relative;width:200px;height:50px">Press<span style="position:absolute;inset:0"></span></button>',
   '/stops': "<button id=\"b\">Press</button><script>for(const t of ['pointerdown','click','keydown'])addEventListener(t,(e)=>e.stopImmediatePropagation(),true)</script>",
   '/leaves': '<button id="b" onpointerdown="location.href=\'/plain\'">Press</button>',
+  '/feed': `${rows}<button id="last">Load more</button>`,
+  '/rows': `<script>addEventListener('click',(e)=>fetch('/ev?rows:'+e.target.id),true)</script>${rows}`,
   '/busy-press': '<button id="b">Press</button>',
   '/busy-key': '<input id="i" autofocus>',
   '/asks-press': '<button id="b" onmousedown="alert(\'on mousedown\')">Press</button>',
@@ -149,6 +152,25 @@ try {
   check((await front(ahead)) === Number(ahead), 'with the window not focused a new tab is in front, as before', await front(ahead));
   await close(behind);
   await close(ahead);
+
+  await fresh(first, 'plain?quick');
+  for (const [what, tool, args, events] of [['click', 'tab_click', { target: '#b' }, ['pointerdown', 'pointerup', 'click']], ['key', 'tab_press', { key: 'x' }, ['keydown', 'keyup']]]) {
+    let took = 0;
+    const r = await heard(async () => { const from = Date.now(); const said = await call(tool, { tab: first, ...args }); took = Date.now() - from; return said; });
+    check(r.said.ok && took < 2000, `a ${what} in a hidden page does not wait for the page to be drawn by itself`, `${took} ms ${r.said.text}`);
+    check(events.every((e) => r.got.split(',').filter((g) => g === `plain?quick:${e}`).length === 1), `and arrives exactly once`, r.got);
+  }
+  await popup(`chrome.tabs.setZoom(${top},1.5)`);
+  await inWorker('chrome.windows.get=async(...a)=>({...await windowGet(...a),focused:true});0');
+  const feed = await open('feed');
+  await lands('at 150% zoom the first click in a new tab behind the front one reaches the end of a long page', () => call('tab_click', { tab: feed, target: 'text=Load more' }), ['feed:click']);
+  const list = await open('rows');
+  await lands('and a row in the middle is the one pressed', () => call('tab_click', { tab: list, target: '#b30' }), ['rows:b30']);
+  check((await front(list)) === Number(top), 'and the front tab stays in front', await front(list));
+  await inWorker('chrome.windows.get=windowGet;0');
+  await popup(`chrome.tabs.setZoom(${top},1)`);
+  await close(feed);
+  await close(list);
 
   const other = await open('plain?other');
   await fresh(first, 'plain?first');

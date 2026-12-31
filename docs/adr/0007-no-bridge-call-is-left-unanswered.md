@@ -12,6 +12,7 @@ The native pipe serves one call at a time, so a call that never answers stops al
 ## Rules
 
 - `release` detaches all tabs at once, so a page that does not answer delays no other.
+- Nothing asked of a hidden page waits for its timers or its next frame, which Chrome slows down or holds back: `drawing` makes frames while something waits for one, and `NAP` counts time by messages.
 - A tab under a dialog keeps its border: it cannot be asked anything.
 - `tab_close` watches for dialogs first, since closing can raise `beforeunload`, and closes a page that does not answer all the same.
 - A reply for a browser end that has gone is dropped.

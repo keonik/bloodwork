@@ -1,5 +1,5 @@
 const HOST = 'dev.bwork.bridge';
-const BUILD = 'a7c15ce6';
+const BUILD = '7b39e378';
 const KEPT = ['enabled', 'agreed', 'sites', 'useMyTabs'];
 const AGREEMENT = 1;
 let port = null;
@@ -158,6 +158,16 @@ async function release() {
   }));
 }
 
+async function handOver() {
+  const mine = await locked(async () => {
+    const { tabs } = await agent();
+    await chrome.storage.session.remove(['window', 'group', 'tabs', 'home', 'typed', 'used']);
+    return tabs;
+  });
+  await release();
+  await Promise.all(mine.map((id) => chrome.tabs.ungroup(id).catch(() => {})));
+}
+
 async function revise(now) {
   if (!now.enabled) for (const s of running) s.end({ error: off().message });
   const { tabs: mine } = await agent();
@@ -240,7 +250,11 @@ chrome.tabs.onRemoved.addListener(async (tabId) => {
 });
 chrome.runtime.onStartup.addListener(sync);
 chrome.runtime.onInstalled.addListener(sync);
-chrome.storage.onChanged.addListener((changes, area) => { if (area === 'local' && KEPT.some((key) => key in changes)) sync(); });
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area !== 'local' || !KEPT.some((key) => key in changes)) return;
+  if (changes.enabled && !changes.enabled.newValue) handOver();
+  sync();
+});
 chrome.debugger.onDetach.addListener(({ tabId }, reason) => {
   attached.delete(tabId);
   looks.delete(tabId);
@@ -482,6 +496,17 @@ const FRAME = 1500;
 
 const draw = (tabId) => Promise.race([chrome.debugger.sendCommand({ tabId }, 'Page.captureScreenshot', { format: 'jpeg', quality: 1, optimizeForSpeed: true }).catch(() => {}), sleep(FRAME)]);
 
+async function drawing(tabId, work) {
+  let done = false;
+  const end = () => { done = true; };
+  const over = work.then(end, end);
+  for (let i = 0; i < 5 && !done; i++) {
+    await Promise.race([over, sleep(40)]);
+    if (!done) await Promise.race([over, draw(tabId)]);
+  }
+  return work;
+}
+
 const MOVES = ['Fetch.requestPaused', 'Page.frameRequestedNavigation', 'Page.frameStartedLoading'];
 
 async function arrival(tabId, doc, type) {
@@ -540,6 +565,7 @@ async function clearOfFrames(tabId, doc, [x, y]) {
   const hit = await cdp(tabId, 'DOM.getNodeForLocation', { x: Math.round(x + view.pageX), y: Math.round(y + view.pageY) });
   const { node } = await cdp(tabId, 'DOM.describeNode', { backendNodeId: hit.backendNodeId });
   if (hit.frameId !== doc.id || FRAMES.includes(node.nodeName)) throw inFrame();
+  return view.clientWidth;
 }
 
 async function focusOutsideFrames(tabId, s) {
@@ -697,36 +723,38 @@ async function on(tabId, objectId, fn, ...values) {
   return r.result.value;
 }
 
-const CLICKABLE = `async function(){const e=this.nodeType===3?this.parentElement:this;const frame=()=>new Promise(r=>{requestAnimationFrame(()=>r());setTimeout(r,100)});
+const NAP = 'const nap=(ms)=>new Promise((r)=>{const c=new MessageChannel(),end=performance.now()+ms;c.port1.onmessage=()=>performance.now()<end?c.port2.postMessage(0):(c.port1.close(),r());c.port2.postMessage(0)});';
+const CLICKABLE = `async function(){${NAP}const e=this.nodeType===3?this.parentElement:this;const frame=()=>new Promise(r=>{requestAnimationFrame(()=>r());document.hidden?nap(100).then(r):setTimeout(r,100)});
 if(e.matches(':disabled')||e.closest('[aria-disabled=true]'))return 'disabled';e.scrollIntoView({block:'center',inline:'center',behavior:'instant'});await frame();const a=e.getBoundingClientRect();await frame();const r=e.getBoundingClientRect();
 if(a.x!==r.x||a.y!==r.y||a.width!==r.width||a.height!==r.height)return 'still moving';if(!r.width&&!r.height)return 'not visible';
 const controls='a[href],button,input,select,textarea,label,summary,[role=button],[role=link],[role=tab],[role=menuitem]';const own=e.closest(controls);
 const labelled=h=>!!e.labels&&[...e.labels].some(l=>l.contains(h));
 const same=h=>!!h&&(labelled(h)||((h===e||e.contains(h)||!!own?.contains(h))&&h.closest(controls)===own));
 const at=(fx,fy)=>[r.left+r.width*fx,r.top+r.height*fy];
-const [x,y]=at(.5,.5),h=document.elementFromPoint(x,y);if(!h||h===e||e.contains(h)||h.shadowRoot||same(h))return [x,y];
+const [x,y]=at(.5,.5),h=document.elementFromPoint(x,y);if(!h)return 'outside the view';if(h===e||e.contains(h)||h.shadowRoot||same(h))return [x,y];
 for(const [fx,fy] of [[.25,.25],[.75,.25],[.25,.75],[.75,.75]]){const p=at(fx,fy);if(same(document.elementFromPoint(...p)))return p}
 return 'covered by another element'}`;
 
 async function actionable(tabId, s, sel) {
+  await draw(tabId);
   const end = Date.now() + 5000;
   for (;;) {
     const { objectId, doc } = await element(tabId, s, sel);
-    const at = await on(tabId, objectId, CLICKABLE);
+    const at = await drawing(tabId, on(tabId, objectId, CLICKABLE));
     if (typeof at !== 'string') return { at, doc };
     if (Date.now() > end) throw new Error(`${sel} is ${at}`);
     await sleep(50);
   }
 }
 
-async function press(tabId, s, doc, at) {
+async function press(tabId, s, doc, at, width) {
   const mouse = async (type) => {
     await within(live(s, tabId));
     return cdp(tabId, 'Input.dispatchMouseEvent', { type, x: at[0], y: at[1], button: type === 'mouseMoved' ? 'none' : 'left', clickCount: 1 });
   };
   await input(tabId, s, doc, async () => {
-    await mouse('mouseMoved');
-    await within(clearOfFrames(tabId, doc, at));
+    await drawing(tabId, mouse('mouseMoved'));
+    if ((await within(clearOfFrames(tabId, doc, at))) !== width) throw changed();
     const landed = await arrival(tabId, doc, 'pointerdown');
     s.stage = 1;
     s.sent = 'press';
@@ -903,8 +931,8 @@ const TOOLS = {
     await attach(tab.id, s);
     await single(tab.id, s, args.target, false);
     const { at, doc } = await actionable(tab.id, s, args.target);
-    await clearOfFrames(tab.id, doc, at);
-    await press(tab.id, s, doc, at);
+    const width = await clearOfFrames(tab.id, doc, at);
+    await press(tab.id, s, doc, at, width);
     await stayed(tab.id, s);
     return 'clicked';
   },

@@ -15,6 +15,7 @@ A page can send itself elsewhere at any moment, so the check `target` makes when
 - `looking` keeps what DevTools reads itself only if the same listed document was there before and after.
 - `held` bypasses service workers, which would answer a navigation out of its sight; disabling the domain lifts the bypass. While one is held, input still arrives but whatever asks the page waits, so it is bounded by `within`, where running out of time means the page has started to leave. `entry` asks the browser instead, which answers held or not.
 - `forget` clears the agent tab's history when any entry is off the list: a page kept for back and forward returns with no request.
+- A click is aimed only after `draw`: a tab that has never been drawn is laid out at another zoom until then. A point outside the view, or a layout width that changed since aiming, presses nothing.
 - The pointer's target is checked again after the move, since hovering can put something else under it.
 - Text goes to whatever has focus, so the target must hold it, checked on the element itself. A background window holds back focus events until input arrives, so focus is checked again afterwards; only a move into a frame fails the call.
 - `live` rereads the settings right before input and before a result, and refuses once a call has been answered. `revise` ends running calls on switch-off first, waiting on nothing. Listeners that waited recheck before acting.
