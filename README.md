@@ -277,6 +277,7 @@ Off unless you ask (`--shot DIR`). Screencast frames are piped to ffmpeg (`h264_
 
 Unreleased
 
+- Changed: a call refused because the page changed says which check refused it: the document, the address, the history, the layout width, or no answer in time.
 - Fixed: switching the bridge off and on again at once could leave it on without a connection, and the popup could keep showing an old state while `bwork` was slow to answer.
 - Changed: the toolbar icon keeps its face. A dot on it shows the state instead of a badge: a green ring for on, a green dot while a tab is driven, orange while your own tabs are open to the agent. `!` stays for trouble, and the popup says when a tab is driven.
 - Changed: switching the bridge off, or Cancel on Chrome's debugging bar, hands all of the agent's tabs to you. Switched on again, the agent opens new ones.

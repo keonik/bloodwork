@@ -160,6 +160,16 @@ try {
     check(r.said.ok && took < 2000, `a ${what} in a hidden page does not wait for the page to be drawn by itself`, `${took} ms ${r.said.text}`);
     check(events.every((e) => r.got.split(',').filter((g) => g === `plain?quick:${e}`).length === 1), `and arrives exactly once`, r.got);
   }
+  await fresh(first, 'plain?claims');
+  const claims = (await cdp('Target.getTargets')).result.targetInfos.find((t) => t.url === url('plain?claims'));
+  const claimed = (await cdp('Target.attachToTarget', { targetId: claims.targetId, flatten: true })).result.sessionId;
+  const { frame: root } = (await cdp('Page.getFrameTree', {}, claimed)).result.frameTree;
+  const { executionContextId: contextId } = (await cdp('Page.createIsolatedWorld', { frameId: root.id, worldName: 'bwork' }, claimed)).result;
+  await inWorker("{const send=globalThis.sendPlain=chrome.debugger.sendCommand.bind(chrome.debugger);globalThis.undrawn=0;chrome.debugger.sendCommand=async(t,m,p)=>{const r=await send(t,m,p);if(m==='Runtime.callFunctionOn'&&r.result?.value==='not drawn')globalThis.undrawn++;return r}}");
+  const hides = (await cdp('Runtime.evaluate', { contextId, returnByValue: true, expression: "{const was=document.hidden;Object.defineProperty(document,'hidden',{get:()=>false});[was,document.hidden].join()}" }, claimed)).result?.result?.value;
+  const stuck = await heard(() => call('tab_click', { tab: first, target: '#b' }));
+  check(hides === 'true,false' && (await inWorker('undrawn')) === 1 && stuck.said.ok && stuck.got.split(',').filter((g) => g === 'plain?claims:click').length === 1, 'a page that says it is in view but makes no frame is drawn, then clicked once', `${hides} ${await inWorker('undrawn')} ${stuck.said.text} [${stuck.got}]`);
+  await inWorker('chrome.debugger.sendCommand=sendPlain;0');
   await popup(`chrome.tabs.setZoom(${top},1.5)`);
   await inWorker('chrome.windows.get=async(...a)=>({...await windowGet(...a),focused:true});0');
   const feed = await open('feed');

@@ -73,6 +73,16 @@ try {
     const got = await hits();
     check(said.ok && got === lands, `clicks ${what}`, `${said.text} ${got}`);
   }
+  const worker = evaluate(await attach((await cdp('Target.getTargets')).result.targetInfos.find((t) => t.type === 'service_worker' && t.url.includes('jajjpklmcabeffnboiefoloohcfflmbp')).targetId));
+  await worker("{globalThis.shots=0;const send=chrome.debugger.sendCommand.bind(chrome.debugger);chrome.debugger.sendCommand=(t,m,p)=>{if(m==='Page.captureScreenshot')globalThis.shots++;return send(t,m,p)}}");
+  const shots = [];
+  for (let i = 0; i < 5; i++) {
+    await worker('shots=0');
+    const said = await call('tab_click', { tab: id, target: '#ripple' });
+    shots.push(said.ok ? await worker('shots') : said.text);
+  }
+  check((await tab('document.visibilityState')) === 'visible' && shots.sort()[2] === 1, 'a click on a page in view takes the one screenshot every input takes, and none for aiming', `${shots}`);
+  await hits();
   for (const [target, what] of [
     ['#whole', 'a button wholly covered'],
     ['#other-covers', 'a button with another button over it'],
