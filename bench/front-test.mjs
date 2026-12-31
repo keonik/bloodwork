@@ -17,12 +17,14 @@ const check = (ok, what, detail = '') => { if (!ok) failures++; console.log(`${o
 const call = (tool, args = {}) => new Promise((ok) => execFile(bwork, ['bridge', tool, ...Object.entries(args).map(([k, v]) => `${k}=${typeof v === 'string' ? v : JSON.stringify(v)}`)], { env, timeout: 70000 }, (e, out, err) => ok({ ok: !e, text: out + err })));
 
 let got = [];
-const reporter = "<script>for(const t of ['pointerdown','click','keydown','input'])addEventListener(t,()=>fetch('/ev?'+location.pathname.slice(1)+location.search+':'+t),true)</script>";
+const reporter = "<script>for(const t of ['pointerdown','pointerup','click','keydown','keyup','input'])addEventListener(t,()=>fetch('/ev?'+location.pathname.slice(1)+location.search+':'+t),true)</script>";
 const PAGES = {
   '/plain': '<button id="b">Press</button> <input id="i">',
   '/covered': '<button id="b" style="position:relative;width:200px;height:50px">Press<span style="position:absolute;inset:0"></span></button>',
   '/stops': "<button id=\"b\">Press</button><script>for(const t of ['pointerdown','click','keydown'])addEventListener(t,(e)=>e.stopImmediatePropagation(),true)</script>",
   '/leaves': '<button id="b" onpointerdown="location.href=\'/plain\'">Press</button>',
+  '/busy-press': '<button id="b">Press</button>',
+  '/busy-key': '<input id="i" autofocus>',
   '/asks-press': '<button id="b" onmousedown="alert(\'on mousedown\')">Press</button>',
   '/asks-click': '<button id="b" onclick="confirm(\'on click\')">Press</button>',
   '/asks-key': '<input id="i" autofocus><script>addEventListener("keydown",()=>alert("on keydown"))</script>',
@@ -63,6 +65,11 @@ try {
   await settings({ enabled: true, sites: [entry], useMyTabs: false });
   await sleep(1500);
 
+  const worker = (await cdp('Target.getTargets')).result.targetInfos.find((t) => t.type === 'service_worker' && t.url.includes('jajjpklmcabeffnboiefoloohcfflmbp'));
+  const inside = (await cdp('Target.attachToTarget', { targetId: worker.targetId, flatten: true })).result.sessionId;
+  const inWorker = async (expression) => (await cdp('Runtime.evaluate', { expression, returnByValue: true }, inside)).result?.result?.value;
+  await inWorker("{const send=chrome.debugger.sendCommand.bind(chrome.debugger);chrome.debugger.sendCommand=async(t,m,p)=>{const r=await send(t,m,p);if(globalThis.busy&&/^(mousePressed|keyDown|rawKeyDown)$/.test(p?.type)){globalThis.busy=false;send(t,'Runtime.evaluate',{expression:'{const s=performance.now();while(performance.now()-s<1500);}'})}return r}}");
+  const close = (id) => popup(`chrome.tabs.remove(${id})`);
   const open = async (name) => (await call('tab_open', { url: url(name) })).text.match(/tab (\d+)/)?.[1];
   const front = (id) => popup(`chrome.tabs.get(${id}).then((t)=>chrome.tabs.query({windowId:t.windowId,active:true})).then((t)=>t[0].id)`);
   const heard = async (act) => { await sleep(400); got = []; const said = await act(); await sleep(900); return { said, got: got.join() }; };
@@ -112,7 +119,36 @@ try {
     await sleep(500);
     const r = await call(tool, { tab, ...args });
     check(!r.ok && r.text.includes(`the ${said} arrived`) && r.text.includes('a dialog is open') && !r.text.includes('not confirmed') && !r.text.includes('nothing was pressed'), `a dialog opened by the ${said} itself (${name}) is said, with the ${said} as arrived`, r.text);
+    await close(tab);
   }
+
+  for (const [name, tool, args, events] of [['busy-press', 'tab_click', { target: '#b' }, ['pointerdown', 'pointerup', 'click']], ['busy-key', 'tab_press', { key: 'x' }, ['keydown', 'keyup']]]) {
+    const tab = await open(name);
+    await popup(`chrome.tabs.update(${top},{active:true})`);
+    await sleep(500);
+    got = [];
+    await inWorker('globalThis.busy=true');
+    const r = await call(tool, { tab, ...args });
+    await sleep(2500);
+    check((await inWorker('globalThis.busy')) === false, `${name} was made busy`, '');
+    const count = events.map((e) => got.filter((g) => g === `${name}:${e}`).length);
+    check(count.every((n) => n === 1), `a page busy on the press (${name}) gets it once, down and up`, `${events} ${count}`);
+    check(!r.ok && r.text.includes('not confirmed'), `and ${name} is answered as not confirmed`, r.text);
+    await close(tab);
+  }
+
+  await popup(`chrome.tabs.update(${top},{active:true})`);
+  await inWorker("{const get=globalThis.windowGet=chrome.windows.get.bind(chrome.windows);chrome.windows.get=async(...a)=>({...await get(...a),focused:true})}");
+  const behind = await open('plain?behind');
+  check((await front(behind)) === Number(top), 'with the agent window focused a new tab opens behind the front one', `${await front(behind)} ${top} ${behind}`);
+  await lands('a click arrives in that new tab', () => call('tab_click', { tab: behind, target: '#b' }), ['plain?behind:click']);
+  await lands('and a key', () => call('tab_press', { tab: behind, key: 'x' }), ['plain?behind:keydown']);
+  check((await front(behind)) === Number(top), 'and the front tab is still in front', await front(behind));
+  await inWorker('{chrome.windows.get=globalThis.windowGet}');
+  const ahead = await open('plain?ahead');
+  check((await front(ahead)) === Number(ahead), 'with the window not focused a new tab is in front, as before', await front(ahead));
+  await close(behind);
+  await close(ahead);
 
   const other = await open('plain?other');
   await fresh(first, 'plain?first');

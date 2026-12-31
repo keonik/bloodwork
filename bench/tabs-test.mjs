@@ -147,6 +147,8 @@ try {
   check(await inFront(), 'the agent\'s window can be given focus');
   await sleep(500);
   await open('v9');
+  const frontmost = (name) => popup(`chrome.tabs.get(${ids.get(name)}).then((t)=>t.active)`);
+  check((await frontmost('v1')) && !(await frontmost('v9')), 'with the agent window focused a new tab opens behind the one in front', '');
   const seen = await pages();
   check(seen.includes('v1') && !seen.includes('v2'), 'the tab the person was looking at when another opened is passed over', seen.join());
 
