@@ -5,7 +5,6 @@ import https from 'node:https';
 import os from 'node:os';
 import path from 'node:path';
 import { pack } from '../store/pack.mjs';
-import { copyWithUnmarkedIcons } from '../store/real-icons.mjs';
 
 const repo = process.cwd();
 const bwork = process.env.BWORK ?? path.join(repo, 'build/bwork');
@@ -22,7 +21,7 @@ const UNPACKED = 'jajjpklmcabeffnboiefoloohcfflmbp';
 const extension = path.join(repo, 'extension');
 const copy = path.join(work, 'copy');
 const packed = path.join(work, 'store.zip');
-writeFileSync(packed, pack(copyWithUnmarkedIcons(extension, path.join(work, 'icons'))).data);
+writeFileSync(packed, pack(extension).data);
 execFileSync('/usr/bin/unzip', ['-q', packed, '-d', copy]);
 const COPY = idOf(copy);
 

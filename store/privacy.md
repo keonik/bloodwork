@@ -8,7 +8,7 @@ For the Chrome extension **Bloodwork bridge** and the part of `bwork` it talks t
 
 Nothing until you agree in the popup and switch it on. Then, when a program on your computer asks through `bwork`, the extension gives it, for the agent's own tabs on [sites you list](../docs/real-browser.md#what-an-entry-covers):
 
-- the page's text, and the names and values of its controls, including what is typed in its fields. A password field's value is given as dots;
+- the page's text, and the names and values of its controls, including what is typed in its fields. A password field's value is given as dots, which show its length;
 - a screenshot, which also shows frames from other sites;
 - the page's address and title, and the kind and text of a dialog it opens;
 - the address of a page it was stopped from opening;

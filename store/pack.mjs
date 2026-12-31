@@ -68,7 +68,7 @@ export function pack(extension = path.join(repo, 'extension')) {
     if (why) throw new Error(`${name} ${why}`);
   }
   if (!manifest.icons[128]) throw new Error('the store needs a 128x128 icon');
-  const used = ['manifest.json', worker, ...scripts, popup, ...inPopup, ...icons.map(([, name]) => name)];
+  const used = ['manifest.json', worker, ...scripts, popup, ...inPopup, ...icons.map(([, name]) => name), ...Object.values(manifest.action.default_icon)];
   used.forEach(read);
   const unused = names.filter((name) => !used.includes(name));
   if (unused.length) throw new Error(`nothing uses ${unused.join(', ')}`);

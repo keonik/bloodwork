@@ -52,13 +52,12 @@ How it works, with its limits: https://github.com/keonik/bloodwork/blob/main/doc
 
 | File | Size | Shows |
 |---|---|---|
-| store icon, and `extension/icon-128.png` | 128x128 PNG, artwork 96x96 if square, clear margin | the mark, readable on light and dark |
-| `extension/icon-48.png`, `-32`, `-16` | as named | the same mark |
+| store icon: `extension/icon-128.png` | 128x128 | the mark. Ready |
 | screenshot 1 | 1280x800, no padding | the popup, on and connected, with two listed sites |
 | screenshot 2 | 1280x800 | the agent's window on a demo page: red border, label, red tab group |
 | screenshot 3 | 1280x800 | an address off the list refused |
 | screenshot 4 | 1280x800 | choosing the upload folder |
 | screenshot 5 | 1280x800 | an agent session beside the page it drives |
-| small promo tile | 440x280 PNG or JPEG, optional | the mark, little or no text |
+| small promo tile: `store/icon/tile-440x280.png` | 440x280, optional | the mark, no text. **Waiting for the owner's approval** |
 
-Demo pages only: no real accounts, names or addresses. One screenshot is the minimum.
+The SVG sources are in `store/icon/`. The screenshots are still to be made. Demo pages only: no real accounts, names or addresses. One screenshot is the minimum.

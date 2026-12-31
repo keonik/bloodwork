@@ -18,7 +18,7 @@ What only the owner can do, in order. Google's pages were read on 30 December 20
 
 ## 2. Draft upload, for the id
 
-- [ ] Put the real icons in `extension/`. The packing script refuses the placeholders.
+- [ ] Approve the icon (`extension/icon-128.png`) and the promo tile (`store/icon/tile-440x280.png`), or ask for changes.
 - [ ] `node store/pack.mjs` writes `build/bloodwork-bridge-VERSION.zip`. The same commit always gives the same file.
 - [ ] In the [dashboard](https://chrome.google.com/webstore/devconsole) press **Add new item** and upload it. **Do not submit it.**
 - [ ] Copy the 32-letter item id: **[BLANK: ITEM ID]**

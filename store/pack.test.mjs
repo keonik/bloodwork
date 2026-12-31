@@ -1,19 +1,19 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { pack } from './pack.mjs';
-import { copyWithUnmarkedIcons } from './real-icons.mjs';
 
 const source = fileURLToPath(new URL('../extension', import.meta.url));
 const work = mkdtempSync(path.join(os.tmpdir(), 'bwork-pack.'));
 after(() => rmSync(work, { recursive: true, force: true }));
 let made = 0;
 const extension = (edit = () => {}) => {
-  const dir = copyWithUnmarkedIcons(source, path.join(work, `e${++made}`));
+  const dir = path.join(work, `e${++made}`);
+  cpSync(source, dir, { recursive: true });
   edit(dir);
   return dir;
 };
@@ -42,8 +42,6 @@ test('the same files give the same zip, whenever they were written', () => {
 });
 
 test('the placeholder icon is refused', () => {
-  const marked = readdirSync(source).filter((n) => n.endsWith('.png')).filter((n) => readFileSync(path.join(source, n)).includes('bwork placeholder icon'));
-  if (marked.length) assert.throws(() => pack(source), /is still the placeholder/);
   assert.throws(() => pack(extension((dir) => { const f = path.join(dir, 'icon-128.png'); writeFileSync(f, Buffer.concat([readFileSync(f), Buffer.from('bwork placeholder icon')])); })), /icon-128\.png is still the placeholder/);
 });
 
