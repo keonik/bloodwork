@@ -1,5 +1,5 @@
 const HOST = 'dev.bwork.bridge';
-const BUILD = '14819088';
+const BUILD = '755c5b95';
 const KEPT = ['enabled', 'sites', 'useMyTabs'];
 let port = null;
 let lastError = '';
@@ -235,6 +235,7 @@ chrome.debugger.onEvent.addListener(({ tabId }, method, { type, message } = {}) 
   if (method !== 'Page.javascriptDialogOpening') return;
   const why = new Error(`a dialog is open on this page (${type})${message ? `, with this text from the page: ${quoted(message, 200)}` : ''}; the person at this browser has to answer it`);
   dialogs.set(tabId, why);
+  for (const s of running) if (s.tabId === tabId && s.sent) s.note = `the ${s.sent} arrived, and do not send it again: `;
   stop(tabId, why);
   if (guards.has(tabId)) judge(tabId);
   else for (const domain of ['Fetch', 'Network']) chrome.debugger.sendCommand({ tabId }, `${domain}.disable`).catch(() => {});
@@ -308,7 +309,7 @@ async function unwatched(tabId, s) {
   if (!(await agent()).tabs.includes(tabId)) return false;
   const tab = await chrome.tabs.get(tabId).catch(() => null);
   if (!tab || (tab.active && (await chrome.windows.get(tab.windowId)).focused)) return false;
-  return !aside.has(tabId) && !dialogs.has(tabId) && !uploading.has(tabId) && ![...running].some((other) => other !== s && other.tabId === tabId);
+  return !dialogs.has(tabId) && !uploading.has(tabId) && ![...running].some((other) => other !== s && other.tabId === tabId);
 }
 
 async function holds(tabId) {
@@ -456,35 +457,9 @@ async function forget(tabId, s) {
   if (entries.some((e) => !allowed(e.url, s.sites))) await cdp(tabId, 'Page.resetNavigationHistory');
 }
 
-const turns = new Map();
-function turn(windowId, work) {
-  const next = (turns.get(windowId) ?? Promise.resolve()).catch(() => {}).then(work);
-  turns.set(windowId, next);
-  return next;
-}
-
-const aside = new Set();
 const FRAME = 1500;
 
-async function shown(tabId, work) {
-  const { windowId } = await chrome.tabs.get(tabId);
-  return turn(windowId, async () => {
-    const [front] = await chrome.tabs.query({ windowId, active: true });
-    const moved = front && front.id !== tabId && (await agent()).tabs.includes(tabId);
-    if (moved) aside.add(front.id);
-    try {
-      if (moved) await chrome.tabs.update(tabId, { active: true });
-      await Promise.race([chrome.debugger.sendCommand({ tabId }, 'Page.captureScreenshot', { format: 'jpeg', quality: 1, optimizeForSpeed: true }).catch(() => {}), sleep(FRAME)]);
-      return await work();
-    } finally {
-      if (moved) {
-        const tab = await chrome.tabs.get(tabId).catch(() => null);
-        if (tab?.active && !dialogs.has(tabId)) await chrome.tabs.update(front.id, { active: true }).catch(() => {});
-        aside.delete(front.id);
-      }
-    }
-  });
-}
+const draw = (tabId) => Promise.race([chrome.debugger.sendCommand({ tabId }, 'Page.captureScreenshot', { format: 'jpeg', quality: 1, optimizeForSpeed: true }).catch(() => {}), sleep(FRAME)]);
 
 const MOVES = ['Fetch.requestPaused', 'Page.frameRequestedNavigation', 'Page.frameStartedLoading'];
 
@@ -515,11 +490,8 @@ async function arrival(tabId, doc, type) {
 
 const unheard = (what) => new Error(`the page did not get the ${what}, so nothing was pressed: the browser is not delivering input to this tab. The person at this browser can bring the tab to the front`);
 
-function input(tabId, s, doc, send) {
-  return shown(tabId, () => deliver(tabId, s, doc, send));
-}
-
-async function deliver(tabId, s, doc, send) {
+async function input(tabId, s, doc, send) {
+  await draw(tabId);
   const before = await entry(tabId, s);
   if (doc) await same(tabId, s, doc);
   try {
@@ -736,9 +708,12 @@ async function press(tabId, s, doc, at) {
     await within(clearOfFrames(tabId, doc, at));
     const landed = await arrival(tabId, doc, 'pointerdown');
     s.stage = 1;
+    s.sent = 'press';
     await mouse('mousePressed');
     const got = await landed();
+    if (!got) s.sent = null;
     await mouse('mouseReleased');
+    s.sent = null;
     s.stage = got ? 2 : 0;
     if (!got) throw unheard('press');
   });
@@ -786,10 +761,8 @@ const TOOLS = {
       const win = a.window && (await chrome.windows.get(a.window).catch(() => null));
       await live(s);
       if (win) {
-        tab = await turn(a.window, async () => {
-          if (win.focused) viewed = (await chrome.tabs.query({ windowId: a.window, active: true }))[0]?.id;
-          return chrome.tabs.create({ windowId: a.window, url: 'about:blank', active: true });
-        });
+        if (win.focused) viewed = (await chrome.tabs.query({ windowId: a.window, active: true }))[0]?.id;
+        tab = await chrome.tabs.create({ windowId: a.window, url: 'about:blank', active: true });
       } else {
         const made = await chrome.windows.create({ url: 'about:blank', focused: false });
         a.window = made.id;
@@ -967,10 +940,12 @@ const TOOLS = {
       await within(live(s, tab.id));
       const landed = await arrival(tab.id, await approved(tab.id, s), 'keydown');
       s.stage = 1;
+      s.sent = 'key';
       await cdp(tab.id, 'Input.dispatchKeyEvent', text ? { type: 'keyDown', ...base, text } : { type: 'rawKeyDown', ...base });
       const got = await landed();
       await within(live(s, tab.id));
       await cdp(tab.id, 'Input.dispatchKeyEvent', { type: 'keyUp', ...base });
+      s.sent = null;
       s.stage = got ? 2 : 0;
       if (!got) throw unheard('key');
     });

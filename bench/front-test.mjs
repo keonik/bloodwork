@@ -23,6 +23,9 @@ const PAGES = {
   '/covered': '<button id="b" style="position:relative;width:200px;height:50px">Press<span style="position:absolute;inset:0"></span></button>',
   '/stops': "<button id=\"b\">Press</button><script>for(const t of ['pointerdown','click','keydown'])addEventListener(t,(e)=>e.stopImmediatePropagation(),true)</script>",
   '/leaves': '<button id="b" onpointerdown="location.href=\'/plain\'">Press</button>',
+  '/asks-press': '<button id="b" onmousedown="alert(\'on mousedown\')">Press</button>',
+  '/asks-click': '<button id="b" onclick="confirm(\'on click\')">Press</button>',
+  '/asks-key': '<input id="i" autofocus><script>addEventListener("keydown",()=>alert("on keydown"))</script>',
 };
 const server = http.createServer((req, res) => {
   if (req.url.startsWith('/ev?')) { got.push(req.url.slice(4)); res.writeHead(204); return res.end(); }
@@ -71,14 +74,18 @@ try {
   const first = await open('plain?first');
   const top = await open('plain?top');
   const fresh = async (tab, name) => { await popup(`chrome.tabs.update(${top},{active:true})`); await call('tab_goto', { tab, url: url(name) }); await sleep(800); };
+  const watch = () => popup('globalThis.moved=0;if(!globalThis.watching){globalThis.watching=true;chrome.tabs.onActivated.addListener(()=>{globalThis.moved++})}');
+  const switches = () => popup('globalThis.moved');
+  await popup(`chrome.tabs.update(${top},{active:true})`);
   for (const [what, target] of [['by CSS', '#b'], ['by text', 'text=Press']]) {
     await fresh(first, 'plain?first');
+    await watch();
     await lands(`a page loaded while its tab was behind is clicked ${what}`, () => call('tab_click', { tab: first, target }), ['plain?first:pointerdown', 'plain?first:click']);
   }
   await fresh(first, 'plain?first');
   const snapshot = (await call('tab_snapshot', { tab: first })).text.match(/button "Press" \[ref=(\d+)\]/)?.[1];
   await lands('and by ref', () => call('tab_click', { tab: first, target: `ref=${snapshot}` }), ['plain?first:click']);
-  check((await front(first)) === Number(top), 'the tab that was in front is in front again', await front(first));
+  check((await front(first)) === Number(top) && (await switches()) === 0, 'and no tab was switched to do it', `${await front(first)} ${await switches()}`);
   await fresh(first, 'plain?first');
   await lands('a key reaches it', () => call('tab_press', { tab: first, key: 'x' }), ['plain?first:keydown']);
   await fresh(first, 'plain?first');
@@ -99,11 +106,20 @@ try {
   const left = await heard(() => call('tab_click', { tab: first, target: '#b' }));
   check(left.said.ok && left.got.includes('leaves:pointerdown'), 'a press that moves the page at once is reported as done', `${left.said.text} [${left.got}]`);
 
+  for (const [name, tool, args, said] of [['asks-press', 'tab_click', { target: '#b' }, 'press'], ['asks-click', 'tab_click', { target: '#b' }, 'press'], ['asks-key', 'tab_press', { key: 'x' }, 'key']]) {
+    const tab = await open(name);
+    await popup(`chrome.tabs.update(${top},{active:true})`);
+    await sleep(500);
+    const r = await call(tool, { tab, ...args });
+    check(!r.ok && r.text.includes(`the ${said} arrived`) && r.text.includes('a dialog is open') && !r.text.includes('not confirmed') && !r.text.includes('nothing was pressed'), `a dialog opened by the ${said} itself (${name}) is said, with the ${said} as arrived`, r.text);
+  }
+
   const other = await open('plain?other');
   await fresh(first, 'plain?first');
   await fresh(other, 'plain?other');
+  await watch();
   const both = await heard(async () => { const said = await Promise.all([first, other].map((tab) => call('tab_click', { tab, target: '#b' }))); return { ok: said.every((s) => s.ok), text: said.map((s) => s.text).join(' ') }; });
-  check(both.said.ok && both.got.includes('plain?first:click') && both.got.includes('plain?other:click') && (await front(first)) === Number(top), 'two clicks at once in one window both land and the front tab comes back', `${both.said.text} [${both.got}]`);
+  check(both.said.ok && both.got.includes('plain?first:click') && both.got.includes('plain?other:click') && (await switches()) === 0, 'two clicks at once in one window both land with no tab switched', `${both.said.text} [${both.got}]`);
 
   await fresh(first, 'plain?first');
   const window = await popup(`chrome.tabs.get(${first}).then((t)=>t.windowId)`);
