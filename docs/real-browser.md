@@ -20,6 +20,8 @@ Lets a local agent work in the Chrome you already use, with your sign-ins. It is
 
 To remove it: press **Switch off**, delete the extension, and run `build/bwork bridge uninstall`.
 
+**Versions.** The extension and `bwork` each carry a protocol number. When one is too old to know a rule the other relies on, every call is refused and the popup and the answer say which one to update. Other version differences are fine.
+
 ## What an entry covers
 
 Entries are separated by lines, spaces or commas.

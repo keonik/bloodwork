@@ -2,6 +2,10 @@ namespace bloodwork
 
 pub const NM_NAME: str = "dev.bwork.bridge"
 
+pub const PROTOCOL: u64 = 1
+
+priv const HELLO: str = "bwork_protocol"
+
 priv const EXTENSION_ID: str = "jajjpklmcabeffnboiefoloohcfflmbp"
 
 pub fn bridge_socket() -> str needs { std.sys.Env } {
@@ -43,8 +47,38 @@ priv fn write_frame(msg: str) needs { Env } fails { Fail } {
     }
 }
 
-priv fn record(msg: str, last: str) needs { Env } fails { Fail } {
-    if jpath(msg, "bridge") == "me" { write_text(last, jpath(msg, "profile"))? }
+pub struct Extension {
+    pub answered: bool
+    pub protocol: u64
+    pub from_store: bool
+    pub last: str
+}
+
+pub fn extension_refusal(there: Extension) -> str {
+    if there.protocol >= PROTOCOL { return "" }
+    let how = if there.from_store {
+        "Chrome updates it by itself; to do it now, open chrome://extensions, turn on Developer mode and press Update"
+    } else {
+        "reload it at chrome://extensions"
+    }
+    "the Chrome extension is too old for this $CLI, so nothing was done: $how"
+}
+
+priv const HOST_TOO_OLD: str = "the $CLI that Chrome is running is too old for this one, so nothing was done: switch the bridge off and on in the $PRODUCT popup"
+
+pub fn caller_refusal(request: str) -> str {
+    let theirs = parse_u64_or(jraw(request, "protocol"), 0)
+    if theirs == PROTOCOL { return "" }
+    if theirs > PROTOCOL { return HOST_TOO_OLD.clone() }
+    "this $CLI is older than the one Chrome is running, so nothing was done: restart the agent, so that it starts the current $CLI"
+}
+
+priv fn record(msg: str, mut there: Extension) needs { Env } fails { Fail } {
+    if jpath(msg, "bridge") != "me" { return }
+    write_text(there.last, jpath(msg, "profile"))?
+    there.answered = true
+    there.protocol = parse_u64_or(jraw(msg, "protocol"), 0)
+    there.from_store = jraw(msg, "store") == "true"
 }
 
 priv fn reply(n: str, what: str, more: str) needs { Env } fails { Fail } {
@@ -62,7 +96,7 @@ priv fn answer_folder(msg: str) needs { Env, std.sys.Env } fails { Fail } {
     }
 }
 
-priv fn send_file(msg: str, mut buf: std.bytes.Bytes, last: str) -> Option<str> needs { std.sys.Env, Env, std.os.Libc } fails { Fail } {
+priv fn send_file(msg: str, mut buf: std.bytes.Bytes, mut there: Extension) -> Option<str> needs { std.sys.Env, Env, std.os.Libc } fails { Fail } {
     let folder = Folder { path: jpath(msg, "folder"), dev: jpath(msg, "dev"), inode: jpath(msg, "inode") }
     let file = open_upload(folder, jpath(msg, "name"))?
     defer std.sys.Fs.close(move file) ?? ()
@@ -93,14 +127,14 @@ priv fn send_file(msg: str, mut buf: std.bytes.Bytes, last: str) -> Option<str> 
     }
 }
 
-priv fn for_host(msg: str, mut buf: std.bytes.Bytes, last: str) -> Option<str> needs { std.sys.Env, Env, std.os.Libc } fails { Fail } {
-    record(msg, last)?
+priv fn for_host(msg: str, mut buf: std.bytes.Bytes, mut there: Extension) -> Option<str> needs { std.sys.Env, Env, std.os.Libc } fails { Fail } {
+    record(msg, mut there)?
     let what = jpath(msg, "file")
     if what == "check" { answer_folder(msg)? }
     if what == "chunk" { reply(jraw(msg, "n"), "refused", ",\"error\":\"no file is open\"")? }
     if what != "open" { return .None }
     try {
-        send_file(msg, mut buf, last)?
+        send_file(msg, mut buf, mut there)?
     } catch {
         Fail { msg: why } => {
             reply(jraw(msg, "n"), "refused", ",\"error\":${q(why)}")?
@@ -109,15 +143,15 @@ priv fn for_host(msg: str, mut buf: std.bytes.Bytes, last: str) -> Option<str> n
     }
 }
 
-priv fn ask_extension(request: str, mut buf: std.bytes.Bytes, last: str) -> str needs { std.sys.Env, Env, std.os.Libc } fails { Fail } {
+priv fn ask_extension(request: str, mut buf: std.bytes.Bytes, mut there: Extension) -> str needs { std.sys.Env, Env, std.os.Libc } fails { Fail } {
     let id = jraw(request, "id")
     write_frame(request)?
     loop {
         let .Some(reply) = read_frame(mut buf)? else { fail die("the browser closed the bridge") }
         if jpath(reply, "file").is_empty() {
-            record(reply, last)?
+            record(reply, mut there)?
             if jraw(reply, "id") == id { return reply }
-        } else if for_host(reply, mut buf, last)? is .Some(found) {
+        } else if for_host(reply, mut buf, mut there)? is .Some(found) {
             if jraw(found, "id") == id { return found }
         }
     }
@@ -128,7 +162,6 @@ priv const AGENT: u64 = 1
 
 struct Socket {
     path: str
-    last: str
     inode: u64
 }
 
@@ -136,7 +169,7 @@ priv fn still_ours(socket: Socket) -> bool needs { std.sys.Fs } {
     try { std.sys.Fs.stat(socket.path)?.inode == socket.inode } catch { std.sys.IoError { .. } => false }
 }
 
-priv fn wait_for(mut poller: std.sys.Poller, fd: i32, mut from_browser: std.bytes.Bytes, socket: Socket) -> bool needs { std.sys.Env, Env, std.os.Libc } fails { Fail, std.sys.IoError } {
+priv fn wait_for(mut poller: std.sys.Poller, fd: i32, mut from_browser: std.bytes.Bytes, socket: Socket, mut there: Extension) -> bool needs { std.sys.Env, Env, std.os.Libc } fails { Fail, std.sys.IoError } {
     let events: Vec<std.sys.PollEvent> = []
     std.sys.Poll.register(mut poller, fd, std.sys.Token { raw: AGENT }, std.sys.Interest.of(.Readable))?
     defer std.sys.Poll.deregister(mut poller, fd) ?? ()
@@ -149,11 +182,34 @@ priv fn wait_for(mut poller: std.sys.Poller, fd: i32, mut from_browser: std.byte
                 ready = true
             } else {
                 if std.sys.Stdio.read_in(mut from_browser)? == 0 { return false }
-                while take_frame(mut from_browser) is .Some(msg) { let _ = for_host(msg, mut from_browser, socket.last)? }
+                while take_frame(mut from_browser) is .Some(msg) { let _ = for_host(msg, mut from_browser, mut there)? }
             }
         }
         if ready { return true }
     }
+}
+
+priv fn hear_from(mut poller: std.sys.Poller, mut from_browser: std.bytes.Bytes, mut there: Extension) needs { std.sys.Env, Env, std.os.Libc } fails { Fail, std.sys.IoError } {
+    let until = std.sys.Clock.now() + 2000000000
+    let events: Vec<std.sys.PollEvent> = []
+    loop {
+        while take_frame(mut from_browser) is .Some(msg) { let _ = for_host(msg, mut from_browser, mut there)? }
+        let now = std.sys.Clock.now()
+        if there.answered || now >= until { return }
+        std.sys.Poll.wait(mut poller, mut events, .Some(until - now))?
+        if !events.is_empty() && std.sys.Stdio.read_in(mut from_browser)? == 0 { fail die("the browser closed the bridge") }
+    }
+}
+
+priv fn pass_on(request: str, mut poller: std.sys.Poller, mut from_browser: std.bytes.Bytes, mut there: Extension) -> str needs { std.sys.Env, Env, std.os.Libc } fails { Fail, std.sys.IoError } {
+    let id = jraw(request, "id")
+    if id.is_empty() { id = "0" }
+    if jpath(request, "tool") == HELLO { return "{\"id\":$id,\"protocol\":$PROTOCOL}" }
+    let why = caller_refusal(request)
+    if why.is_empty() && !there.answered { hear_from(mut poller, mut from_browser, mut there)? }
+    if why.is_empty() { why = extension_refusal(there) }
+    if !why.is_empty() { return "{\"id\":$id,\"error\":${q(why)}}" }
+    ask_extension(call_only(request), mut from_browser, mut there)?
 }
 
 priv fn take(held: std.os.Fd, lock: str) -> bool needs { std.sys.Clock, Env } fails { Fail } {
@@ -191,7 +247,7 @@ pub fn bridge_host() needs { std.sys.Env, std.sys.Clock, Env, std.sys.Unix, std.
         }
         let last = "$path.last"
         let previous = if exists(last) { std.text.from_utf8_lossy(std.sys.Fs.read(last)?) } else { "" }
-        write_frame("{\"bridge\":\"yours\",\"host\":${q(VERSION)},\"previous\":${q(previous)}}")?
+        write_frame("{\"bridge\":\"yours\",\"host\":${q(VERSION)},\"protocol\":$PROTOCOL,\"previous\":${q(previous)}}")?
         if exists(path) { std.sys.Fs.remove(path)? }
         let listener = std.sys.Unix.listen_with_mode(path, 8, 0o600)?
         defer std.sys.Net.close(move listener) ?? ()
@@ -199,17 +255,18 @@ pub fn bridge_host() needs { std.sys.Env, std.sys.Clock, Env, std.sys.Unix, std.
         let poller = std.sys.Poll.open()?
         defer std.sys.Poll.close(mut poller) ?? ()
         std.sys.Poll.register(mut poller, 0, std.sys.Token { raw: BROWSER }, std.sys.Interest.of(.Readable))?
-        let socket = Socket { path: path.clone(), last: last.clone(), inode: std.sys.Fs.stat(path)?.inode }
-        while wait_for(mut poller, listener.borrow().raw_fd(), mut from_browser, socket)? {
+        let socket = Socket { path: path.clone(), inode: std.sys.Fs.stat(path)?.inode }
+        let there = Extension { answered: false, protocol: 0, from_store: false, last: last.clone() }
+        while wait_for(mut poller, listener.borrow().raw_fd(), mut from_browser, socket, mut there)? {
             let client = std.sys.Unix.accept(listener)?
             defer std.sys.Net.close(move client) ?? ()
             let lines = LineBuf.new()
             loop {
                 if lines.take_line() is .Some(request) {
-                    send_line(client, ask_extension(call_only(request), mut from_browser, last)?)?
+                    send_line(client, pass_on(request, mut poller, mut from_browser, mut there)?)?
                     continue
                 }
-                if !wait_for(mut poller, client.borrow().raw_fd(), mut from_browser, socket)? { return }
+                if !wait_for(mut poller, client.borrow().raw_fd(), mut from_browser, socket, mut there)? { return }
                 let got = try {
                     std.sys.Net.recv_upto(client, mut lines.bytes, 65536)?
                 } catch {
@@ -224,31 +281,26 @@ pub fn bridge_host() needs { std.sys.Env, std.sys.Clock, Env, std.sys.Unix, std.
     }
 }
 
+priv const WENT_AWAY: str = "the browser that had the bridge went away during the call; nothing else takes over by itself"
+
 pub fn bridge_call(tool: str, args: str) -> str needs { std.sys.Env, Env, std.sys.Unix } fails { Fail } {
     let path = bridge_socket()
     try {
         let fd = std.sys.Unix.connect(path)?
         defer std.sys.Net.close(move fd) ?? ()
-        send_line(fd, "{\"id\":${std.sys.Clock.now()},\"tool\":${q(tool)},\"args\":$args}")?
         let buf = LineBuf.new()
-        let .Some(reply) = recv_line(fd, mut buf) else { fail die("the browser that had the bridge went away during the call; nothing else takes over by itself") }
+        send_line(fd, "{\"id\":0,\"tool\":${q(HELLO)},\"args\":{}}")?
+        let .Some(hello) = recv_line(fd, mut buf) else { fail die(WENT_AWAY) }
+        if parse_u64_or(jraw(hello, "protocol"), 0) < PROTOCOL { fail die(HOST_TOO_OLD) }
+        send_line(fd, "{\"id\":${std.sys.Clock.now()},\"protocol\":$PROTOCOL,\"tool\":${q(tool)},\"args\":$args}")?
+        let .Some(reply) = recv_line(fd, mut buf) else { fail die(WENT_AWAY) }
         let err = jpath(reply, "error")
-        if !err.is_empty() {
-            let note = version_note(reply)
-            fail die(if note.is_empty() { err } else { "$err\n$note" })
-        }
+        if !err.is_empty() { fail die(err) }
         reply
     } catch {
         std.sys.IoError { .. } => fail die("no browser is connected: switch on the Bloodwork bridge extension (see docs/real-browser.md)"),
         _ => ?,
     }
-}
-
-pub fn version_note(reply: str) -> str {
-    let theirs = jpath(reply, "v")
-    if theirs == VERSION { return "" }
-    let which = if theirs.is_empty() { "an older version" } else { theirs }
-    "$CLI is $VERSION but the Chrome extension is $which: reload it at chrome://extensions"
 }
 
 pub fn manifest_dir(profile: str) -> str needs { std.sys.Env, std.sys.Fs } fails { Fail } {

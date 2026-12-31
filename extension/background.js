@@ -1,11 +1,13 @@
 const HOST = 'dev.bwork.bridge';
-const BUILD = '262f95ff';
+const BUILD = '7353a5fa';
 const KEPT = ['enabled', 'sites', 'useMyTabs'];
 let port = null;
 let lastError = '';
 let ours = false;
-let hostVersion = null;
-const VERSION = chrome.runtime.getManifest().version;
+let hostProtocol = null;
+const PROTOCOL = 1;
+const OLDEST = 1;
+const STORE = !!chrome.runtime.getManifest().update_url;
 const attached = new Set();
 const running = new Set();
 const dialogs = new Map();
@@ -101,6 +103,12 @@ function change(op) {
   queue = next;
   return next;
 }
+const mismatch = (protocol = hostProtocol) => {
+  if (protocol === null) return '';
+  if (protocol < OLDEST) return 'bwork is too old for this extension. Update bwork: run the install command again, or rebuild it, then switch the bridge off and on';
+  if (protocol > PROTOCOL) return `this extension is too old for bwork. ${STORE ? 'Chrome updates it by itself; to do it now, press Update at chrome://extensions' : 'Reload it at chrome://extensions'}`;
+  return '';
+};
 const off = () => new Error('the bridge is switched off');
 const theirs = () => new Error('that is not one of the agent\'s tabs: the person at this browser has it now. goto opens a new one');
 const refusal = (tab, now, mine, own) => {
@@ -123,12 +131,13 @@ const block = (text) => {
 async function badge() {
   const { enabled, useMyTabs } = await settings();
   const { held } = await chrome.storage.local.get('held');
-  const up = port && !held;
+  const wrong = mismatch();
+  const up = port && !held && !wrong;
   const text = !enabled ? '' : !up ? '!' : attached.size ? 'BOT' : useMyTabs ? 'TAB' : 'ON';
   await chrome.action.setBadgeText({ text });
   await chrome.action.setBadgeBackgroundColor({ color: enabled && useMyTabs ? '#b45309' : '#c8102e' });
   const reach = useMyTabs ? '; your own tabs are open to the agent' : '';
-  const why = held ? 'another browser or profile has the bridge' : `bwork is not reachable: ${lastError}`;
+  const why = wrong ? wrong : held ? 'another browser or profile has the bridge' : `bwork is not reachable: ${lastError}`;
   await chrome.action.setTitle({ title: `Bloodwork bridge: ${!enabled ? 'off' : up ? 'on' + reach : 'on' + reach + ', but ' + why}` });
 }
 
@@ -169,7 +178,7 @@ async function sync() {
     port.onDisconnect.addListener(() => {
       lastError = chrome.runtime.lastError?.message ?? 'disconnected';
       port = null;
-      hostVersion = null;
+      hostProtocol = null;
       lost();
       badge();
     });
@@ -192,12 +201,13 @@ function holder(m) {
       return badge();
     }
     ours = true;
-    hostVersion = m.host ?? null;
+    hostProtocol = Number(m.protocol) || 0;
     const to = port;
     let { profile } = await chrome.storage.local.get('profile');
     if (!profile) await chrome.storage.local.set({ profile: (profile = crypto.randomUUID()) });
     if (m.previous && m.previous !== profile) await chrome.storage.local.set({ switched: true });
-    to?.postMessage({ bridge: 'me', profile });
+    to?.postMessage({ bridge: 'me', profile, protocol: PROTOCOL, store: STORE });
+    await badge();
   });
 }
 
@@ -241,7 +251,7 @@ chrome.debugger.onEvent.addListener(({ tabId }, method, { type, message } = {}) 
   else for (const domain of ['Fetch', 'Network']) chrome.debugger.sendCommand({ tabId }, `${domain}.disable`).catch(() => {});
 });
 chrome.runtime.onMessage.addListener((m, _, reply) => {
-  if (m === 'status') chrome.storage.local.get('held').then(({ held }) => reply({ connected: !!port && ours && !held, held: !!held, lastError, build: BUILD, hostVersion, version: VERSION }));
+  if (m === 'status') chrome.storage.local.get('held').then(({ held }) => reply({ connected: !!port && ours && !held, held: !!held, lastError, build: BUILD, mismatch: mismatch() }));
   if (m === 'reconnect') chrome.storage.local.remove('held').then(sync).then(() => reply({ ok: true }));
   if (m === 'agentTabs') agentTabs().then(reply);
   if (m?.takeOver) takeOver(m.takeOver).then(() => reply(true));
@@ -264,7 +274,7 @@ async function serve({ id, tool, args }) {
     clearTimeout(deadline);
     running.delete(s);
     const why = reply.error && (s.step?.() ?? '') + (s.note ?? '') + reply.error;
-    try { to?.postMessage({ id, v: VERSION, ...reply, ...(why && { error: why }) }); } catch {}
+    try { to?.postMessage({ id, ...reply, ...(why && { error: why }) }); } catch {}
   };
   running.add(s);
   try {
@@ -272,6 +282,8 @@ async function serve({ id, tool, args }) {
     if (!s.enabled) throw off();
     if (!TOOLS[tool]) throw new Error(`unknown tool ${tool}`);
     await claim;
+    const wrong = mismatch(hostProtocol ?? 0);
+    if (wrong) throw new Error(`nothing was done: ${wrong}`);
     if (tool !== 'tabs_list' && tool !== 'tab_open' && (await chrome.storage.local.get('switched')).switched) throw new Error('another browser or profile had the bridge before this one, so tab numbers from there mean nothing here: open a tab with tab_open first');
     const out = await TOOLS[tool](args ?? {}, s);
     await live(s, s.tabId);

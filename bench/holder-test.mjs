@@ -126,7 +126,7 @@ try {
   await sleep(3500);
   check(connected(await a.says()) && (await holds('first')), 'switched off and on at once, it keeps its own bridge', await a.says());
   const said = await new Promise((ok) => {
-    const client = net.connect(env.BWORK_BRIDGE, () => client.write('{"id":1,"bridge":"held"}\n'));
+    const client = net.connect(env.BWORK_BRIDGE, () => client.write('{"id":1,"protocol":1,"bridge":"held"}\n'));
     client.once('data', (d) => { client.end(); ok(String(d)); });
     setTimeout(() => { client.end(); ok('no answer'); }, 3000);
   });

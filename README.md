@@ -277,6 +277,7 @@ Off unless you ask (`--shot DIR`). Screencast frames are piped to ffmpeg (`h264_
 
 Unreleased
 
+- **Breaking:** in `--browser real`, the extension and `bwork` refuse each other when one is too old to know a rule the other relies on, and say which to update. Rebuild `bwork`, reload the extension and restart the agent once.
 - Fixed: in `--browser real`, `tab_click` and `tab_press` on a tab that was not being drawn did nothing and reported success. Reload the extension and rebuild `bwork` together.
 - Changed: `bwork mcp --small`, `do` and `ext` put the page inside a marker saying it is the page's own text, and quote its title. It costs about 40 tokens an answer. Reload the extension and rebuild `bwork` together.
 - Fixed: in `--browser real`, `tab_click` on an element the page had to scroll to failed with "No node found at given location".

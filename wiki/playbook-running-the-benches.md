@@ -21,6 +21,7 @@ As of 2026-12-30 at `keonik/bloodwork@0dd673e`. All run from the repo root after
 | `bench/race-test.mjs` | a listed page leaving for an unlisted one mid-call | what `bridge-test.mjs` needs |
 | `bench/guard-test.mjs` | an agent's tab held to the list wherever a page tries to send it | what `bridge-test.mjs` needs |
 | `bench/holder-test.mjs` | one browser or profile having the bridge at a time | what `bridge-test.mjs` needs |
+| `bench/protocol-test.mjs` | an extension or a `bwork` too old for the other refused | what `bridge-test.mjs` needs |
 | `bench/popup-test.mjs` | the popup, and that `extension/` is stamped with its build | what `bridge-test.mjs` needs |
 | `bench/upload-test.mjs` | files from the upload folder, and every way out of it refused | what `bridge-test.mjs` needs |
 | `bench/steps-test.mjs` | several steps in one call | what `bridge-test.mjs` needs |
@@ -30,6 +31,8 @@ As of 2026-12-30 at `keonik/bloodwork@0dd673e`. All run from the repo root after
 | `bench/baseline.mjs playwright\|puppeteer ops\|suite\|one BASE [workers] [executable\|bundled]` | what `bwork bench` and `suite50.bwork` do, in the other tools | run by `run.sh` |
 
 `race-test.mjs` reads `ROUNDS` (per delay, default 10), `TOOLS=tab_click,...` and `ONLY=timed,stepped,inside,back,worker,frame`.
+
+`protocol-test.mjs` reads `ONLY=same,unheeded,unnumbered,older,newer,dropped,oldhost`, `BWORK` and `EXTENSION`.
 
 ## Traps
 
