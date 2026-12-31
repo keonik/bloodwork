@@ -4,6 +4,7 @@ const send = (message) => chrome.runtime.sendMessage(message);
 const within = (promise, ms) => Promise.race([promise, new Promise((_, no) => setTimeout(() => no(new Error('no answer yet, so it is not confirmed')), ms))]);
 let shown = null;
 let turn = 0;
+let drawn = 0;
 
 function say(text, bad = false) {
   $('result').textContent = text;
@@ -27,14 +28,16 @@ async function render() {
     s.enabled &&= s.agreed;
     s.agreement = status.agreement;
   } catch (e) {
-    if (mine !== turn) return;
+    if (mine < drawn) return;
+    drawn = mine;
     shown = null;
     $('state').textContent = 'Cannot read the settings. What is in effect is unknown.';
     $('power').textContent = 'Switch off';
     $('power').removeAttribute('aria-busy');
     return;
   }
-  if (mine !== turn) return;
+  if (mine < drawn) return;
+  drawn = mine;
   const before = shown;
   shown = s;
   const unreachable = s.enabled && !status.connected && !status.mismatch;

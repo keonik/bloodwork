@@ -1,5 +1,5 @@
 const HOST = 'dev.bwork.bridge';
-const BUILD = '430a5f2b';
+const BUILD = 'b1c4aebe';
 const KEPT = ['enabled', 'agreed', 'sites', 'useMyTabs'];
 const AGREEMENT = 1;
 let port = null;
@@ -218,10 +218,16 @@ async function revise(now) {
 
 const unreachable = (said) => (/forbidden/.test(said) ? 'it was set up before it knew this copy of the extension. Update bwork: run the install command again, or rebuild it and run bridge install' : said);
 
+let settling = Promise.resolve();
 async function sync() {
-  const now = await settings();
-  const { enabled } = now;
-  await revise(now);
+  await revise(await settings());
+  settling = settling.catch(() => {}).then(settle);
+  await settling;
+  await badge();
+}
+
+async function settle() {
+  const { enabled } = await settings();
   if (enabled) restore();
   const { held } = await chrome.storage.local.get('held');
   if (enabled && !held && !port) {
@@ -240,10 +246,9 @@ async function sync() {
     port?.disconnect();
     port = null;
     lost();
+    release().then(badge);
     await chrome.storage.local.remove('held');
-    await release();
   }
-  await badge();
 }
 
 let claim = Promise.resolve();

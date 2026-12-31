@@ -52,8 +52,9 @@ const start = async (name) => {
   const one = {
     pid: browser.pid,
     set: (enabled) => run(`chrome.storage.local.set({enabled:${enabled},agreed:1,sites:['${sites[name].entry}']})`),
-    on: async () => { await one.set(true); await sleep(3000); },
-    off: async () => { await one.set(false); await sleep(1200); },
+    on: async () => { await one.set(true); await one.comes((text) => connected(text) || refused(text)); },
+    off: async () => { await one.set(false); await one.comes((text) => text.startsWith('OFF.')); await sleep(1200); },
+    comes: async (right, ms = 25000) => { for (const end = Date.now() + ms; Date.now() < end; await sleep(100)) if (right((await one.says()) ?? '')) return; },
     says: () => run(`document.getElementById('state').textContent`),
     host: () => Number(execFileSync('/bin/ps', ['-ax', '-o', 'pid=,ppid=,comm='], { encoding: 'utf8' }).split('\n').map((l) => l.trim().split(/\s+/)).find(([, ppid, ...comm]) => Number(ppid) === browser.pid && comm.join(' ').endsWith('bwork'))?.[0]),
     stop: async (signal) => { running.delete(one); browser.kill(signal); await gone(); await sleep(1200); },
@@ -94,10 +95,14 @@ try {
     a = await start('first');
     b = await start('second');
     await Promise.all([a.set(true), b.set(true)]);
-    await sleep(4000);
-    const said = [await a.says(), await b.says()];
+    let said, both = false;
+    for (const end = Date.now() + 25000; Date.now() < end; await sleep(100)) {
+      said = await Promise.all([a.says(), b.says()]);
+      both ||= said.filter(connected).length === 2;
+      if (said.filter(connected).length === 1 && said.filter(refused).length === 1) break;
+    }
     const which = [await holds('first'), await holds('second')];
-    check(said.filter(connected).length === 1 && said.filter(refused).length === 1 && which.filter(Boolean).length === 1 && which[said.findIndex(connected)], `both at once, round ${round}: exactly one holds it`, `${said} ${which}`);
+    check(!both && said.filter(connected).length === 1 && said.filter(refused).length === 1 && which.filter(Boolean).length === 1 && which[said.findIndex(connected)], `both at once, round ${round}: exactly one holds it`, `${said} ${which} both=${both}`);
     await stopAll();
   }
 
@@ -123,7 +128,8 @@ try {
   a = await start('first');
   await a.on();
   for (let i = 0; i < 4; i++) { await a.set(false); await sleep(i * 20); await a.set(true); await sleep(20); }
-  await sleep(3500);
+  await sleep(500);
+  await a.comes(connected);
   check(connected(await a.says()) && (await holds('first')), 'switched off and on at once, it keeps its own bridge', await a.says());
   const said = await new Promise((ok) => {
     const client = net.connect(env.BWORK_BRIDGE, () => client.write('{"id":1,"protocol":1,"bridge":"held"}\n'));
@@ -134,13 +140,13 @@ try {
   check(said.includes('unknown tool') && connected(await a.says()) && (await holds('first')), 'a socket client cannot speak for the host', `${said} ${await a.says()}`);
   const host = a.host();
   if (host) process.kill(host, 'SIGKILL');
-  await sleep(1500);
+  await a.comes((text) => !connected(text));
   check(!!host && !connected(await a.says()), 'the host killed: the popup stops saying Connected', `${host} ${await a.says()}`);
   await a.off();
   await a.on();
   check(connected(await a.says()) && (await holds('first')), 'and the next host takes its place', await a.says());
   rmSync(env.BWORK_BRIDGE, { force: true });
-  await sleep(2500);
+  await a.comes((text) => !connected(text));
   check(!connected(await a.says()), 'the socket taken away: the popup stops saying Connected', await a.says());
 } finally {
   await stopAll();
