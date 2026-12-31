@@ -98,10 +98,14 @@ function halted(tabId, s) {
 }
 
 async function takeOver(tabId) {
-  const a = await agent();
-  if (!a.tabs.includes(tabId)) return;
-  delete a.home[tabId];
-  await chrome.storage.session.set({ tabs: a.tabs.filter((t) => t !== tabId), home: a.home });
+  const mine = await locked(async () => {
+    const a = await agent();
+    if (!a.tabs.includes(tabId)) return false;
+    delete a.home[tabId];
+    await chrome.storage.session.set({ tabs: a.tabs.filter((t) => t !== tabId), home: a.home });
+    return true;
+  });
+  if (!mine) return;
   stop(tabId, new Error('the person at this browser has taken over this tab'));
   unguard(tabId);
   dialogs.delete(tabId);
