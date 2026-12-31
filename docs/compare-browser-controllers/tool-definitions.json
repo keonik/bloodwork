@@ -5,8 +5,8 @@
    "version": "0.1.0"
   },
   "browser": "Chrome/159.0.8154.112",
-  "count": 13,
-  "tools_json_bytes": 2307,
+  "count": 15,
+  "tools_json_bytes": 2951,
   "instructions_bytes": 0,
   "names": [
    "tabs_list",
@@ -17,10 +17,12 @@
    "tab_click",
    "tab_type",
    "tab_select",
+   "tab_upload",
    "tab_press",
    "tab_scroll",
    "tab_wait",
    "tab_screenshot",
+   "tab_steps",
    "tab_close"
   ]
  },
