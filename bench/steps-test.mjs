@@ -73,7 +73,7 @@ try {
   const popup = evaluate(await attach(targetId));
   await sleep(900);
   const settings = async (value) => { await popup(`chrome.storage.local.set(${JSON.stringify(value)})`); await sleep(900); };
-  await settings({ enabled: true, sites: [entry], useMyTabs: false });
+  await settings({ enabled: true, agreed: 1, sites: [entry], useMyTabs: false });
 
   const id = (await call('tab_open', { url })).text.match(/tab (\d+)/)?.[1];
   const steps = (list, tab = id) => call('tab_steps', { tab, steps: list });
@@ -119,7 +119,7 @@ try {
     const said = await running;
     check(!said.ok && said.text.includes('step 2 of 3 (wait) failed') && said.text.match(part), `mid-call, ${what}: it stops at that step`, said.text);
     await settings({ enabled: false });
-    await settings({ enabled: true, sites: [entry] });
+    await settings({ enabled: true, agreed: 1, sites: [entry] });
     await sleep(5000);
     check((await call('tabs_list')).text.split('\n').some((l) => l.startsWith(`${id}\t`) && l.includes(`<${url}>`)), `and the later click never happens (${what})`, (await call('tabs_list')).text);
   }

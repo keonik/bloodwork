@@ -8,6 +8,8 @@ priv const HELLO: str = "bwork_protocol"
 
 priv const EXTENSION_ID: str = "jajjpklmcabeffnboiefoloohcfflmbp"
 
+pub const STORE_ID: str = ""
+
 pub fn bridge_socket() -> str needs { std.sys.Env } {
     std.sys.Env.var("BWORK_BRIDGE") ?? "${std.sys.Env.var("HOME") ?? "/tmp"}/.cache/$CLI/bridge.sock"
 }
@@ -310,8 +312,13 @@ pub fn manifest_dir(profile: str) -> str needs { std.sys.Env, std.sys.Fs } fails
     "$home/.config/google-chrome/NativeMessagingHosts"
 }
 
+pub fn allowed_origins(store: str) -> str {
+    let unpacked = q("chrome-extension://$EXTENSION_ID/")
+    if store.is_empty() { "[$unpacked]" } else { "[$unpacked,${q("chrome-extension://$store/")}]" }
+}
+
 pub fn manifest_text(host: str) -> str {
-    "{\"name\":${q(NM_NAME)},\"description\":\"Bloodwork bridge\",\"path\":${q(host)},\"type\":\"stdio\",\"allowed_origins\":[\"chrome-extension://$EXTENSION_ID/\"]}\n"
+    "{\"name\":${q(NM_NAME)},\"description\":\"Bloodwork bridge\",\"path\":${q(host)},\"type\":\"stdio\",\"allowed_origins\":${allowed_origins(STORE_ID)}}\n"
 }
 
 pub fn manifest_path(file: str) -> str needs { std.sys.Fs } fails { Fail } {
@@ -381,4 +388,15 @@ test "the only extension the host is registered for is the one the manifest key 
         }
         assert std.text.from_utf8_lossy(id) == EXTENSION_ID
     }
+}
+
+test "the store copy is let in only once its id is known" {
+    let unpacked = "\"chrome-extension://$EXTENSION_ID/\""
+    assert allowed_origins("") == "[$unpacked]"
+    assert allowed_origins("abcdefghijklmnopabcdefghijklmnop") == "[$unpacked,\"chrome-extension://abcdefghijklmnopabcdefghijklmnop/\"]"
+}
+
+test "the store id is empty or an id Chrome gives" {
+    assert STORE_ID.is_empty() || (STORE_ID.len() == 32 && STORE_ID != EXTENSION_ID)
+    for i in 0..STORE_ID.len() { assert STORE_ID.byte(i) >= 'a' && STORE_ID.byte(i) <= 'p' }
 }

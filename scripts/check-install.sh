@@ -46,6 +46,8 @@ next=$version-next
 mkdir "$work/next"
 cp -R "$repo/package.blood" "$repo/package.lock" "$repo/src" "$repo/extension" "$work/next/"
 sed -i '' "s/^pub const VERSION: str = \".*\"/pub const VERSION: str = \"$next\"/" "$work/next/src/name.blood"
+store=abcdefghijklmnopabcdefghijklmnop
+sed -i '' "s/^pub const STORE_ID: str = \".*\"/pub const STORE_ID: str = \"$store\"/" "$work/next/src/bridge.blood"
 sed -i '' "s/\"version\": \".*\"/\"version\": \"$next\"/" "$work/next/extension/manifest.json"
 (cd "$work/next" && blood pkg fetch >/dev/null && blood build bloodwork.main -o build/bwork >/dev/null)
 sh "$repo/scripts/package.sh" "$binary" "$repo/extension" "$work/v1"
@@ -89,6 +91,10 @@ said "running: claude mcp add --scope user bwork -- $stable mcp --browser real"
 said "Load unpacked"
 [ "$(run "$home/.local/bin/bwork" --version)" = "bwork $version" ] || fail "linked bwork"
 grep -qF "\"path\":\"$stable\"" "$manifest" || fail "manifest path"
+known=$(sed -n 's/^pub const STORE_ID: str = "\(.*\)"$/\1/p' "$repo/src/bridge.blood")
+if [ -z "$known" ]; then
+    grep -qF '"allowed_origins":["chrome-extension://jajjpklmcabeffnboiefoloohcfflmbp/"]' "$manifest" || fail "without a store id only the unpacked copy is let in"
+fi
 [ "$(sed -n 1p "$agent")" = "$stable" ] || fail "registration path"
 [ -f "$root/extension/manifest.json" ] || fail "extension"
 ok "install puts the binary, extension, manifest and registration in place"
@@ -152,9 +158,11 @@ ok "a failed update leaves the previous version working"
 publish v2
 install || fail "update"
 [ "$(run "$stable" --version)" = "bwork $next" ] || fail "update version"
-said "Updated from $version to $next. Reload"
+said "Updated from $version to $next."
 grep -qF "\"version\": \"$next\"" "$root/extension/manifest.json" || fail "extension was not updated"
 grep -qF "\"path\":\"$stable\"" "$manifest" || fail "manifest path after update"
+grep -qF "\"allowed_origins\":[\"chrome-extension://jajjpklmcabeffnboiefoloohcfflmbp/\",\"chrome-extension://$store/\"]" "$manifest" || fail "an update did not let the store copy in"
+said "https://chromewebstore.google.com/detail/$store"
 kill -0 "$host" 2>/dev/null || fail "the running bridge died during the update"
 ok "an update over a running bridge keeps it alive and says to reload"
 rm "$work/browser"
@@ -168,6 +176,7 @@ run "$stable" setup > "$work/out" 2>&1 || fail "setup again after an edit"
 run "$stable" uninstall --dry-run > "$work/out" 2>&1 || fail "uninstall --dry-run"
 [ -f "$manifest" ] || fail "dry uninstall removed something"
 run "$stable" uninstall > "$work/out" 2>&1 || fail "uninstall"
+[ ! -e "$manifest" ] || fail "uninstall kept the manifest that lets both copies in"
 said "kept $root/extension/popup.js"
 said "running: claude mcp remove bwork --scope user"
 [ "$(snapshot)" = "./.local/share/bwork/extension/notes.txt

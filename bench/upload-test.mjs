@@ -93,7 +93,7 @@ try {
     await popup(`document.getElementById('folder').value=${JSON.stringify(dir)}`);
     await press('files-check', 1500);
   };
-  await settings({ enabled: true, sites: [listed.entry], useMyTabs: false });
+  await settings({ enabled: true, agreed: 1, sites: [listed.entry], useMyTabs: false });
 
   const agentTab = async (url) => {
     const before = new Set((await targets()).map((t) => t.targetId));

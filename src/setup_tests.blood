@@ -39,3 +39,9 @@ test "a caller with another or no protocol number is refused" {
 priv fn with_number(protocol: u64, from_store: bool) -> str {
     extension_refusal(Extension { answered: true, protocol, from_store, last: "" })
 }
+
+test "setup names the store only once the store id is known" {
+    assert !chrome_steps("/r", "").contains("chromewebstore")
+    assert chrome_steps("/r", "abcdefghijklmnopabcdefghijklmnop").contains("chromewebstore.google.com/detail/abcdefghijklmnopabcdefghijklmnop")
+    assert chrome_steps("/r", "abcdefghijklmnopabcdefghijklmnop").contains("/r/extension")
+}

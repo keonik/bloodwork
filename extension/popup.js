@@ -1,5 +1,5 @@
 const $ = (id) => document.getElementById(id);
-const KEPT = ['enabled', 'sites', 'useMyTabs'];
+const KEPT = ['enabled', 'agreed', 'sites', 'useMyTabs'];
 const send = (message) => chrome.runtime.sendMessage(message);
 const within = (promise, ms) => Promise.race([promise, new Promise((_, no) => setTimeout(() => no(new Error('no answer yet, so it is not confirmed')), ms))]);
 let shown = null;
@@ -23,6 +23,9 @@ async function render() {
     s = { enabled: false, sites: [], useMyTabs: false, ...(await chrome.storage.local.get(KEPT)) };
     sites = await send({ check: s.sites });
     status = await send('status');
+    s.agreed = s.agreed === status.agreement;
+    s.enabled &&= s.agreed;
+    s.agreement = status.agreement;
   } catch (e) {
     if (mine !== turn) return;
     shown = null;
@@ -37,9 +40,10 @@ async function render() {
   const unreachable = s.enabled && !status.connected && !status.mismatch;
   $('retry').textContent = status.held ? 'Try here again' : 'Retry bwork';
   $('build').textContent = `build ${status.build}`;
-  const state = !s.enabled ? 'OFF. The agent gets nothing.' : status.held ? 'ON, NOT connected: another browser or profile has the bridge. Switch that one off first.' : status.mismatch ? `ON, but refusing every call: ${status.mismatch}.` : status.connected ? 'ON. Connected to bwork.' : status.lastError.startsWith('waiting') ? 'ON. Waiting for bwork.' : `ON, but bwork is not reachable: ${status.lastError}`;
+  const state = !s.enabled ? 'OFF. The agent gets nothing.' : status.held ? 'ON, NOT connected: another browser, profile or extension copy has the bridge. Switch it off first.' : status.mismatch ? `ON, but refusing every call: ${status.mismatch}.` : status.connected ? 'ON. Connected to bwork.' : status.lastError.startsWith('waiting') ? 'ON. Waiting for bwork.' : `ON, but bwork is not reachable: ${status.lastError}`;
   if ($('state').textContent !== state) $('state').textContent = state;
-  $('power').textContent = s.enabled ? 'Switch off' : 'Switch on';
+  $('power').textContent = s.enabled ? 'Switch off' : s.agreed ? 'Switch on' : 'Agree and switch on';
+  $('agreement').hidden = s.agreed;
   $('power').removeAttribute('aria-busy');
   $('retry').classList.toggle('off', !unreachable);
   const reach = !s.useMyTabs ? 'Closed. It sees only tabs it opened.'
@@ -231,7 +235,7 @@ once('power', () => {
   if ($('power').getAttribute('aria-busy')) return;
   const enabled = shown ? !shown.enabled : false;
   $('power').setAttribute('aria-busy', 'true');
-  change({ enabled }, enabled ? 'Switched on.' : 'Switched off.');
+  change({ enabled, ...(enabled && !shown.agreed && { agreed: shown.agreement }) }, enabled ? 'Switched on.' : 'Switched off.');
 });
 once('tabs', () => {
   if (!shown) return;

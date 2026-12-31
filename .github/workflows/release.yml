@@ -50,6 +50,7 @@ jobs:
           build/bwork install chromium
           node bench/bridge-test.mjs
           node bench/protocol-test.mjs
+          node bench/store-test.mjs
       - name: Install, update and uninstall from an empty HOME
         run: sh scripts/check-install.sh
   draft:

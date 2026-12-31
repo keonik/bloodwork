@@ -62,7 +62,7 @@ try {
   const popup = async (expression) => (await cdp('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }, session)).result?.result?.value;
   await sleep(900);
   const settings = async (value) => { await popup(`chrome.storage.local.set(${JSON.stringify(value)})`); await sleep(900); };
-  await settings({ enabled: true, sites: [entry], useMyTabs: false });
+  await settings({ enabled: true, agreed: 1, sites: [entry], useMyTabs: false });
   await sleep(1500);
 
   const worker = (await cdp('Target.getTargets')).result.targetInfos.find((t) => t.type === 'service_worker' && t.url.includes('jajjpklmcabeffnboiefoloohcfflmbp'));

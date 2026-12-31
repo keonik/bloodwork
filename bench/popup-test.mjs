@@ -81,14 +81,14 @@ try {
     return out.join('\\n');
   })()`);
 
-  await put({ enabled: true, sites: ['one.example', 'two.example'], useMyTabs: true });
+  await put({ enabled: true, agreed: 1, sites: ['one.example', 'two.example'], useMyTabs: true });
   {
     let popup = await openPopup();
     await popup.run(`document.querySelector('#power, #enabled').click()`);
     await sleep(900);
     await popup.close();
     check((await stored()).enabled === false, 'switching off and closing the popup leaves it off', JSON.stringify(await stored()));
-    await put({ enabled: true, sites: ['one.example', 'two.example'], useMyTabs: true });
+    await put({ enabled: true, agreed: 1, sites: ['one.example', 'two.example'], useMyTabs: true });
     popup = await openPopup();
     await put({ sites: ['two.example'], useMyTabs: false });
     const now = await seen(popup);
@@ -102,7 +102,7 @@ try {
     await popup.run(`(() => { const box = document.querySelector('#new'); if (box) { box.value = ''; box.dispatchEvent(new Event('input')); } })()`);
     await sleep(300);
     await popup.close();
-    await put({ enabled: true, sites: ['two.example'], useMyTabs: true });
+    await put({ enabled: true, agreed: 1, sites: ['two.example'], useMyTabs: true });
     popup = await openPopup();
     await popup.run(`document.querySelector('#tabs, #useMyTabs').click()`);
     await sleep(900);
@@ -118,14 +118,25 @@ try {
     const press = async (id, wait = 900) => { await popup.run(`document.getElementById('${id}').click()`); await sleep(wait); };
     const type = async (value) => { await popup.run(`(() => { const box = document.getElementById('new'); box.value = ${JSON.stringify(value)}; box.dispatchEvent(new Event('input')); })()`); await sleep(500); };
     const places = () => popup.run(`JSON.stringify(['power','result','tabs','sites','new','add'].map((id) => { const r = document.getElementById(id).getBoundingClientRect(); return [id, Math.round(r.y + scrollY)]; }))`);
-    const fresh = await places();
     check((await text('state')).startsWith('OFF') && (await text('sites')).includes('None'), 'a fresh install reads off, with no sites', await seen(popup));
+    const asks = async () => (await seen(popup)).includes(await text('agreement')) && (await text('power')) === 'Agree and switch on';
+    check((await asks()) && (await popup.run('document.body.getBoundingClientRect().height')) <= 600, 'and says where page content goes before it can be switched on, without scrolling', await seen(popup));
     await shot(popup, 'fresh-off');
+    const refused = await admin.run(`chrome.runtime.sendMessage({ change: { enabled: true } }).then((r) => r.error)`);
+    check(refused?.includes('once you have agreed') && (await stored()).enabled === undefined, 'asking the worker to switch on without agreeing is refused', refused);
+    await put({ enabled: true });
+    const none = await call('tabs_list');
+    check(!none.ok && (await text('state')).startsWith('OFF') && (await admin.run('chrome.action.getBadgeText({})')) === '' && (await asks()), 'written into storage it still counts as off, and nothing connects', none.text);
+    await put({ enabled: true, agreed: 0 });
+    check((await text('state')).startsWith('OFF') && (await asks()), 'an agreement to another text does not count', await seen(popup));
 
     check(await popup.run(`(() => { document.getElementById('power').click(); return document.getElementById('result').textContent === 'Saving…' && document.getElementById('power').getAttribute('aria-busy') === 'true'; })()`), 'a click is answered in the same frame');
     await sleep(900);
     check((await text('state')) === 'ON. Connected to bwork.' && (await stored()).enabled === true, 'switching on shows connected', await seen(popup));
-    check((await places()) === fresh, 'and nothing moves', `${fresh} ${await places()}`);
+    const fresh = await places();
+    await press('power');
+    check((await text('power')) === 'Switch on' && !(await seen(popup)).includes(await text('agreement')) && (await places()) === fresh, 'agreed once, it does not ask again, and nothing moves', `${fresh} ${await places()}`);
+    await press('power', 1500);
     await shot(popup, 'on-no-sites');
 
     await type(LOCAL);
@@ -236,7 +247,7 @@ try {
     await shot(popup, 'unreadable');
     await popup.close();
 
-    await put({ enabled: true, sites: ['com', 'co.uk', 'plain.example'], useMyTabs: false });
+    await put({ enabled: true, agreed: 1, sites: ['com', 'co.uk', 'plain.example'], useMyTabs: false });
     popup = await openPopup();
     const carried = await popup.run(`document.getElementById('sites').textContent`);
     check(carried.includes('Allows nothing: a name without a dot') && carried.includes('Not one website') && carried.includes('plain.example and every name under it'), 'settings saved by an earlier version are read as they act', carried);
@@ -259,7 +270,7 @@ try {
 
     await (await worker())(`chrome.storage.local.set({ held: true })`);
     await sleep(900);
-    check((await text('state')).startsWith('ON, NOT connected: another browser or profile') && (await text('retry')) === 'Try here again' && (await places()) === fresh, 'a bridge held elsewhere is said, not called connected', await seen(popup));
+    check((await text('state')).startsWith('ON, NOT connected: another browser, profile or extension copy') && (await text('retry')) === 'Try here again' && (await places()) === fresh, 'a bridge held elsewhere is said, not called connected', await seen(popup));
     await shot(popup, 'held-elsewhere');
     await press('retry', 3000);
     check((await text('state')) === 'ON. Connected to bwork.', 'and can be tried again from here', await seen(popup));

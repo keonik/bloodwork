@@ -22,6 +22,7 @@ As of 2026-12-30 at `keonik/bloodwork@0dd673e`. All run from the repo root after
 | `bench/guard-test.mjs` | an agent's tab held to the list wherever a page tries to send it | what `bridge-test.mjs` needs |
 | `bench/holder-test.mjs` | one browser or profile having the bridge at a time | what `bridge-test.mjs` needs |
 | `bench/protocol-test.mjs` | an extension or a `bwork` too old for the other refused | what `bridge-test.mjs` needs |
+| `bench/store-test.mjs` | a second copy of the extension with another id, and tabs whose address Chrome hides | what `bridge-test.mjs` needs, `openssl` |
 | `bench/popup-test.mjs` | the popup, and that `extension/` is stamped with its build | what `bridge-test.mjs` needs |
 | `bench/upload-test.mjs` | files from the upload folder, and every way out of it refused | what `bridge-test.mjs` needs |
 | `bench/steps-test.mjs` | several steps in one call | what `bridge-test.mjs` needs |

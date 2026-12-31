@@ -90,7 +90,7 @@ try {
   const popup = await open('chrome-extension://jajjpklmcabeffnboiefoloohcfflmbp/popup.html');
   const settings = async (value) => { await popup.run(`chrome.storage.local.set(${JSON.stringify(value)})`); await sleep(400); };
   await (await open(`${AWAY}/setup`)).run('navigator.serviceWorker.ready.then(()=>1)');
-  await settings({ enabled: true, sites: [`127.0.0.1:${home.address().port}`], useMyTabs: false });
+  await settings({ enabled: true, agreed: 1, sites: [`127.0.0.1:${home.address().port}`], useMyTabs: false });
   for (let i = 0; i < 100 && !(await call('tabs_list')).ok; i++) await sleep(100);
 
   const agentTab = async (url) => {

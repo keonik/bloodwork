@@ -108,7 +108,7 @@ try {
   const popup = await open('chrome-extension://jajjpklmcabeffnboiefoloohcfflmbp/popup.html');
   const listOf = (sites) => sites.split(/\s+/).filter(Boolean);
   const save = async (enabled, sites, mine) => {
-    await popup(`chrome.storage.local.set(${JSON.stringify({ enabled, sites: listOf(sites), useMyTabs: mine })})`);
+    await popup(`chrome.storage.local.set(${JSON.stringify({ enabled, agreed: 1, sites: listOf(sites), useMyTabs: mine })})`);
     await sleep(600);
   };
   await save(true, `127.0.0.1:${port}`, false);

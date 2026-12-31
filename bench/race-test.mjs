@@ -114,7 +114,7 @@ try {
   await sleep(800);
   const popup = await attach((await cdp('Target.createTarget', { url: 'chrome-extension://jajjpklmcabeffnboiefoloohcfflmbp/popup.html' })).result.targetId);
   await sleep(700);
-  await evaluate(popup, `chrome.storage.local.set({enabled:true,sites:['127.0.0.1:${port}']})`);
+  await evaluate(popup, `chrome.storage.local.set({enabled:true,agreed:1,sites:['127.0.0.1:${port}']})`);
   await sleep(900);
   const tab = (await call('tab_open', { url: `${base}/listed` })).text.match(/tab (\d+)/)[1];
   const target = (await cdp('Target.getTargets')).result.targetInfos.find((t) => t.url === `${base}/listed`);
