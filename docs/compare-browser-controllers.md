@@ -22,9 +22,9 @@ On one small form task Bloodwork was also the quickest and cheapest of the tools
 |---|---|---|---|
 | Off until you switch it on, and only on sites you list | someone letting an agent into a signed-in browser | section 1, [real-browser.md](real-browser.md) | **"Off until you switch it on. Only the sites you list."** |
 | No script or cookie tool, with no flags | the same | section 1, probe | **"No script tool. No cookie tool. No flags needed."** |
-| The agent's tab cannot move to an unlisted site | the same | probe: redirect and link click | **"Its tab can't leave your list."** Say "tab", not "nothing leaves": images and other requests from a listed page still go out |
+| The agent's tab cannot move to an unlisted site | the same | probe: redirect and link click | **"A tab the agent opens can't move off your list."** Say "tab", not "nothing leaves": images and other requests from a listed page still go out |
 | On one form task, quickest (4.6 s against 5.3 to 5.8) and fewest input tokens (11,408; Browser Use 12,359) | someone running an agent on small web tasks | section 2, 5 runs each | **"Same small form: Bloodwork 4.6 seconds, Playwright 5.7."** |
-| The smallest tool definitions of those counted: 1,817 tokens | someone paying for agent context | section 3, 5 counts | **"Its tools take about 1,800 tokens. Playwright's take 7,500."** |
+| The smallest tool definitions of those counted, each in its default setup: 1,817 tokens | someone paying for agent context | section 3, 5 counts | **"Its tools take about 1,800 tokens. Playwright's take 7,500."** |
 
 "Faster than other tools" in general and "easier to install" are not reasons: the speed result is one small task.
 
@@ -33,30 +33,30 @@ On one small form task Bloodwork was also the quickest and cheapest of the tools
 | point | now | words for the screen |
 |---|---|---|
 | Install | **Unchanged.** No release. Build from source; a no-build installer is in the repository and needs a release to work | "Not released yet: you build it yourself." *(release)* |
-| Speed | **Partly changed.** A click in a background tab is fixed, and on one form task it was quicker than the other tools run (section 2) | "Background clicks: under a third of a second." |
+| Speed | **Partly changed.** A click in a background tab is fixed, and on one form task it was quicker than the other tools run (section 2) | "Background clicks: about 0.3 seconds." |
 | File upload | **Changed.** It exists, from one folder you pick, off until you pick it | "Sends files only from a folder you choose." |
-| Site list | **Changed.** An unlisted redirect or link is now stopped before the request is sent. A name now covers its subdomains | "Its tab can't leave your list." |
+| Site list | **Changed.** An unlisted redirect or link is now stopped before the request is sent. A name now covers its subdomains | "A tab the agent opens can't move off your list." |
 
 ## Numbers
 
 | number | state | one sentence for the screen |
 |---|---|---|
 | Click in a background tab, 6,842 → 294 ms (medians of 24 and 40) | **holds**: the later extension is c32254a's; the earlier build, `1d33383` (pull request 32, the same code as main's `5ad5c8b`), was never released | "A click in a background tab: from 6.8 seconds to 0.3." |
-| The same click on a real Chrome on a MacBook, 0.26 to 0.29 s (10 clicks) | holds as a second check; no earlier figure there, so never pair it with 6,842 | "On a MacBook with Google Chrome: 0.28 seconds." |
+| The same click on a real Chrome on a MacBook, 0.26 to 0.29 s (10 clicks) | holds as a second check, unverified: no raw file in the repo; no earlier figure there, so never pair it with 6,842 | "On a MacBook with Google Chrome: 0.28 seconds." |
 | Click in a tab in view, headless, 130 → 130 ms (30 each) | holds | "Ordinary clicks did not change." |
 | Click in the front tab of a window out of view, about 0.3 s (297 ms, 32 clicks) | holds; **no earlier figure**, so say neither faster nor slower | none |
 | Binary, 3.4 MB | holds *(release)*; the exact size depends on the build (3,387,394 in the README, 3,420,450 here) | "One 3.4 MB program." |
-| Loading a post, 117.8 s against Claude in Chrome's 88.9 s | **older (before c32254a)** | "In an earlier trial, loading a post took longer: 118 seconds against 89." |
-| Comments task, 36.7 s against 40.7 s | **older (before c32254a)** | "In an earlier trial, reading comments took about the same time." |
-| Empty first turn, 3,887 against 14,116 tokens | **older (before c32254a)** | "In an earlier trial, it started with far less in the agent's context." |
+| Loading a post, 117.8 s against Claude in Chrome's 88.9 s | **older (before c32254a)**; unverified: no raw file in the repo | "In an earlier trial, loading a post took longer: 118 seconds against 89." |
+| Comments task, 36.7 s against 40.7 s | **older (before c32254a)**; unverified: no raw file in the repo | "In an earlier trial, reading comments took 37 seconds against 41." |
+| Empty first turn, 3,887 against 14,116 tokens | **older (before c32254a)**; unverified: no raw file in the repo | "In an earlier trial, it started with far less in the agent's context." |
 | Tool definitions, 1,817 tokens (Playwright MCP 7,536, DevTools MCP 14,307) | **holds** | "Its tools take about 1,800 tokens. Playwright's take 7,500, DevTools' 14,300." |
 | One page snapshot, 2,763 tokens (2,537 to 3,692 across the tools) | **holds**; no advantage | none: do not claim a smaller page |
 | One form task, Bloodwork 4.6 s; DevTools MCP 5.8, Playwright MCP 5.7, Browser Use 5.3 (medians of 5) | **holds** for this task | "One small form, five runs each: Bloodwork was quickest." |
-| Input tokens for that task, 11,408 against 44,357 (Playwright), 77,691 (DevTools), 12,359 (Browser Use) | **holds** for this task | "About a quarter of the tokens Playwright used." |
+| Input tokens for that task, 11,408 against 44,357 (Playwright), 77,691 (DevTools), 12,359 (Browser Use) | **holds** for this task | "On this form, about a quarter of the input tokens Playwright used." |
 | README test-runner timings, 25 to 27 December | **older (before c32254a)**, built with an earlier Blood | none: keep them off screen |
 | Small mode, 825 against 1,897 definition tokens | **older (before c32254a)** | none until recounted |
 
-The trial against Claude in Chrome is one machine, one model (`claude-opus-5-5`), 5 runs a figure, at `0dd673e`, on a real site; tabs were left open between runs and the window sizes differed.
+The trial against Claude in Chrome is one machine, one model (`claude-opus-5-5`), 5 runs a figure, at `0dd673e`, on a real site; tabs were left open between runs and the window sizes differed. No raw file for the trial is in the repo, so its figures are unverified here.
 
 ## What was compared
 
@@ -94,7 +94,7 @@ With `--extension` and no flag, Playwright's agent opened the unlisted site, ran
 
 Page content goes to whichever model you use, with every tool. It stays on your computer only with a local model. Claude in Chrome from Claude Code also connects through Anthropic's `bridge.claudeusercontent.com` [22].
 
-**What is truly different:** no script tool, no cookie tool, an allow-list that is on from the start, a separate window, and nothing sent to the maker, all without flags.
+**What is truly different:** no script tool, no cookie tool, an allow-list that is on from the start, a separate window, and no telemetry found in its source, all without flags.
 
 **What is not different:** opt-in (all have it), not seeing your other tabs (Playwright's extension too), a site allow-list (Playwright and DevTools have flags, Claude in Chrome has permissions), sign-ins (all).
 
@@ -104,7 +104,9 @@ Screen: **"Off until you switch it on, only your sites, and no script or cookie 
 
 ## 2. Speed
 
-**The same task across tools** (31 December 2026 to 1 January 2027, `c32254a`). [`agent.mjs`](../bench/compare/agent.mjs): open an order form, fill it, submit it, report the code. `claude-sonnet-5-6`, Claude Code 2.1.358, a fresh session, browser and server each run, 5 runs a tool, interleaved, Apple M4 Max, macOS 27.3, alone on the machine, load 1.9 to 5.7. Every run passed. Raw: [agent.json](compare-browser-controllers/agent.json).
+**The same task across tools** (1 January 2027, `c32254a`). [`agent.mjs`](../bench/compare/agent.mjs): open an order form, fill it, submit it, report the code. `claude-sonnet-5-6`, Claude Code 2.1.358, a fresh session, browser and server each run, 5 runs a tool, interleaved, Apple M4 Max, macOS 27.3, one run at a time, load 1.9 to 5.7. Every run passed. Raw: [agent.json](compare-browser-controllers/agent.json).
+
+Turns, tool calls, input tokens, output tokens and list price are medians of 5.
 
 | | seconds, median (range) | turns | tool calls | input tokens, median | output tokens | list price, USD |
 |---|---|---|---|---|---|---|
@@ -116,6 +118,8 @@ Screen: **"Off until you switch it on, only your sites, and no script or cookie 
 | Playwright MCP, `--isolated`, visible Chrome | 6.4 (6.1 to 6.8) | 6 | 5 | 44,512 | 364 | 0.0146 |
 
 The seconds are the whole `claude` command, most of it the model. Bloodwork did the filling in one `tab_steps` call. Input tokens are mostly cache reads, and the price is the list price, not charged on a subscription. The last row is there to compare machines: unlike the others it starts its own visible Google Chrome 159, through `npx`, inside the timed command.
+
+The price is the median, with a warm cache. The first run of each tool cost more: USD 0.018 for Bloodwork, 0.022 for Browser Use, 0.045 for Playwright (CDP) and 0.075 for DevTools. DevTools' input tokens ran from 61,541 to 77,696.
 
 Screen: **"Same small form, five runs each: Bloodwork 4.6 seconds, Playwright 5.7, Chrome's own server 5.8."** Say "on one small task".
 
@@ -133,27 +137,27 @@ These are the times an agent waits, not like-for-like work: each tool waits for 
 
 Screen: none.
 
-**Claude in Chrome, measured on the MacBook** (31 December 2026, with the owner's approval; [kit](compare-browser-controllers/macbook-kit/README.md)). The order task, `claude-sonnet-5-6`, 5 fresh sessions each, local page. Apple M4 Max MacBook Pro, macOS 26.6.2, Google Chrome 159.0.8154.113, Claude Code 2.1.358, load 2.7 to 5.6. Claude in Chrome 1.0.123 (version inferred from the profile) against Playwright MCP 0.0.88 `--isolated`.
+**Claude in Chrome, measured on the MacBook** (31 December 2026, with the owner's approval; [kit](compare-browser-controllers/macbook-kit/README.md)). The order task, `claude-sonnet-5-6`, 5 fresh sessions each, local page. Raw: [macbook-results.jsonl](../bench/compare/macbook-results.jsonl). Apple M4 Max MacBook Pro, macOS 26.6.2, Google Chrome 159.0.8154.113, Claude Code 2.1.358, load 2.7 to 5.6. Claude in Chrome 1.0.123 (version inferred from the profile) against Playwright MCP 0.0.88 `--isolated`.
 
 | on the MacBook | passed | seconds, median (range) | turns | input tokens | output tokens |
 |---|---|---|---|---|---|
 | Claude in Chrome | 5/5 | 6.9 (6.6 to 13.4) | 4 (4 to 6) | 57,021 (56,985 to 92,055) | 564 |
 | Playwright MCP | 5/5 | 6.2 (6.1 to 6.3) | 6 | 44,517 | 364 |
 
-Two of the five Chrome runs added a coordinate click and a 3 s wait, and took about 13 s. Claude in Chrome's time is 1.11 times Playwright's at the median.
+Two of the five Chrome runs added a coordinate click and a 3 s wait, and took about 13 s. Claude in Chrome's median time is 11% longer than Playwright's.
 
-**Do not set these seconds beside seconds from another machine.** Claude in Chrome can be set against the other tools only as its ratio to Playwright on the MacBook against their ratio to Playwright on the other machine. The bridge is the `--isolated` arm, run the same way on both machines:
+**Do not set these seconds beside seconds from another machine.** Claude in Chrome can be set against the other tools only through each one's gap to Playwright on its own machine. The bridge is the `--isolated` arm, run the same way on both machines:
 
-| against Playwright `--isolated` on the same machine | ratio of median seconds |
+| on its own machine | median seconds against Playwright `--isolated` |
 |---|---|
-| Claude in Chrome (MacBook) | 1.11 |
-| Bloodwork (Glazed) | 0.72 |
+| Claude in Chrome, visible (MacBook) | 11% longer |
+| Bloodwork, headless (Glazed) | 28% less |
 
-Do not turn these into a Bloodwork-against-Claude-in-Chrome figure on screen. Claude in Chrome ran in a visible browser and Bloodwork in a headless one, and the bridge arm alone pays for starting Chrome. Against the headless Playwright that attaches the way Bloodwork's arm does, Bloodwork's ratio is 0.81.
+Do not turn these into a Bloodwork-against-Claude-in-Chrome figure on screen. Claude in Chrome ran in a visible browser and Bloodwork in a headless one, and the bridge arm alone pays for starting Chrome. Against the headless Playwright that attaches the way Bloodwork's arm does, Bloodwork's median is 19% less.
 
-Screen: **"On a MacBook, Claude in Chrome did the same small task in about 7 seconds, Playwright in about 6."** This says nothing about Bloodwork.
+Screen: **"On a MacBook, Claude in Chrome did the same small task in 6.9 seconds, Playwright in 6.2."** This says nothing about Bloodwork.
 
-**Bloodwork against itself** ([pull request 33](https://github.com/keonik/bloodwork/pull/33)): wall time of the whole `bwork bridge tab_click` command on a one-button local page, one Mac, one downloaded Chromium 159.0.8154.112, versions alternating over 4 rounds, load 1.4 to 4.5, one warm-up click dropped per launch.
+**Bloodwork against itself** ([pull request 33](https://github.com/keonik/bloodwork/pull/33)): wall time of the whole `bwork bridge tab_click` command on a one-button local page, one Mac, one downloaded Chromium 159.0.8154.112, versions alternating over 4 rounds, load 1.4 to 4.5, one warm-up click dropped per launch. Raw: [clicks-solo2.log](../bench/compare/clicks-solo2.log), where `base` is the table's "before", `after` is its "after", and `before` is the third build below.
 
 | click | before (`1d33383`) | after (`c32254a`'s extension) |
 |---|---|---|
@@ -166,11 +170,11 @@ The run also had a third build, `1a1bcab`, an earlier commit of pull request 33:
 
 **Left out:** the first headless round (13:00:44 to about 13:01:15 on 31 December) ran beside another video render and other heavy processes, so it is dropped for every build. Its samples in the render window were not slower than the rest (front-tab medians 113 and 129 ms against 129.5 and 135.5 later). No background-click or out-of-view sample falls in that window.
 
-"Background" means behind the selected tab of the agent's window. The window itself was out of view in that run, so it says nothing about a visible window. On a real Google Chrome 159 on a MacBook, with the same extension code, 10 background clicks took 0.26 to 0.29 s and a visible front-tab click 0.141 s (median).
+"Background" means behind the selected tab of the agent's window. The window itself was out of view in that run, so it says nothing about a visible window. On a real Google Chrome 159 on a MacBook, with the same extension code, 10 background clicks took 0.26 to 0.29 s and a visible front-tab click 0.141 s (median). These two MacBook figures are unverified: no raw file in the repo.
 
 ## 3. Cost to the agent
 
-Counted 31 December 2026 at `c32254a`, 5 times each; medians. The counts vary by 3 tokens at most.
+Counted 31 December 2026 at `c32254a`, 5 times each; medians. The counts on Glazed vary by 2 tokens at most.
 
 Input tokens counted by the API (`claude-sonnet-5-6`, Claude Code 2.1.358) as the difference with and without the item. Raw: [tokens.json](compare-browser-controllers/tokens.json), [tool-definitions.json](compare-browser-controllers/tool-definitions.json).
 
@@ -184,7 +188,7 @@ Input tokens counted by the API (`claude-sonnet-5-6`, Claude Code 2.1.358) as th
 
 The page is a heading, a button and a 30-row table ([snapshots](compare-browser-controllers/)). Browser Use's figure includes the guide its server sends, as much of it as Claude Code passes on. Claude Code can defer tool definitions until they are needed, which shrinks the gap in the second column; here they were all loaded.
 
-At `0dd673e` Bloodwork had 13 tools at 1,527 tokens, and a snapshot of 5,183 tokens that scrambled tables; that is fixed and the [snapshot](compare-browser-controllers/snapshot-bwork.txt) is in page order.
+At `0dd673e` Bloodwork had 13 tools at 1,527 tokens, and a snapshot of 5,183 tokens that scrambled tables; that is fixed and the [snapshot](compare-browser-controllers/snapshot-bwork.txt) is in page order. The `0dd673e` figures are unverified: no raw file in the repo.
 
 Screen: **"Its tools take about 1,800 tokens. Playwright's take 7,500."** This is the cost of offering the tools. For the cost of a whole task see the table in section 2.
 
