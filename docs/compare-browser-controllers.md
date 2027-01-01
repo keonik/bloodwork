@@ -2,7 +2,7 @@
 
 Updated 31 December 2026 for `c32254a`. The question is about Bloodwork's own-browser mode, `bwork mcp --browser real`.
 
-**Bloodwork is described as of `c32254a`.** Numbers marked **older (before c32254a)** were measured on earlier code. **Token counts and the comparison of speed against other tools are still to be run.** There is no public release, so anything about installing or version numbers will need checking when there is one.
+**Bloodwork is described as of `c32254a`.** Numbers marked **older (before c32254a)** were measured on earlier code. Token counts are current. **The comparison of speed against other tools is still to be run.** There is no public release, so anything about installing or version numbers will need checking when there is one.
 
 ## Verdict
 
@@ -23,7 +23,7 @@ This verdict does not rest on speed against other tools, which is not measured.
 | Off until you switch it on, and only on sites you list | someone letting an agent into a signed-in browser | section 1, [real-browser.md](real-browser.md) | **"Off until you switch it on. Only the sites you list."** |
 | No script or cookie tool, with no flags | the same | section 1, probe | **"No script tool. No cookie tool. No flags needed."** |
 | The agent's tab cannot move to an unlisted site | the same | probe: redirect and link click | **"Its tab can't leave your list."** Say "tab", not "nothing leaves": images and other requests from a listed page still go out |
-| Small tool list | someone paying for agent context | section 3, being recounted | hold until counted |
+| The smallest tool definitions of those counted: 1,817 tokens | someone paying for agent context | section 3, 5 counts | **"Its tools take about 1,800 tokens. Playwright's take 7,500."** |
 
 "Faster than other tools" and "easier to install" are not reasons.
 
@@ -48,6 +48,8 @@ This verdict does not rest on speed against other tools, which is not measured.
 | Loading a post, 117.8 s against Claude in Chrome's 88.9 s | **older (before c32254a)** | "In an earlier trial, loading a post took longer: 118 seconds against 89." |
 | Comments task, 36.7 s against 40.7 s | **older (before c32254a)** | "In an earlier trial, reading comments took about the same time." |
 | Empty first turn, 3,887 against 14,116 tokens | **older (before c32254a)** | "In an earlier trial, it started with far less in the agent's context." |
+| Tool definitions, 1,817 tokens (Playwright MCP 7,536, DevTools MCP 14,307) | **holds** | "Its tools take about 1,800 tokens. Playwright's take 7,500, DevTools' 14,300." |
+| One page snapshot, 2,763 tokens (2,537 to 3,692 across the tools) | **holds**; no advantage | none: do not claim a smaller page |
 | README test-runner timings, 25 to 27 December | **older (before c32254a)**, built with an earlier Blood | none: keep them off screen |
 | Small mode, 825 against 1,897 definition tokens | **older (before c32254a)** | none until recounted |
 
@@ -131,23 +133,23 @@ The run also had a third build, `1a1bcab`, an earlier commit of pull request 33:
 
 ## 3. Cost to the agent
 
-**Older (before c32254a) for Bloodwork, and every figure was counted once.** To be counted 5 times. Already known at `c32254a`, without a model: Bloodwork has **15** tools (was 13), its definitions are 2,951 bytes of JSON (was 2,307), and its snapshot of the catalog page is 5,581 characters (was 10,942).
+Counted 31 December 2026 at `c32254a`, 5 times each; medians. The counts vary by 3 tokens at most.
 
 Input tokens counted by the API (`claude-sonnet-5-6`, Claude Code 2.1.358) as the difference with and without the item. Raw: [tokens.json](compare-browser-controllers/tokens.json), [tool-definitions.json](compare-browser-controllers/tool-definitions.json).
 
 | | tools | definitions, tokens | one snapshot of the catalog page, tokens |
 |---|---|---|---|
-| Bloodwork | 13 | **1,527** | 5,183 |
+| Bloodwork | 15 | **1,817** | 2,763 |
 | Playwright MCP (both modes) | 25 | 7,536 | 3,692 |
-| Chrome DevTools MCP | 38 | 14,308 | **2,537** |
-| Browser Use | 4 | 3,070 | 2,752 (filtered in Python, as its guide says) |
+| Chrome DevTools MCP | 38 | 14,307 | **2,537** |
+| Browser Use | 4 | 3,069 | 2,752 (filtered in Python, as its guide says) |
 | Claude in Chrome, **on the MacBook** | 20 | 12,196 (12,863 less the 667 baseline; 5 runs) | not measured |
 
 The page is a heading, a button and a 30-row table ([snapshots](compare-browser-controllers/)). Browser Use's figure includes the guide its server sends, as much of it as Claude Code passes on. Claude Code can defer tool definitions until they are needed, which shrinks the gap in the second column; here they were all loaded.
 
-**The snapshot bug is fixed.** At `0dd673e` rows appeared empty and their cells came later, mixed together. At `c32254a` the [snapshot](compare-browser-controllers/snapshot-bwork.txt) is in page order. Its token count above is of the old one.
+At `0dd673e` Bloodwork had 13 tools at 1,527 tokens, and a snapshot of 5,183 tokens that scrambled tables; that is fixed and the [snapshot](compare-browser-controllers/snapshot-bwork.txt) is in page order.
 
-Screen: **not supported** until counted again.
+Screen: **"Its tools take about 1,800 tokens. Playwright's take 7,500."** This is the cost of offering the tools, not of a whole task.
 
 ## 4. Access
 
