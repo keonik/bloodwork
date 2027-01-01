@@ -2,7 +2,7 @@
 
 Updated 31 December 2026 for `c32254a`. The question is about Bloodwork's own-browser mode, `bwork mcp --browser real`.
 
-**Bloodwork is described as of `c32254a`.** Numbers marked **older (before c32254a)** were measured on earlier code. Token counts are current. **The comparison of speed against other tools is still to be run.** There is no public release, so anything about installing or version numbers will need checking when there is one.
+**Bloodwork is described as of `c32254a`.** Numbers marked **older (before c32254a)** were measured on earlier code. Token counts and the same-task comparison were run on 31 December and 1 January. There is no public release, so anything about installing or version numbers will need checking when there is one.
 
 ## Verdict
 
@@ -12,7 +12,7 @@ There is one narrow reason: you want a local agent to use **your signed-in brows
 
 It is not the only one with a site list, and not the strictest one: with `--allowedUrlPattern`, Chrome DevTools MCP also blocks images from unlisted sites, which Bloodwork lets a listed page load.
 
-This verdict does not rest on speed against other tools, which is not measured.
+On one small form task Bloodwork was also the quickest and cheapest of the tools run (sections 2 and 3). One task is too little to make that the reason to switch.
 
 ## For the film
 
@@ -23,16 +23,17 @@ This verdict does not rest on speed against other tools, which is not measured.
 | Off until you switch it on, and only on sites you list | someone letting an agent into a signed-in browser | section 1, [real-browser.md](real-browser.md) | **"Off until you switch it on. Only the sites you list."** |
 | No script or cookie tool, with no flags | the same | section 1, probe | **"No script tool. No cookie tool. No flags needed."** |
 | The agent's tab cannot move to an unlisted site | the same | probe: redirect and link click | **"Its tab can't leave your list."** Say "tab", not "nothing leaves": images and other requests from a listed page still go out |
+| On one form task, quickest (4.6 s against 5.3 to 5.8) and fewest input tokens (11,408; Browser Use 12,359) | someone running an agent on small web tasks | section 2, 5 runs each | **"Same small form: Bloodwork 4.6 seconds, Playwright 5.7."** |
 | The smallest tool definitions of those counted: 1,817 tokens | someone paying for agent context | section 3, 5 counts | **"Its tools take about 1,800 tokens. Playwright's take 7,500."** |
 
-"Faster than other tools" and "easier to install" are not reasons.
+"Faster than other tools" in general and "easier to install" are not reasons: the speed result is one small task.
 
 ### The earlier "does not hold up yet" points
 
 | point | now | words for the screen |
 |---|---|---|
 | Install | **Unchanged.** No release. Build from source; a no-build installer is in the repository and needs a release to work | "Not released yet: you build it yourself." *(release)* |
-| Speed | **Partly changed.** A click in a background tab is fixed (section 2). Against other tools, not measured | "Background clicks: under a third of a second." |
+| Speed | **Partly changed.** A click in a background tab is fixed, and on one form task it was quicker than the other tools run (section 2) | "Background clicks: under a third of a second." |
 | File upload | **Changed.** It exists, from one folder you pick, off until you pick it | "Sends files only from a folder you choose." |
 | Site list | **Changed.** An unlisted redirect or link is now stopped before the request is sent. A name now covers its subdomains | "Its tab can't leave your list." |
 
@@ -50,6 +51,8 @@ This verdict does not rest on speed against other tools, which is not measured.
 | Empty first turn, 3,887 against 14,116 tokens | **older (before c32254a)** | "In an earlier trial, it started with far less in the agent's context." |
 | Tool definitions, 1,817 tokens (Playwright MCP 7,536, DevTools MCP 14,307) | **holds** | "Its tools take about 1,800 tokens. Playwright's take 7,500, DevTools' 14,300." |
 | One page snapshot, 2,763 tokens (2,537 to 3,692 across the tools) | **holds**; no advantage | none: do not claim a smaller page |
+| One form task, Bloodwork 4.6 s; DevTools MCP 5.8, Playwright MCP 5.7, Browser Use 5.3 (medians of 5) | **holds** for this task | "One small form, five runs each: Bloodwork was quickest." |
+| Input tokens for that task, 11,408 against 44,357 (Playwright), 77,691 (DevTools), 12,359 (Browser Use) | **holds** for this task | "About a quarter of the tokens Playwright used." |
 | README test-runner timings, 25 to 27 December | **older (before c32254a)**, built with an earlier Blood | none: keep them off screen |
 | Small mode, 825 against 1,897 definition tokens | **older (before c32254a)** | none until recounted |
 
@@ -66,7 +69,7 @@ The trial against Claude in Chrome is one machine, one model (`claude-opus-5-5`)
 | Browser Use | 1.0.12 (8 Dec 2026), `browser-harness` 0.1.16 | `--cli-mcp`, `BU_CDP_URL` to the same browser | attaches to your running Chrome |
 | Claude in Chrome | in Claude Code 2.1.358 | security and access **from docs**; speed and tokens **measured on a MacBook** (section 2) | the extension |
 
-Everything run here used a downloaded Chromium 159.0.8154.112, headless, on a throwaway profile, against local pages, with dummy data. The server processes had `HOME` pointed at a scratch directory, so none could find a real profile. Claude in Chrome needs the owner's Chrome and account, so it was not run there; the owner approved a speed and token run on their MacBook. Popularity on 30 December (Bloodwork: 31 December): Playwright MCP 41,661 GitHub stars and 9.3 M npm downloads a week, DevTools MCP 64,990 and 2.9 M, Browser Use 124,672 stars, Bloodwork 0 stars, first commit 25 December, no release.
+Everything run here used a downloaded Chromium 159.0.8154.112, headless (except the `--isolated` arm in section 2), on a throwaway profile, against local pages, with dummy data. The server processes had `HOME` pointed at a scratch directory, so none could find a real profile. Claude in Chrome needs the owner's Chrome and account, so it was not run there; the owner approved a speed and token run on their MacBook. Popularity on 30 December (Bloodwork: 31 December): Playwright MCP 41,661 GitHub stars and 9.3 M npm downloads a week, DevTools MCP 64,990 and 2.9 M, Browser Use 124,672 stars, Bloodwork 0 stars, first commit 25 December, no release.
 
 ## 1. Security
 
@@ -101,7 +104,34 @@ Screen: **"Off until you switch it on, only your sites, and no script or cookie 
 
 ## 2. Speed
 
-**Against other tools: not measured yet.** [`direct.mjs`](../bench/compare/direct.mjs) (one tool call, no model) and [`agent.mjs`](../bench/compare/agent.mjs) (fill, submit and read, 5 fresh Claude sessions per tool) are ready.
+**The same task across tools** (31 December 2026 to 1 January 2027, `c32254a`). [`agent.mjs`](../bench/compare/agent.mjs): open an order form, fill it, submit it, report the code. `claude-sonnet-5-6`, Claude Code 2.1.358, a fresh session, browser and server each run, 5 runs a tool, interleaved, Apple M4 Max, macOS 27.3, alone on the machine, load 1.9 to 5.7. Every run passed. Raw: [agent.json](compare-browser-controllers/agent.json).
+
+| | seconds, median (range) | turns | tool calls | input tokens, median | output tokens | list price, USD |
+|---|---|---|---|---|---|---|
+| Bloodwork | **4.6** (4.4 to 4.7) | 5 | 4 | **11,408** | 373 | **0.0096** |
+| Browser Use | 5.3 (4.9 to 5.7) | 3 | 2 | 12,359 | 286 | 0.0143 |
+| Playwright MCP, CDP | 5.7 (5.3 to 6.4) | 6 | 5 | 44,357 | 364 | 0.0145 |
+| Playwright MCP, extension | 5.7 (5.4 to 6.5) | 6 | 5 | 44,357 | 364 | 0.0145 |
+| Chrome DevTools MCP | 5.8 (4.9 to 5.9) | 5 | 4 | 77,691 | 411 | 0.0178 |
+| Playwright MCP, `--isolated`, visible Chrome | 6.4 (6.1 to 6.8) | 6 | 5 | 44,512 | 364 | 0.0146 |
+
+The seconds are the whole `claude` command, most of it the model. Bloodwork did the filling in one `tab_steps` call. Input tokens are mostly cache reads, and the price is the list price, not charged on a subscription. The last row is there to compare machines: unlike the others it starts its own visible Google Chrome 159, through `npx`, inside the timed command.
+
+Screen: **"Same small form, five runs each: Bloodwork 4.6 seconds, Playwright 5.7, Chrome's own server 5.8."** Say "on one small task".
+
+**One tool call, no model** ([`direct.mjs`](../bench/compare/direct.mjs), [direct.json](compare-browser-controllers/direct.json)): 5 rounds of 10 calls each on the catalog page, headless Chromium 159.0.8154.112, medians in ms.
+
+| | read the page's text | snapshot | click a button |
+|---|---|---|---|
+| Bloodwork | 1.7 | 8.2 | 122 |
+| Browser Use | 3.0 | 16 | 4 |
+| Playwright MCP, CDP | 509 | 4.6 | 533 |
+| Playwright MCP, extension | 505 | 4.8 | 535 |
+| Chrome DevTools MCP | 215 | 4.7 | 248 |
+
+These are the times an agent waits, not like-for-like work: each tool waits for a different thing after a call, and each read is a different call. Every click arrived. Beside a model that takes seconds, the differences matter little.
+
+Screen: none.
 
 **Claude in Chrome, measured on the MacBook** (31 December 2026, with the owner's approval; [kit](compare-browser-controllers/macbook-kit/README.md)). The order task, `claude-sonnet-5-6`, 5 fresh sessions each, local page. Apple M4 Max MacBook Pro, macOS 26.6.2, Google Chrome 159.0.8154.113, Claude Code 2.1.358, load 2.7 to 5.6. Claude in Chrome 1.0.123 (version inferred from the profile) against Playwright MCP 0.0.88 `--isolated`.
 
@@ -112,7 +142,14 @@ Screen: **"Off until you switch it on, only your sites, and no script or cookie 
 
 Two of the five Chrome runs added a coordinate click and a 3 s wait, and took about 13 s. Claude in Chrome's time is 1.11 times Playwright's at the median.
 
-**Do not set these seconds beside seconds from another machine.** Claude in Chrome can be set against the other tools only as its ratio to Playwright on the MacBook against their ratio to Playwright on the other machine. Even that is approximate: Playwright on the MacBook started its own visible Chrome, and in the other runs it attaches to a headless Chromium.
+**Do not set these seconds beside seconds from another machine.** Claude in Chrome can be set against the other tools only as its ratio to Playwright on the MacBook against their ratio to Playwright on the other machine. The bridge is the `--isolated` arm, run the same way on both machines:
+
+| against Playwright `--isolated` on the same machine | ratio of median seconds |
+|---|---|
+| Claude in Chrome (MacBook) | 1.11 |
+| Bloodwork (Glazed) | 0.72 |
+
+Do not turn these into a Bloodwork-against-Claude-in-Chrome figure on screen. Claude in Chrome ran in a visible browser and Bloodwork in a headless one, and the bridge arm alone pays for starting Chrome. Against the headless Playwright that attaches the way Bloodwork's arm does, Bloodwork's ratio is 0.81.
 
 Screen: **"On a MacBook, Claude in Chrome did the same small task in about 7 seconds, Playwright in about 6."** This says nothing about Bloodwork.
 
@@ -149,7 +186,7 @@ The page is a heading, a button and a 30-row table ([snapshots](compare-browser-
 
 At `0dd673e` Bloodwork had 13 tools at 1,527 tokens, and a snapshot of 5,183 tokens that scrambled tables; that is fixed and the [snapshot](compare-browser-controllers/snapshot-bwork.txt) is in page order.
 
-Screen: **"Its tools take about 1,800 tokens. Playwright's take 7,500."** This is the cost of offering the tools, not of a whole task.
+Screen: **"Its tools take about 1,800 tokens. Playwright's take 7,500."** This is the cost of offering the tools. For the cost of a whole task see the table in section 2.
 
 ## 4. Access
 
@@ -183,9 +220,9 @@ Screen: **"Not released, and it does less: no scripts, no console or network too
 bench/compare/setup.sh                 # the versions above, into /tmp/bwcmp
 node bench/compare/schemas.mjs         # tool definitions
 node bench/compare/probe.mjs           # security probes
-node bench/compare/tokens.mjs          # 9 Claude Code sessions
-node bench/compare/direct.mjs          # tool call times, no model (not run yet)
-node bench/compare/agent.mjs           # 25 Claude Code sessions (not run yet)
+node bench/compare/tokens.mjs          # 45 Claude Code sessions
+node bench/compare/direct.mjs          # tool call times, no model
+node bench/compare/agent.mjs           # 30 Claude Code sessions
 ```
 
 Run the last two alone on a quiet machine. The Claude sessions use the signed-in subscription, with no built-in tools, settings, `CLAUDE.md` or memory.

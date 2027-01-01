@@ -1,6 +1,5 @@
 import { writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
-import os from 'node:os';
 import { serve, orderCode } from './site.mjs';
 import { TOOLS, setup, repo } from './tools.mjs';
 import { claude, MODEL, SYSTEM } from './claude.mjs';
@@ -13,7 +12,7 @@ const expected = orderCode('Ada Lovelace', 'ada@example.com', 'Pro');
 const out = `${repo}/docs/compare-browser-controllers/agent.json`;
 const runs = [];
 const ISOLATED = 'playwright-isolated';
-const kit = `${os.homedir()}/.cache/bloodwork-raw/compare/glazed-kit/run.mjs`;
+const kit = `${repo}/docs/compare-browser-controllers/macbook-kit/run.mjs`;
 const ARMS = [...TOOLS, ISOLATED];
 for (let run = 0; run < (smoke ? 1 : 5); run++) {
   for (let i = 0; i < (smoke ? 1 : ARMS.length); i++) {
