@@ -208,12 +208,13 @@ try {
   check((await stored()) === 'co.uk github.io', 'and added once confirmed', await stored());
   await popup(`chrome.storage.local.set({ sites: ['com', 'plain.example'] })`);
   const older = await open('chrome-extension://jajjpklmcabeffnboiefoloohcfflmbp/popup.html');
-  check((await older(`document.getElementById('sites').textContent`)).includes('Allows nothing: a name without a dot'), 'an entry saved by an earlier version is named', await older(`document.getElementById('sites').textContent`));
+  check(await until(async () => (await older(`document.getElementById('sites').textContent`)).includes('Allows nothing: a name without a dot')), 'an entry saved by an earlier version is named', await older(`document.getElementById('sites').textContent`));
   says(call('tab_open', { url: 'https://example.com/' }), false, 'example.com is not on the allow list', 'and it lets nothing in');
   says(call('tab_open', { url: 'https://intranet/' }), false, 'no entry can allow it', 'a short name is refused without advice that cannot work');
   await popup(`chrome.storage.local.set({ sites: ['127.0.0.1', 'localhost:${port}'] })`);
   const reopened = await open('chrome-extension://jajjpklmcabeffnboiefoloohcfflmbp/popup.html');
-  check((await reopened(`[...document.querySelectorAll('#sites b')].map((b) => b.textContent).join(' ')`)) === `127.0.0.1 localhost:${port}`, 'a saved list still loads');
+  const loaded = () => reopened(`[...document.querySelectorAll('#sites b')].map((b) => b.textContent).join(' ')`);
+  check(await until(async () => (await loaded()) === `127.0.0.1 localhost:${port}`), 'a saved list still loads', await loaded());
   says(call('tab_open', { url: `http://localhost:${port}/login` }), true, 'Log in', 'its entry with a port still opens');
   const closed = await new Promise((ok) => { const probe = createServer().listen(0, '127.0.0.1', () => { const { port: free } = probe.address(); probe.close(() => ok(free)); }); });
   await save(true, `127.0.0.1:${closed}`, false);
