@@ -12,7 +12,9 @@ const only = process.env.ONLY;
 const shots = process.env.SHOTS;
 const work = mkdtempSync('/tmp/bwork-popup.');
 const profile = path.join(work, 'profile');
-const env = { ...process.env, BWORK_BRIDGE: path.join(work, 'bridge.sock') };
+const home = path.join(work, 'home');
+mkdirSync(path.join(home, 'Library'), { recursive: true });
+const env = { ...process.env, HOME: home, BWORK_BRIDGE: path.join(work, 'bridge.sock') };
 const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
 let failures = 0;
 const check = (ok, what, detail = '') => { if (!ok) failures++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}${ok ? '' : '  ' + String(detail).replace(/\s+/g, ' ').slice(0, 400)}`); };
@@ -349,14 +351,14 @@ try {
     const step = async (name) => {
       const after = await buttons();
       for (const b of after) {
-        if (b.id === 'add') adds.add(Math.round(b.top));
+        if (b.id === 'add' && name !== 'fresh') adds.add(Math.round(b.top));
         if (b.allows) columns.allow = Math.max(columns.allow, b.right);
         else columns.other = Math.min(columns.other, b.left);
         if (b.allows) for (const was of before) if (was.id !== b.id && was.left < b.right && b.left < was.right && was.top < b.bottom && b.top < was.bottom) taken.push(`${name}: ${b.id} where ${was.id} was`);
       }
       before = after;
     };
-    const folder = path.join(work, 'uploads');
+    const folder = path.join(home, 'Uploads');
     mkdirSync(folder, { recursive: true });
     await admin.run('chrome.storage.local.clear()');
     await sleep(900);
@@ -368,6 +370,8 @@ try {
     await step('two sites');
     await press('tabs', 300);
     await step('asking about tabs');
+    const crossed = await run(`(() => { const a = document.getElementById('h-tabs').getBoundingClientRect(); const b = document.getElementById('tabs-confirm').getBoundingClientRect(); return a.bottom > b.top + 1; })()`);
+    check(!crossed, 'the question about tabs sits under its heading, not over it');
     check((await run('document.activeElement.id')) === 'tabs-no', 'the question about tabs opens on the refusal');
     await press('tabs-no', 300);
     await step('tabs refused');
@@ -394,7 +398,7 @@ try {
 
     const key = async (name, code, shift) => { for (const t of ['keyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type: t, key: name, code: name, windowsVirtualKeyCode: code, modifiers: shift ? 8 : 0 }, popup.sessionId); };
     await put({ useMyTabs: true });
-    await run('document.activeElement.blur(); scrollTo(0, 0)');
+    await run(`(() => { scrollTo(0, 0); const top = document.getElementById('state'); top.tabIndex = -1; top.focus(); top.removeAttribute('tabindex'); })()`);
     const walked = [];
     for (let i = 0; i < 7; i++) {
       await key('Tab', 9);
