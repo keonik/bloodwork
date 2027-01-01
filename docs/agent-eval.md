@@ -35,22 +35,18 @@ One scoring bug was found and fixed during the Haiku compact run: a correct answ
 
 The local runs shared the machine with other work. A task was stopped and started over when another request reached the model server: once for Qwen, five times for `local/chat`. Stopped attempts are not in the table or the traces, and none was dropped for its result.
 
-### Times after the popup and take-over changes
+### Times on `main` at `2e05819`
 
-**These numbers have not yet been independently checked.**
+Run on 1 January 2027 on commit `2e058195c3a5accc2bb0fc68dbbbeafb83f5fc51` (its extension build is `1d9b5398`; the eval does not load the extension), compact tools, Claude Code 2.1.358, headless shell 159.0.8154.112, Apple M4 Max, one run per task.
 
-Run on 1 January 2027 on commit `2e058195c3a5accc2bb0fc68dbbbeafb83f5fc51`, extension build `1d9b5398`, compact tools, Claude Code 2.1.358, headless shell 159.0.8154.112, Apple M4 Max, one run per task. The earlier round is commit `a423254`, with the same runner, browser and Claude Code version.
+| model | passed | tool calls, mean (median) | seconds, mean (median) | seconds, range |
+|---|---|---|---|---|
+| `claude-haiku-5-5` | 25/25 | 5.1 (4) | 4.3 (3.9) | 2.2 to 8.4 |
+| `claude-sonnet-5-6` | 25/25 | 5.0 (4) | 5.5 (4.7) | 3.0 to 11.2 |
 
-| model | round | passed | tool calls, mean (median) | seconds, mean (median) | seconds, range |
-|---|---|---|---|---|---|
-| `claude-haiku-5-5` | `2e05819` | 25/25 | 5.1 (4) | 4.3 (3.9) | 2.2 to 8.4 |
-| `claude-haiku-5-5` | `a423254` | 25/25 | 5.2 | 4.1 (3.8) | not kept |
-| `claude-sonnet-5-6` | `2e05819` | 25/25 | 5.0 (4) | 5.5 (4.7) | 3.0 to 11.2 |
-| `claude-sonnet-5-6` | `a423254` | 25/25 | 5.0 (4) | 5.4 (4.8) | 2.9 to 11.1 |
+Haiku ran first and Sonnet straight after, once each. The times include the model service's response time that evening, so they describe this session and are not a measure of either model's speed.
 
-The differences, 0.2 s or less in the mean and 0.1 s in the median, are within what one run per task can tell apart: nothing here shows a change in speed either way.
-
-Both new rounds ran as a job holding the machine alone (short light work by others is still allowed then), between 17:35 and 17:40, with the 1-minute load sampled every 5 seconds and never above 4.7. Both were clean on the first attempt. The earlier rounds had the load read only at their start and end (under 3), Sonnet on 31 December and Haiku on 1 January; an earlier Haiku attempt on a loaded machine is not used. The raw logs of the new rounds are kept outside the repository, so `eval/report.mjs` does not recompute this table.
+Both rounds ran as one job holding the machine's job queue alone (short light work by others is still allowed then, and services on the Mac keep running), between 17:35 and 17:40, with the 1-minute load sampled every 5 seconds and never above 4.7. Both were clean on the first attempt. The raw logs are kept outside the repository, so `eval/report.mjs` does not recompute this table.
 
 **What this does not show.**
 
