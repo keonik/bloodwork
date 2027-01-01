@@ -426,6 +426,40 @@ try {
     await run(`document.querySelector('#agent button').click()`);
     await sleep(900);
 
+    {
+      const sw = await worker();
+      const grouped = async (id) => sw(`chrome.tabs.get(${id}).then((t) => t.groupId)`);
+      const opened = async (name) => Number((await call('tab_open', { url: `${HOME}/${name}` })).text.match(/tab (\d+)/)?.[1]);
+      const take = async (name, wait = 900) => {
+        await run('tabs()');
+        await sleep(300);
+        await run(`[...document.querySelectorAll('#agent li')].find((li) => li.innerText.includes('/${name}')).querySelector('button').click()`);
+        await sleep(wait);
+      };
+
+      await put({ sites: [LOCAL] });
+      const alone = await opened('alone');
+      await sw(`chrome.tabs.get(${alone}).then((t) => chrome.tabs.query({ windowId: t.windowId })).then((all) => chrome.tabs.remove(all.filter((t) => t.id !== ${alone}).map((t) => t.id)))`);
+      const before = await grouped(alone);
+      await take('alone');
+      check(before > -1 && (await grouped(alone)) === -1, 'a tab taken over leaves the group, though it is the only tab there', `${before} ${await grouped(alone)}`);
+
+      const left = await opened('left');
+      const stays = await opened('stays');
+      await take('left');
+      check((await grouped(left)) === -1 && (await grouped(stays)) > -1, 'it leaves alone, and the agent\'s other tabs stay grouped', `${await grouped(left)} ${await grouped(stays)}`);
+
+      const busy = await opened('busy');
+      await sw(`(() => { const real = chrome.tabs.ungroup.bind(chrome.tabs); let refusals = 3; chrome.tabs.ungroup = (ids) => (refusals-- > 0 ? Promise.reject(new Error('Tabs cannot be edited right now (user may be dragging a tab).')) : real(ids)); })()`);
+      await take('busy', 1500);
+      check((await grouped(busy)) === -1, 'and leaves it when Chrome refuses for a moment', await grouped(busy));
+
+      const own = await opened('own');
+      const theirs = await sw(`chrome.tabs.group({ tabIds: ${own} })`);
+      await sleep(900);
+      check(theirs > -1 && (await grouped(own)) === theirs && !(await call('tab_read', { tab: own })).ok, 'a tab its person puts in their own group stays there', `${theirs} ${await grouped(own)}`);
+    }
+
     await put({ sites: ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'].map((n) => `${n}.example`).concat('github.io') });
     const ten = JSON.parse(await run(`JSON.stringify({ label: document.querySelector('label[for=new]').textContent, first: document.querySelector('#sites b').textContent, scrolls: document.getElementById('sites').scrollHeight > document.getElementById('sites').clientHeight, height: document.body.getBoundingClientRect().height })`));
     check(ten.label === 'Sites it may open (10)' && ten.first === 'github.io' && ten.scrolls && ten.height <= 600, 'ten sites are counted, scroll in place and fit', JSON.stringify(ten));

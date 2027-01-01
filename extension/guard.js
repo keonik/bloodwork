@@ -97,13 +97,23 @@ function halted(tabId, s) {
   throw new Error(`${blocked(hit.url).message}. ${moved(hit.url)}`);
 }
 
+async function leave(tabId, group) {
+  for (let tries = 0; tries < 300; tries++) {
+    const tab = await chrome.tabs.get(tabId).catch(() => null);
+    if (!tab || tab.groupId !== group) return;
+    if (await chrome.tabs.ungroup(tabId).then(() => true, () => false)) return;
+    await new Promise((ok) => setTimeout(ok, 200));
+  }
+}
+
 async function takeOver(tabId) {
   const mine = await locked(async () => {
     const a = await agent();
     if (!a.tabs.includes(tabId)) return false;
+    const group = a.home[tabId]?.group;
     delete a.home[tabId];
     await chrome.storage.session.set({ tabs: a.tabs.filter((t) => t !== tabId), home: a.home });
-    return true;
+    return { group };
   });
   if (!mine) return;
   stop(tabId, new Error('the person at this browser has taken over this tab'));
@@ -113,6 +123,7 @@ async function takeOver(tabId) {
     await indicate(tabId).catch(() => {});
     await chrome.debugger.detach({ tabId }).catch(() => {});
   }
+  leave(tabId, mine.group);
   await badge();
 }
 

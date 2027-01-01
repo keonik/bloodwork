@@ -237,8 +237,8 @@ pub fn setup(dry: bool, wanted: bool) needs { std.sys.Env, Env } fails { Fail } 
         std.sys.IoError { kind, .. } => fail die("cannot write $receipt: ${kind.message()}"),
     }
     let said = system_tool(stable, ["--version"])?.trim().clone()
-    if said != "$CLI $VERSION" { fail die("$stable says \"$said\", expected $CLI $VERSION") }
-    say("checked: $said runs from $stable")
+    if !"$said\n".starts_with("$CLI $VERSION\n") { fail die("$stable says \"$said\", expected $CLI $VERSION") }
+    say("checked: $CLI $VERSION runs from $stable")
     next_steps(home, was)
 }
 
