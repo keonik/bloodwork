@@ -17,6 +17,7 @@ As of 2026-12-30 at `keonik/bloodwork@0dd673e`. All run from the repo root after
 | `bench/suite100.sh` | 100 tests over five app flows, against `@playwright/test`, same browser binary; installs Playwright under `/tmp` and removes it | `bwork install headless-shell` |
 | `bench/static.sh` | the headless engine against headless Chrome on server-rendered pages | `bwork install headless-shell` |
 | `bench/blood-browser.sh` | Blood Browser against Chrome and the headless shell: suites, time, peak memory | `bwork install blood-browser` and `headless-shell` |
+| `bench/arguments-test.mjs` | wrong and extra arguments over the command line and MCP, `--help`, `--version` | Node 22+, no browser |
 | `bench/bridge-test.mjs` | the extension, native host and agent tools, end to end | `bwork install chromium`, Node 22+ |
 | `bench/race-test.mjs` | a listed page leaving for an unlisted one mid-call | what `bridge-test.mjs` needs |
 | `bench/guard-test.mjs` | an agent's tab held to the list wherever a page tries to send it | what `bridge-test.mjs` needs |

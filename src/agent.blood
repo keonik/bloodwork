@@ -59,12 +59,11 @@ pub fn small_words(tool: str, input: str) -> Vec<str> fails { Fail } {
     for i in 0..SMALL_TOOLS.len() {
         if SMALL_TOOLS[i].0 != tool { continue }
         known = true
+        check_arguments(tool, SMALL_TOOLS[i].1, input)?
         let params = SMALL_TOOLS[i].1.split(" ")
         for p in params {
             if p.is_empty() { continue }
-            let v = jpath(input, p)
-            if jraw(input, p).is_empty() { fail die("$tool needs $p") }
-            words.push(v)
+            words.push(jpath(input, p))
         }
     }
     if !known { fail die("unknown tool $tool") }
@@ -123,6 +122,10 @@ pub fn small_input(tool: str, words: Vec<str>) -> str fails { Fail } {
             if at > 0 { out.push(",") }
             out.push("${q(p)}:${q(words[at])}")
             at += 1
+        }
+        if words.len() > at {
+            let takes = if SMALL_TOOLS[i].1.is_empty() { "no arguments" } else { SMALL_TOOLS[i].1 }
+            fail die("$tool takes $takes, not ${words.len()} words; put text with spaces in quotes. Nothing was done")
         }
         out.push("}")
         return out

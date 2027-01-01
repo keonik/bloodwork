@@ -24,15 +24,17 @@ priv struct Args {
     dry_run: bool,
     no_register: bool,
     replace: bool,
+    help: bool,
 }
 
 priv fn parse_args(argv: Vec<str>) -> Args fails { Fail } {
-    let a = Args { rest: [], browser: "auto", base: "", out: "", shot: "", artifacts: "", script: "", profile: "", trace: "", retries: 0, repeat: 1, fail_flaky: false, small: false, workers: 4, timeout_ms: 5000, pace_ms: 300, seconds: 0, headed: false, headless: false, no_daemon: false, dry_run: false, no_register: false, replace: false }
+    let a = Args { rest: [], browser: "auto", base: "", out: "", shot: "", artifacts: "", script: "", profile: "", trace: "", retries: 0, repeat: 1, fail_flaky: false, small: false, workers: 4, timeout_ms: 5000, pace_ms: 300, seconds: 0, headed: false, headless: false, no_daemon: false, dry_run: false, no_register: false, replace: false, help: false }
     let i: u64 = 0
     while i < argv.len() {
         let w = argv[i].clone()
         let next = if i + 1 < argv.len() { argv[i + 1].clone() } else { "" }
         match w {
+            "--help" | "-h" => a.help = true,
             "--version" => a.rest.push("version"),
             "--headed" => a.headed = true,
             "--dry-run" => a.dry_run = true,
@@ -227,14 +229,14 @@ priv fn cmd_record(a: Args) needs { std.sys.Env, Env, std.sys.Signals, std.tasks
 }
 
 priv fn run(a: Args) -> u8 needs { std.sys.Env, Env, std.sys.Unix, std.sys.Signals, std.tasks.Tasks, std.os.Libc } fails { Fail } {
-    let verb = if a.rest.is_empty() { "help" } else { a.rest[0].clone() }
+    let verb = if a.help || a.rest.is_empty() { "help" } else { a.rest[0].clone() }
     match verb {
         "browsers" => {
             for f in detect() { say("${f.name}\t${f.path}") }
             0
         },
         "version" => {
-            say("$CLI $VERSION")
+            say("$CLI $VERSION\nextension build $EXTENSION_BUILD")
             0
         },
         "setup" => {
@@ -292,7 +294,9 @@ priv fn run(a: Args) -> u8 needs { std.sys.Env, Env, std.sys.Unix, std.sys.Signa
                 "uninstall" => bridge_install(a.profile, true, a.replace)?,
                 "" => fail die("usage: $CLI bridge install|uninstall|TOOL name=value..."),
                 tool => {
-                    let reply = bridge_call(tool, json_args(a.rest.slice(2, a.rest.len()))?)?
+                    let args = json_args(a.rest.slice(2, a.rest.len()))?
+                    check_real(tool, args)?
+                    let reply = bridge_call(tool, args)?
                     let image = jpath(reply, "image")
                     if image.is_empty() {
                         say(jpath(reply, "result"))

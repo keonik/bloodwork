@@ -20,7 +20,7 @@ Lets a local agent work in the Chrome you already use, with your sign-ins. It is
 
 To remove it: press **Switch off**, delete the extension, and run `build/bwork bridge uninstall`.
 
-**Versions.** The extension and `bwork` each carry a protocol number. When one is too old to know a rule the other relies on, every call is refused and the popup and the answer say which one to update. Other version differences are fine.
+**Versions.** The extension and `bwork` each carry a protocol number. When one is too old to know a rule the other relies on, every call is refused and the popup and the answer say which one to update. Other version differences are fine. `bwork --version` names the extension build it was made with; the popup shows its own beside the title.
 
 ## What an entry covers
 
@@ -35,7 +35,7 @@ An entry that can match nothing, such as `*.example.com`, is not added, and the 
 
 ## Tools
 
-`tabs_list`, `tab_open`, `tab_goto`, `tab_read` (page text), `tab_snapshot` (accessibility tree with `ref=N`), `tab_click`, `tab_type`, `tab_select`, `tab_press`, `tab_scroll`, `tab_wait`, `tab_screenshot`, `tab_upload`, `tab_steps`, `tab_close`. Targets are CSS, `text=Visible text` or `ref=N`; anything else gets a one-line error naming those three. The fifteen definitions are about 3.0 KB of JSON. `tabs_list` begins with one line from the extension giving its build id, whether your own tabs are open to the agent and the sites listed.
+`tabs_list`, `tab_open`, `tab_goto`, `tab_read` (page text), `tab_snapshot` (accessibility tree with `ref=N`), `tab_click`, `tab_type`, `tab_select`, `tab_press`, `tab_scroll`, `tab_wait`, `tab_screenshot`, `tab_upload`, `tab_steps`, `tab_close`. Targets are CSS, `text=Visible text` or `ref=N`; anything else gets a one-line error naming those three. An argument a tool does not take is refused by name before anything is done, in a step of `tab_steps` too, and so is a call without `tab`: it never means the tab in front. The fifteen definitions are about 3.0 KB of JSON. `tabs_list` begins with one line from the extension giving its build id, whether your own tabs are open to the agent and the sites listed.
 
 ## Small models
 
