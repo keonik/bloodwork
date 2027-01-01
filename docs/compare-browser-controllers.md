@@ -1,6 +1,6 @@
 # Why switch to Bloodwork? A comparison of browser controllers
 
-Updated 31 December 2026 for `c32254a`. The question is about Bloodwork's own-browser mode, `bwork mcp --browser real`.
+Updated 1 January 2027 for `c32254a`. The question is about Bloodwork's own-browser mode, `bwork mcp --browser real`.
 
 **Bloodwork is described as of `c32254a`.** Numbers marked **older (before c32254a)** were measured on earlier code. Token counts and the same-task comparison were run on 31 December and 1 January. There is no public release, so anything about installing or version numbers will need checking when there is one.
 
