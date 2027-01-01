@@ -1,5 +1,5 @@
 const HOST = 'dev.bwork.bridge';
-const BUILD = 'a4fb222b';
+const BUILD = '1d9b5398';
 const KEPT = ['enabled', 'agreed', 'sites', 'useMyTabs'];
 const AGREEMENT = 1;
 let port = null;
@@ -194,13 +194,13 @@ async function release() {
 }
 
 async function handOver() {
-  const mine = await locked(async () => {
-    const { tabs } = await agent();
+  const { tabs, home } = await locked(async () => {
+    const a = await agent();
     await chrome.storage.session.remove(['window', 'group', 'tabs', 'home', 'typed', 'used']);
-    return tabs;
+    return a;
   });
   await release();
-  await Promise.all(mine.map((id) => chrome.tabs.ungroup(id).catch(() => {})));
+  for (const id of tabs) leave(id, home[id]?.group);
   await badge();
 }
 
