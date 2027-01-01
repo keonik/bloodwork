@@ -5,6 +5,43 @@ const within = (promise, ms) => Promise.race([promise, new Promise((_, no) => se
 let shown = null;
 let turn = 0;
 let drawn = 0;
+let notice = null;
+let driving = 0;
+let reachable = true;
+let driven = [];
+let listed = [];
+const REST = 800;
+const HINT = 'https only, except on this machine: for plain http elsewhere, write http://. Without a port, only the usual one.';
+const usual = ({ entry, flaw, shared, covers }) => !flaw && !shared && covers === `${entry} and every name under it, https only, the usual port`;
+
+function put(id, text) {
+  if ($(id).textContent !== text) $(id).textContent = text;
+}
+
+function address(url) {
+  let at;
+  try { at = new URL(url); } catch { return url; }
+  if (!['http:', 'https:'].includes(at.protocol)) return url.length > 80 ? `${url.slice(0, 80)}…` : url;
+  const host = at.host.length > 64 ? `…${at.host.slice(-64)}` : at.host;
+  const rest = `${at.pathname}${at.search}${at.hash}`.replace(/^\/$/, '');
+  return `${at.protocol === 'https:' ? '' : 'http://'}${host}${rest.length > 40 ? `${rest.slice(0, 40)}…` : rest}`;
+}
+
+function head(dot, power, word) {
+  document.querySelector('header').dataset.dot = dot;
+  put('power-state', power);
+  put('word', word);
+}
+
+function now() {
+  const idle = driving ? ['Working in a tab of your own', 'It is not one of the agent’s tabs, so it is not listed here.'] : ['Not driving a tab', 'The tab it works in shows here, and you can take it over.'];
+  const [title, words, trouble] = notice ?? (driven.length || $('taken').textContent ? [] : idle);
+  $('notice').hidden = !title;
+  put('notice-title', title ?? '');
+  put('notice-words', words ?? '');
+  $('retry').hidden = reachable;
+  $('now').classList.toggle('stop', !!trouble);
+}
 
 function say(text, bad = false) {
   $('result').textContent = text;
@@ -12,9 +49,15 @@ function say(text, bad = false) {
 }
 
 function confirming(which, yes) {
-  const [rest, ask] = which === 'tabs' ? [$('tabs-rest'), $('tabs-confirm')] : [$('form'), $('add-confirm')];
-  rest.classList.toggle('off', yes);
-  ask.classList.toggle('off', !yes);
+  if (which === 'tabs') {
+    $('tabs-state').hidden = yes;
+    $('tabs').hidden = yes;
+    $('tabs-confirm').hidden = !yes;
+    return;
+  }
+  $('add').classList.toggle('asked', yes);
+  $('preview').hidden = yes;
+  $('add-confirm').hidden = !yes;
 }
 
 async function render() {
@@ -31,32 +74,59 @@ async function render() {
     if (mine < drawn) return;
     drawn = mine;
     shown = null;
-    $('state').textContent = 'Cannot read the settings. What is in effect is unknown.';
+    head('off', 'Unknown', '');
+    notice = ['Cannot read the settings.', 'What is in effect is unknown.', true];
+    reachable = true;
     $('power').textContent = 'Switch off';
+    $('power').hidden = false;
     $('power').removeAttribute('aria-busy');
+    now();
     return;
   }
   if (mine < drawn) return;
   drawn = mine;
   const before = shown;
   shown = s;
-  const unreachable = s.enabled && !status.connected && !status.mismatch;
+  driving = Number(status.driving);
+  reachable = !(s.enabled && !status.connected && !status.mismatch);
   $('retry').textContent = status.held ? 'Try here again' : 'Retry bwork';
-  $('build').textContent = `build ${status.build}`;
-  const state = !s.enabled ? 'OFF. The agent gets nothing.' : status.held ? 'ON, NOT connected: another browser, profile or extension copy has the bridge. Switch it off first.' : status.mismatch ? `ON, but refusing every call: ${status.mismatch}.` : status.connected ? `ON. Connected to bwork${status.driving ? ', driving a tab' : ''}.` : status.lastError.startsWith('waiting') ? 'ON. Waiting for bwork.' : `ON, but bwork is not reachable: ${status.lastError}`;
-  if ($('state').textContent !== state) $('state').textContent = state;
-  $('power').textContent = s.enabled ? 'Switch off' : s.agreed ? 'Switch on' : 'Agree and switch on';
-  $('agreement').hidden = s.agreed;
+  put('build', `build ${status.build}`);
+  $('brand').hidden = !s.agreed;
+  if (!s.enabled) {
+    head('off', 'OFF', s.agreed ? '' : 'Bloodwork bridge');
+    notice = ['The agent gets nothing', 'Your sites stay on the list for when you switch on.'];
+  } else if (status.held || status.mismatch || !status.connected) {
+    head('trouble', 'ON', 'Not connected');
+    notice = status.held ? ['Not connected', 'Another browser, profile or extension copy has the bridge. Switch it off first.', true]
+      : status.mismatch ? ['Refusing every call', `${status.mismatch}.`, true]
+        : status.lastError.startsWith('waiting') ? ['Waiting for bwork', '', true]
+          : ['bwork is not reachable', status.lastError, true];
+  } else {
+    head('on', 'ON', driving > 1 ? `Driving ${driving} tabs` : driving ? 'Driving a tab' : 'Connected');
+    notice = null;
+  }
+  $('power').textContent = s.enabled ? 'Switch off' : 'Switch on';
+  $('power').hidden = !s.agreed;
   $('power').removeAttribute('aria-busy');
-  $('retry').classList.toggle('off', !unreachable);
+  $('agree').removeAttribute('aria-busy');
+  $('agreement-part').hidden = s.agreed;
+  $('now').hidden = !s.agreed;
+  $('open-chip').hidden = !(s.enabled && s.useMyTabs);
   const reach = !s.useMyTabs ? 'Closed. It sees only tabs it opened.'
-    : `OPEN. It can list, read, click and type in any tab you have on the sites below, signed in as you.${s.enabled ? '' : ' It will as soon as you switch on.'}`;
-  if ($('tabs-state').textContent !== reach) $('tabs-state').textContent = reach;
+    : `OPEN. It can list, read, click and type in any tab you have on the sites above, signed in as you.${s.enabled ? '' : ' It will as soon as you switch on.'}`;
+  put('tabs-state', reach);
   $('tabs-state').className = s.useMyTabs ? 'warn' : '';
   $('tabs').textContent = s.useMyTabs ? 'Close them' : 'Open…';
   $('tabs').removeAttribute('aria-busy');
   if (before && before.useMyTabs !== s.useMyTabs) confirming('tabs', false);
   list(sites);
+  now();
+}
+
+function hint() {
+  if ($('new').value.trim()) return;
+  const plain = listed.filter(usual).length;
+  put('preview', !plain ? HINT : plain < listed.length ? 'Unless noted: every name under it, https only, the usual port.' : `${plain === 1 ? 'With' : 'Each with'} every name under it, https only, the usual port.`);
 }
 
 function list(sites) {
@@ -64,24 +134,31 @@ function list(sites) {
   if ($('sites').dataset.key === key) return;
   $('sites').dataset.key = key;
   const held = $('sites').contains(document.activeElement);
-  $('sites').replaceChildren(...sites.map(({ entry, flaw, shared, covers }) => {
+  listed = sites;
+  document.querySelector('label[for=new]').textContent = `Sites it may open${sites.length > 1 ? ` (${sites.length})` : ''}`;
+  const wide = (site) => !!(site.flaw || site.shared);
+  $('sites').replaceChildren(...[...sites].sort((a, b) => wide(b) - wide(a)).map((site) => {
+    const { entry, flaw, shared, covers } = site;
     const item = document.createElement('li');
     const words = document.createElement('span');
     const name = document.createElement('b');
-    const note = document.createElement('small');
     const remove = document.createElement('button');
     name.textContent = entry;
-    note.textContent = flaw ? `Allows nothing: ${flaw}` : shared ? `Not one website: ${covers}` : covers;
+    words.append(name);
+    if (!usual(site)) {
+      const note = document.createElement('small');
+      note.textContent = flaw ? `Allows nothing: ${flaw}` : shared ? `Not one website: ${covers}` : covers;
+      if (shared) note.className = 'warn';
+      words.append(note);
+    }
     if (flaw) item.className = 'dead';
-    if (shared) note.className = 'warn';
     remove.textContent = 'Remove';
     remove.className = 'quiet';
     remove.setAttribute('aria-label', `Remove ${entry}`);
-    remove.addEventListener('click', () => {
+    single(remove, () => {
       remove.setAttribute('aria-busy', 'true');
       change({ remove: entry }, `Removed ${entry}.`);
     });
-    words.append(name, note);
     item.append(words, remove);
     return item;
   }));
@@ -90,6 +167,7 @@ function list(sites) {
     none.textContent = 'None. It can open nothing.';
     $('sites').append(none);
   }
+  hint();
   if (held) $('new').focus();
 }
 
@@ -106,9 +184,10 @@ async function change(op, done) {
 async function preview() {
   const text = $('new').value;
   $('draft').textContent = text.trim() ? 'Not added yet: not in effect' : '';
+  if (!text.trim()) return hint();
   const found = await send({ parse: text });
   if ($('new').value !== text) return;
-  $('preview').textContent = !text.trim() ? 'https only, except on this machine: for plain http elsewhere, write http://. Without a port, only the usual one.' : found.map((c) => (c.flaw ? `${c.entry}: ${c.flaw}` : `${c.shared ? 'Not one website. ' : ''}Would cover ${c.covers}`)).join('\n');
+  $('preview').textContent = found.map((c) => (c.flaw ? `${c.entry}: ${c.flaw}` : `${c.shared ? 'Not one website. ' : ''}Would cover ${c.covers}`)).join('\n');
 }
 
 function typed() {
@@ -174,7 +253,8 @@ function picking(yes) {
   $('files-pick').hidden = !yes;
   $('files-confirm').hidden = true;
   $('files-form').hidden = false;
-  $('files-now').hidden = false;
+  $('files-state').hidden = false;
+  $('files').hidden = false;
   $('files').setAttribute('aria-expanded', String(yes));
   if (yes) $('folder').focus();
 }
@@ -189,56 +269,75 @@ async function checkFolder() {
   offered = found;
   $('files-ask').textContent = `The agent could send any file in ${found.path} to any listed site, including when a page asks it to.`;
   $('files-form').hidden = true;
-  $('files-now').hidden = true;
+  $('files-state').hidden = true;
+  $('files').hidden = true;
   $('files-confirm').hidden = false;
   $('files-no').focus();
 }
 
-const once = (id, act) => $(id).addEventListener('click', (e) => {
+const single = (button, act) => button.addEventListener('click', (e) => {
   if (e.detail > 1) return;
   act(e);
 });
+const once = (id, act) => single($(id), act);
 
 async function tabs() {
   const found = (await send('agentTabs')) ?? [];
   const key = JSON.stringify(found);
   if ($('agent').dataset.key === key) return;
   $('agent').dataset.key = key;
-  $('h-agent').parentElement.hidden = !found.length && !$('taken').textContent;
-  $('agent').replaceChildren(...found.map(({ id, title, url, stopped }) => {
+  driven = found;
+  $('agent').replaceChildren(...[...found].reverse().map(({ id, title, url, stopped }) => {
     const item = document.createElement('li');
-    const words = document.createElement('span');
+    const words = document.createElement('div');
     const name = document.createElement('b');
+    const at = document.createElement('small');
     const take = document.createElement('button');
-    name.textContent = title || url;
-    take.textContent = 'Take over this tab';
+    if (stopped) {
+      item.className = 'stop';
+      name.textContent = `Stopped a move to ${address(stopped)}`;
+      at.textContent = 'It is not on your list, and this tab is held to it. Take over the tab to go there yourself.';
+    } else {
+      name.textContent = title || address(url);
+      if (title) name.className = 'title';
+      at.textContent = address(url);
+    }
+    words.append(name, at);
+    if (stopped && found.length > 1) {
+      const which = document.createElement('small');
+      which.textContent = `In the tab at ${address(url)}`;
+      words.append(which);
+    }
+    take.textContent = 'Take over';
     take.className = 'quiet';
     take.setAttribute('aria-label', `Take over this tab: ${title || url}`);
-    take.addEventListener('click', async () => {
+    single(take, async () => {
       take.setAttribute('aria-busy', 'true');
       $('taken').textContent = 'That tab is yours now. Reload it before new windows will open from it; anything typed and not sent goes with a reload.';
       await send({ takeOver: id });
       await tabs();
     });
-    const at = document.createElement('small');
-    at.textContent = url;
-    words.append(name, at);
-    if (stopped) {
-      const why = document.createElement('small');
-      why.className = 'warn';
-      why.textContent = `Stopped a move to ${stopped}: it is not on your list, and this tab is held to it. Take over the tab to go there yourself.`;
-      words.append(why);
-    }
     item.append(words, take);
     return item;
   }));
+  now();
 }
 
 once('power', () => {
-  if ($('power').getAttribute('aria-busy')) return;
+  const power = $('power');
+  if (power.getAttribute('aria-busy') || power.getAttribute('aria-disabled')) return;
   const enabled = shown ? !shown.enabled : false;
-  $('power').setAttribute('aria-busy', 'true');
-  change({ enabled, ...(enabled && !shown.agreed && { agreed: shown.agreement }) }, enabled ? 'Switched on.' : 'Switched off.');
+  power.setAttribute('aria-busy', 'true');
+  if (!enabled) {
+    power.setAttribute('aria-disabled', 'true');
+    setTimeout(() => power.removeAttribute('aria-disabled'), REST);
+  }
+  change({ enabled }, enabled ? 'Switched on.' : 'Switched off.');
+});
+once('agree', () => {
+  if (!shown || $('agree').getAttribute('aria-busy')) return;
+  $('agree').setAttribute('aria-busy', 'true');
+  change({ enabled: true, agreed: shown.agreement }, 'Switched on.');
 });
 once('tabs', () => {
   if (!shown) return;
@@ -295,6 +394,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
 (async () => {
   const { draft } = await chrome.storage.local.get('draft').catch(() => ({}));
   if (draft && !$('new').value) $('new').value = draft;
-  await Promise.all([render(), preview(), tabs(), files()]);
+  await render();
+  await Promise.all([preview(), tabs(), files()]);
   setInterval(() => { render(); tabs(); }, 700);
 })();

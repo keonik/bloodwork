@@ -9,13 +9,13 @@ VIDEO, for a computer that is not an Apple silicon Mac: [BLANK: LINK TO A SHORT 
 
 WITHOUT BWORK, on any computer
 1. Click the toolbar icon. The popup says OFF, says where page content goes, and offers "Agree and switch on".
-2. Type example.com under "Add a site" and press Add. It says what the entry covers.
+2. Type example.com under "Sites it may open" and press Add. It says what the entry covers.
 3. Press "Agree and switch on". The popup says bwork is not reachable, because it is not installed. This is expected. Press "Switch off".
 
 WITH BWORK, on an Apple silicon Mac. No account or payment is needed.
 1. In Terminal, install it. It writes only to your home folder and needs no password:
    curl -fsSL https://github.com/keonik/bloodwork/releases/latest/download/install.sh | sh -s -- --no-register
-2. In the popup add example.com and press "Agree and switch on". It says "ON. Connected to bwork."
+2. In the popup add example.com and press "Agree and switch on". It says "ON", then "Connected".
 3. In Terminal, set a short name for the program:
    B=~/.local/share/bwork/current/bwork
 4. Open a page:

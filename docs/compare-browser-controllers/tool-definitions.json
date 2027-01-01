@@ -1,0 +1,170 @@
+{
+ "bwork": {
+  "server": {
+   "name": "Bloodwork",
+   "version": "0.1.0"
+  },
+  "browser": "Chrome/159.0.8154.112",
+  "count": 15,
+  "tools_json_bytes": 2951,
+  "instructions_bytes": 0,
+  "names": [
+   "tabs_list",
+   "tab_open",
+   "tab_goto",
+   "tab_read",
+   "tab_snapshot",
+   "tab_click",
+   "tab_type",
+   "tab_select",
+   "tab_upload",
+   "tab_press",
+   "tab_scroll",
+   "tab_wait",
+   "tab_screenshot",
+   "tab_steps",
+   "tab_close"
+  ]
+ },
+ "playwright": {
+  "server": {
+   "name": "Playwright",
+   "version": "1.67.0-alpha-2026-12-17"
+  },
+  "browser": "Chrome/159.0.8154.112",
+  "count": 25,
+  "tools_json_bytes": 21857,
+  "instructions_bytes": 0,
+  "names": [
+   "browser_close",
+   "browser_resize",
+   "browser_console_messages",
+   "browser_handle_dialog",
+   "browser_emulate_media",
+   "browser_evaluate",
+   "browser_file_upload",
+   "browser_drop",
+   "browser_find",
+   "browser_fill_form",
+   "browser_press_key",
+   "browser_type",
+   "browser_navigate",
+   "browser_navigate_back",
+   "browser_network_requests",
+   "browser_network_request",
+   "browser_run_code_unsafe",
+   "browser_take_screenshot",
+   "browser_snapshot",
+   "browser_click",
+   "browser_drag",
+   "browser_hover",
+   "browser_select_option",
+   "browser_tabs",
+   "browser_wait_for"
+  ]
+ },
+ "playwright-ext": {
+  "server": {
+   "name": "Playwright",
+   "version": "1.67.0-alpha-2026-12-17"
+  },
+  "browser": "Chrome/159.0.8154.112",
+  "count": 25,
+  "tools_json_bytes": 21857,
+  "instructions_bytes": 0,
+  "names": [
+   "browser_close",
+   "browser_resize",
+   "browser_console_messages",
+   "browser_handle_dialog",
+   "browser_emulate_media",
+   "browser_evaluate",
+   "browser_file_upload",
+   "browser_drop",
+   "browser_find",
+   "browser_fill_form",
+   "browser_press_key",
+   "browser_type",
+   "browser_navigate",
+   "browser_navigate_back",
+   "browser_network_requests",
+   "browser_network_request",
+   "browser_run_code_unsafe",
+   "browser_take_screenshot",
+   "browser_snapshot",
+   "browser_click",
+   "browser_drag",
+   "browser_hover",
+   "browser_select_option",
+   "browser_tabs",
+   "browser_wait_for"
+  ]
+ },
+ "devtools": {
+  "server": {
+   "name": "chrome_devtools",
+   "title": "Chrome DevTools MCP server",
+   "version": "1.17.0"
+  },
+  "browser": "Chrome/159.0.8154.112",
+  "count": 38,
+  "tools_json_bytes": 38292,
+  "instructions_bytes": 0,
+  "names": [
+   "click",
+   "close_page",
+   "drag",
+   "emulate",
+   "evaluate_script",
+   "fill",
+   "fill_form",
+   "get_console_message",
+   "get_css_styles",
+   "get_devtools_comments",
+   "get_network_request",
+   "handle_dialog",
+   "hover",
+   "lighthouse_audit",
+   "list_console_messages",
+   "list_network_requests",
+   "list_pages",
+   "navigate_page",
+   "new_page",
+   "open_devtools",
+   "performance_analyze_custom_track",
+   "performance_analyze_insight",
+   "performance_start_trace",
+   "performance_stop_trace",
+   "press_key",
+   "resize_page",
+   "resolve_devtools_comment",
+   "reveal_in_devtools",
+   "screencast_start",
+   "screencast_stop",
+   "select_page",
+   "set_logpoints",
+   "take_heapsnapshot",
+   "take_screenshot",
+   "take_snapshot",
+   "type_text",
+   "upload_file",
+   "wait_for"
+  ]
+ },
+ "browser-use": {
+  "server": {
+   "name": "browser-use",
+   "version": "1.0.12"
+  },
+  "browser": "Chrome/159.0.8154.112",
+  "count": 4,
+  "tools_json_bytes": 3064,
+  "instructions_bytes": 13727,
+  "names": [
+   "browser_exec",
+   "browser_screenshot",
+   "browser_login",
+   "browser_feedback"
+  ]
+ }
+}

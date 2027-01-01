@@ -2,7 +2,7 @@
 
 > A stupidly fast way to find out your website is broken.
 
-A browser test driver written in [Blood](https://github.com/anomalyco/blood). One 3.4 MB binary (`bwork`: 3,420,450 bytes on Apple silicon, Blood 0.0.27), no Node.
+A browser test driver written in [Blood](https://github.com/anomalyco/blood). One 3.4 MB binary (`bwork`: 3,437,010 bytes on Apple silicon, Blood 0.0.27), no Node.
 
 ## Vision
 
@@ -296,12 +296,15 @@ The first release. Coming from an earlier source build, update `bwork` and the e
 - Added: in `--browser real`, `tab_upload` gives a file input a file from a folder you pick in the popup. Off until you pick one: [Sending files](docs/real-browser.md#sending-files).
 - Added: `bwork mcp --browser real --small` serves the six small tools in your own browser.
 - Added: `--browser blood-browser`, an experimental engine that is used only when asked for, and `bwork install blood-browser`.
+- Added: `--help` and `-h` after any command, and the extension build id on the second line of `bwork --version`.
 - **Breaking:** in `--browser real`, the agent's page can no longer move to a site off the list, and pages in its tabs cannot open new windows: [what an agent's tab is held to](docs/real-browser.md#what-an-agents-tab-is-held-to).
 - **Breaking:** in the `--browser real` allow list, a name without a dot (other than `localhost`) and part of an IP address now allow nothing, and IP addresses match only in full. Commas separate entries, and the popup names entries that cannot match.
 - **Breaking:** in `--browser real`, only one browser or profile holds the bridge at a time, and it changes only when you switch another one on again.
 - **Breaking:** the extension and `bwork` refuse each other when one is too old to know a rule the other relies on, and say which to update.
 - **Breaking:** the recording layer is now called Blood Record (it was Bloodshot), and its MCP tools are renamed: `bloodshot_start` is `brecord_start`, and `bloodshot_stop` is `brecord_stop`. The old names are gone. The `--shot` and `--pace` flags have not changed.
+- Changed: an argument a tool does not take is refused by name, with the names it takes, on the command line and over MCP. So is a call that leaves out a required one, and `bwork do` with more words than the tool takes.
 - Changed: the popup says where page content goes and asks you to agree once before the bridge can be switched on, also if you had it on already. It has no Save button: each press takes effect at once.
+- Changed: the popup is laid out in one column: the switch and state stay at the top, then what it is driving, the sites, your own tabs and files. Buttons that allow something are on the left and the others on the right, a second press just after switching off does nothing, and Remove ignores a double click.
 - Changed: switching the bridge off, or Cancel on Chrome's debugging bar, hands all of the agent's tabs to you. Switched on again, the agent opens new ones.
 - Changed: a dot on the toolbar icon shows the state: a green ring for on, a green dot while a tab is driven, orange while your own tabs are open to the agent. `!` means trouble.
 - Changed: in `--browser real`, at most 8 of the agent's tabs stay open; opening another closes the one unused longest.

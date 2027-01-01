@@ -40,7 +40,7 @@ ok() { echo "ok   $1"; }
 snapshot() { (cd "$home" && find . -type f -o -type l | sort); }
 empty() { [ -z "$(snapshot)" ] || fail "$1: HOME should be empty, holds $(snapshot)"; ok "$1"; }
 
-version=$("$binary" --version)
+version=$("$binary" --version | sed -n 1p)
 version=${version#bwork }
 next=$version-next
 mkdir "$work/next"
@@ -89,7 +89,7 @@ ok "--no-register prints the command and registers nothing"
 install || fail "install"
 said "running: claude mcp add --scope user bwork -- $stable mcp --browser real"
 said "Load unpacked"
-[ "$(run "$home/.local/bin/bwork" --version)" = "bwork $version" ] || fail "linked bwork"
+[ "$(run "$home/.local/bin/bwork" --version | sed -n 1p)" = "bwork $version" ] || fail "linked bwork"
 grep -qF "\"path\":\"$stable\"" "$manifest" || fail "manifest path"
 known=$(sed -n 's/^pub const STORE_ID: str = "\(.*\)"$/\1/p' "$repo/src/bridge.blood")
 if [ -z "$known" ]; then
@@ -152,12 +152,12 @@ ok "an extension with the same protocol number is passed the call"
 publish v2
 printf 'x' >> "$work/release/bwork-macos-arm64.tar.gz"
 refused run /bin/sh "$work/release/install.sh"
-[ "$(run "$stable" --version)" = "bwork $version" ] || fail "a failed update broke the installed version"
+[ "$(run "$stable" --version | sed -n 1p)" = "bwork $version" ] || fail "a failed update broke the installed version"
 ok "a failed update leaves the previous version working"
 
 publish v2
 install || fail "update"
-[ "$(run "$stable" --version)" = "bwork $next" ] || fail "update version"
+[ "$(run "$stable" --version | sed -n 1p)" = "bwork $next" ] || fail "update version"
 said "Updated from $version to $next."
 grep -qF "\"version\": \"$next\"" "$root/extension/manifest.json" || fail "extension was not updated"
 grep -qF "\"path\":\"$stable\"" "$manifest" || fail "manifest path after update"

@@ -1,5 +1,5 @@
 const HOST = 'dev.bwork.bridge';
-const BUILD = '2cc66566';
+const BUILD = '73850f06';
 const KEPT = ['enabled', 'agreed', 'sites', 'useMyTabs'];
 const AGREEMENT = 1;
 let port = null;
@@ -173,7 +173,8 @@ async function paint() {
   const up = port && !held && !wrong;
   const reach = useMyTabs ? '; your own tabs are open to the agent' : '';
   const why = wrong ? wrong : held ? 'another browser, profile or extension copy has the bridge' : `bwork is not reachable: ${lastError}`;
-  await chrome.action.setTitle({ title: `Bloodwork bridge: ${!enabled ? 'off' : up ? 'on' + reach : 'on' + reach + ', but ' + why}` });
+  const busy = up && attached.size ? ', driving a tab' : '';
+  await chrome.action.setTitle({ title: `Bloodwork bridge: ${!enabled ? 'off' : up ? 'on' + busy + reach : 'on' + reach + ', but ' + why}` });
   await chrome.action.setBadgeText({ text: enabled && !up ? '!' : '' });
   await chrome.action.setBadgeBackgroundColor({ color: '#c8102e' });
   const state = !enabled ? 'off' : !up ? 'trouble' : useMyTabs ? 'own' : attached.size ? 'driving' : 'idle';
@@ -193,13 +194,13 @@ async function release() {
 }
 
 async function handOver() {
-  const mine = await locked(async () => {
-    const { tabs } = await agent();
+  const { tabs, home } = await locked(async () => {
+    const a = await agent();
     await chrome.storage.session.remove(['window', 'group', 'tabs', 'home', 'typed', 'used']);
-    return tabs;
+    return a;
   });
   await release();
-  await Promise.all(mine.map((id) => chrome.tabs.ungroup(id).catch(() => {})));
+  for (const id of tabs) leave(id, home[id]?.group);
   await badge();
 }
 
@@ -314,7 +315,7 @@ chrome.debugger.onEvent.addListener(({ tabId }, method, { type, message } = {}) 
   else for (const domain of ['Fetch', 'Network']) chrome.debugger.sendCommand({ tabId }, `${domain}.disable`).catch(() => {});
 });
 chrome.runtime.onMessage.addListener((m, _, reply) => {
-  if (m === 'status') chrome.storage.local.get('held').then(({ held }) => reply({ connected: !!port && ours && !held, held: !!held, lastError, build: BUILD, mismatch: mismatch(), agreement: AGREEMENT, driving: attached.size > 0 }));
+  if (m === 'status') chrome.storage.local.get('held').then(({ held }) => reply({ connected: !!port && ours && !held, held: !!held, lastError, build: BUILD, mismatch: mismatch(), agreement: AGREEMENT, driving: attached.size }));
   if (m === 'reconnect') chrome.storage.local.remove('held').then(sync).then(() => reply({ ok: true }));
   if (m === 'agentTabs') agentTabs().then(reply);
   if (m?.takeOver) takeOver(m.takeOver).then(() => reply(true));

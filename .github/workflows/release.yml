@@ -33,7 +33,7 @@ jobs:
           blood build bloodwork.main -o build/bwork
       - name: Check that the tag, the binary, the package and the extension agree
         run: |
-          version=$(build/bwork --version)
+          version=$(build/bwork --version | sed -n 1p)
           version=${version#bwork }
           grep -qF "\"version\": \"$version\"" extension/manifest.json
           grep -qF "version: \"$version\"" package.blood
@@ -48,6 +48,7 @@ jobs:
           if-no-files-found: error
       - name: Extension and host, end to end
         run: |
+          node bench/arguments-test.mjs
           build/bwork install chromium
           node bench/bridge-test.mjs
           node bench/protocol-test.mjs

@@ -112,7 +112,7 @@ async function session(extension, host) {
     await new Promise((ok) => (browser.exitCode === null && browser.signalCode === null ? browser.once('exit', ok) : ok()));
     browsers.delete(browser);
   };
-  return { home, socket, popup, page, call, raw, small, tabs, labels, close, height: () => popup('document.body.getBoundingClientRect().height'), state: () => popup(`document.getElementById('state').textContent`), badge: () => popup(`chrome.action.getBadgeText({})`) };
+  return { home, socket, popup, page, call, raw, small, tabs, labels, close, height: () => popup('document.body.getBoundingClientRect().height'), state: () => popup(`['state', 'notice-title', 'notice-words'].map((id) => document.getElementById(id).textContent).join(' | ')`), badge: () => popup(`chrome.action.getBadgeText({})`) };
 }
 
 async function takenOver(s) {
@@ -135,10 +135,20 @@ let kept = Buffer.alloc(0);
 process.stdin.on('data', (d) => { kept = Buffer.concat([kept, d]); while (kept.length >= 4 && kept.length >= 4 + kept.readUInt32LE(0)) { const n = kept.readUInt32LE(0); fs.appendFileSync(${JSON.stringify(path.join(home, 'heard'))}, kept.subarray(4, 4 + n) + '\\n'); kept = kept.subarray(4 + n); } });
 process.stdin.on('end', () => process.exit(0));`;
 
+const heardBy = async (s) => {
+  const file = path.join(s.home, 'heard');
+  let heard = [];
+  for (let i = 0; i < 200 && !heard.some((m) => m.id === 7); i++) {
+    await sleep(50);
+    if (existsSync(file)) heard = readFileSync(file, 'utf8').split('\n').slice(0, -1).map((l) => JSON.parse(l));
+  }
+  return heard;
+};
+
 const scenes = {
   async same() {
     const s = await session(variant([]));
-    check((await s.call('tab_open', { url })).ok && (await s.state()).startsWith('ON. Connected to bwork'), 'the same number on both sides works', await s.state());
+    check((await s.call('tab_open', { url })).ok && (await s.state()).startsWith('ON Connected'), 'the same number on both sides works', await s.state());
     const over = await takenOver(s);
     check(over.said.includes("not one of the agent's tabs") && over.labels.every((l) => l === 'Mine'), 'small mode leaves a tab taken over alone', JSON.stringify(over));
     const old = await s.raw({ id: 5, tool: 'tab_open', args: { url } });
@@ -173,7 +183,7 @@ const scenes = {
   },
   async newer() {
     const s = await session(variant(numbered(2, 1)));
-    check((await s.call('tab_open', { url })).ok && (await s.state()).startsWith('ON. Connected to bwork'), 'a newer extension that still knows this number works', await s.state());
+    check((await s.call('tab_open', { url })).ok && (await s.state()).startsWith('ON Connected'), 'a newer extension that still knows this number works', await s.state());
     return s;
   },
   async dropped() {
@@ -185,16 +195,16 @@ const scenes = {
   async silenthost() {
     const s = await session(variant([]), FAKE_HOST(''));
     await sleep(500);
-    const heard = readFileSync(path.join(s.home, 'heard'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+    const heard = await heardBy(s);
     const reply = heard.find((m) => m.id === 7);
     check(reply?.error?.includes('Update bwork') && (await s.tabs()).length === 0, 'a host that never says it has the bridge is refused as one with no number', JSON.stringify(heard));
-    check((await s.state()) === 'ON. Waiting for bwork.', 'and the popup still says it is waiting', await s.state());
+    check((await s.state()).startsWith('ON Not connected | Waiting for bwork'), 'and the popup still says it is waiting', await s.state());
     return s;
   },
   async oldhost() {
     const s = await session(variant([]), FAKE_HOST("send({ bridge: 'yours', host: '0.0.1', previous: '' });"));
     await sleep(500);
-    const heard = readFileSync(path.join(s.home, 'heard'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+    const heard = await heardBy(s);
     const reply = heard.find((m) => m.id === 7);
     check(reply?.error?.includes('Update bwork') && (await s.tabs()).length === 0, 'a host with no number is refused by the extension', JSON.stringify(heard));
     check((await s.state()).includes('bwork is too old for this extension') && (await s.badge()) === '!' && (await s.height()) <= 600, 'and the popup and badge say so, without scrolling', `${await s.state()} ${await s.badge()} ${await s.height()}`);

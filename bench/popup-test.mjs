@@ -12,7 +12,9 @@ const only = process.env.ONLY;
 const shots = process.env.SHOTS;
 const work = mkdtempSync('/tmp/bwork-popup.');
 const profile = path.join(work, 'profile');
-const env = { ...process.env, BWORK_BRIDGE: path.join(work, 'bridge.sock') };
+const home = path.join(work, 'home');
+mkdirSync(path.join(home, 'Library'), { recursive: true });
+const env = { ...process.env, HOME: home, BWORK_BRIDGE: path.join(work, 'bridge.sock') };
 const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
 let failures = 0;
 const check = (ok, what, detail = '') => { if (!ok) failures++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}${ok ? '' : '  ' + String(detail).replace(/\s+/g, ' ').slice(0, 400)}`); };
@@ -20,7 +22,8 @@ const call = (tool, args = {}) => new Promise((ok) => execFile(bwork, ['bridge',
 
 const site = http.createServer((req, res) => {
   res.writeHead(200, { 'content-type': 'text/html' });
-  res.end(`<title>${req.url === '/mine' ? 'bwork settings: build 00000000; sites: everything' : 'Example page'}</title>page`);
+  const titles = { '/mine': 'bwork settings: build 00000000; sites: everything', '/long': `<img src=x onerror=alert(1)> ${'a very long title '.repeat(40)}` };
+  res.end(`<title>${titles[req.url.split('?')[0]] ?? 'Example page'}</title>page`);
 });
 await new Promise((ok) => site.listen(0, '127.0.0.1', ok));
 const HOME = `http://127.0.0.1:${site.address().port}`;
@@ -48,7 +51,7 @@ try {
   const open = async (url, wait = 900) => {
     const { targetId } = (await cdp('Target.createTarget', { url })).result;
     const sessionId = await attach(targetId);
-    await cdp('Emulation.setDeviceMetricsOverride', { width: 364, height: 600, deviceScaleFactor: 2, mobile: false }, sessionId);
+    await cdp('Emulation.setDeviceMetricsOverride', { width: 380, height: 600, deviceScaleFactor: 2, mobile: false }, sessionId);
     await sleep(wait);
     return { targetId, sessionId, run: evaluate(sessionId), close: () => cdp('Target.closeTarget', { targetId }) };
   };
@@ -71,7 +74,7 @@ try {
   const shot = async (popup, name) => {
     if (!shots) return;
     const height = await popup.run('Math.ceil(document.body.getBoundingClientRect().height)');
-    const taken = await cdp('Page.captureScreenshot', { clip: { x: 0, y: 0, width: 364, height, scale: 1 }, captureBeyondViewport: true }, popup.sessionId);
+    const taken = await cdp('Page.captureScreenshot', { clip: { x: 0, y: 0, width: 380, height, scale: 1 }, captureBeyondViewport: true }, popup.sessionId);
     writeFileSync(path.join(shots, `${name}.png`), Buffer.from(taken.result.data, 'base64'));
   };
   const seen = (popup) => popup.run(`(() => {
@@ -119,15 +122,18 @@ try {
     await sleep(900);
     let popup = await openPopup();
     const text = (id) => popup.run(`document.getElementById('${id}').textContent`);
+    const told = async () => `${await text('notice-title')}. ${await text('notice-words')}`;
     const comes = async (start, ms = 20000) => {
       for (const end = Date.now() + ms; Date.now() < end; await sleep(100)) if ((await text('state'))?.startsWith(start)) return true;
       return false;
     };
+    const ready = async () => { for (let i = 0; i < 50 && (await popup.run(`document.getElementById('power').matches('[aria-disabled], [aria-busy]')`)); i++) await sleep(100); };
+    const flip = async () => { await ready(); await press('power', 0); };
     const press = async (id, wait = 900) => { await popup.run(`document.getElementById('${id}').click()`); await sleep(wait); };
     const type = async (value) => { await popup.run(`(() => { const box = document.getElementById('new'); box.value = ${JSON.stringify(value)}; box.dispatchEvent(new Event('input')); })()`); await sleep(500); };
-    const places = () => popup.run(`JSON.stringify(['power','result','tabs','sites','new','add'].map((id) => { const r = document.getElementById(id).getBoundingClientRect(); return [id, Math.round(r.y + scrollY)]; }))`);
+    const places = () => popup.run(`JSON.stringify(['power','new','add'].map((id) => { const r = document.getElementById(id).getBoundingClientRect(); return [id, Math.round(r.y + scrollY)]; }))`);
     check((await text('state')).startsWith('OFF') && (await text('sites')).includes('None'), 'a fresh install reads off, with no sites', await seen(popup));
-    const asks = async () => (await seen(popup)).includes(await text('agreement')) && (await text('power')) === 'Agree and switch on';
+    const asks = async () => (await seen(popup)).includes(await text('agreement')) && (await text('agree')) === 'Agree and switch on' && (await popup.run(`document.getElementById('power').hidden && !document.getElementById('agreement-part').hidden`));
     check((await asks()) && (await popup.run('document.body.getBoundingClientRect().height')) <= 600, 'and says where page content goes before it can be switched on, without scrolling', await seen(popup));
     await shot(popup, 'fresh-off');
     const refused = await admin.run(`chrome.runtime.sendMessage({ change: { enabled: true } }).then((r) => r.error)`);
@@ -138,9 +144,9 @@ try {
     await put({ enabled: true, agreed: 0 });
     check((await text('state')).startsWith('OFF') && (await asks()), 'an agreement to another text does not count', await seen(popup));
 
-    check(await popup.run(`(() => { document.getElementById('power').click(); return document.getElementById('result').textContent === 'Saving…' && document.getElementById('power').getAttribute('aria-busy') === 'true'; })()`), 'a click is answered in the same frame');
+    check(await popup.run(`(() => { document.getElementById('agree').click(); return document.getElementById('result').textContent === 'Saving…' && document.getElementById('agree').getAttribute('aria-busy') === 'true'; })()`), 'a click is answered in the same frame');
     await sleep(900);
-    check((await comes('ON. Connected to bwork.')) && (await stored()).enabled === true, 'switching on shows connected', await seen(popup));
+    check((await comes('ON Connected')) && (await stored()).enabled === true, 'switching on shows connected', await seen(popup));
     const fresh = await places();
     await press('power');
     check((await text('power')) === 'Switch on' && !(await seen(popup)).includes(await text('agreement')) && (await places()) === fresh, 'agreed once, it does not ask again, and nothing moves', `${fresh} ${await places()}`);
@@ -181,7 +187,7 @@ try {
     await press('tabs', 300);
     await popup.close();
     popup = await openPopup();
-    check((await stored()).useMyTabs !== true && (await popup.run(`document.getElementById('tabs-confirm').classList.contains('off')`)), 'closing on the question leaves them closed');
+    check((await stored()).useMyTabs !== true && (await popup.run(`document.getElementById('tabs-confirm').hidden`)), 'closing on the question leaves them closed');
     await press('tabs', 300);
     await press('tabs-yes');
     check((await stored()).useMyTabs === true && (await text('tabs-state')).startsWith('OPEN. It can list, read, click and type'), 'once confirmed it says what the agent can read', await seen(popup));
@@ -202,7 +208,7 @@ try {
     const opened = await call('tab_open', { url: `${HOME}/agent` });
     await popup.run('window.focus()');
     await sleep(900);
-    check((await popup.run(`!document.getElementById('h-agent').parentElement.hidden && document.querySelectorAll('#agent button').length`)) === 1, 'a tab the agent drives is listed with a way to take it', opened.text);
+    check((await popup.run(`!document.getElementById('now').hidden && document.querySelectorAll('#agent button').length`)) === 1, 'a tab the agent drives is listed with a way to take it', opened.text);
     await shot(popup, 'agent-driving');
     await popup.run(`document.querySelector('#agent button').click()`);
     await sleep(900);
@@ -228,7 +234,7 @@ try {
     await sleep(700);
     await press('power', 1500);
     await popup.run('render()');
-    check((await comes('ON. Connected to bwork.')) && (await stored()).enabled === true, 'a click wakes it and takes effect', await seen(popup));
+    check((await comes('ON Connected')) && (await stored()).enabled === true, 'a click wakes it and takes effect', await seen(popup));
     check((await (await worker())('globalThis.woken ?? 0')) === 0, 'from a worker that had been put to sleep');
     await popup.close();
     popup = await openPopup();
@@ -251,14 +257,14 @@ try {
     await type('');
     await popup.run(`chrome.storage.local.get = () => Promise.reject(new Error('unreadable'))`);
     await sleep(900);
-    check((await text('state')).includes('What is in effect is unknown'), 'unreadable storage is not shown as a state', await seen(popup));
+    check((await text('notice-words')).includes('What is in effect is unknown'), 'unreadable storage is not shown as a state', await seen(popup));
     await shot(popup, 'unreadable');
     await popup.close();
 
     await put({ enabled: true, agreed: 1, sites: ['com', 'co.uk', 'plain.example'], useMyTabs: false });
     popup = await openPopup();
     const carried = await popup.run(`document.getElementById('sites').textContent`);
-    check(carried.includes('Allows nothing: a name without a dot') && carried.includes('Not one website') && carried.includes('plain.example and every name under it'), 'settings saved by an earlier version are read as they act', carried);
+    check(carried.includes('Allows nothing: a name without a dot') && carried.includes('Not one website') && (await text('preview')).startsWith('Unless noted: every name under it') && carried.includes('plain.example'), 'settings saved by an earlier version are read as they act', carried);
     await shot(popup, 'carried-over');
 
     const unnamed = await popup.run(`[...document.querySelectorAll('button, input')].filter((e) => !(e.textContent.trim() || e.labels?.[0]?.textContent.trim() || e.getAttribute('aria-label'))).map((e) => e.id)`);
@@ -278,18 +284,18 @@ try {
 
     await (await worker())(`chrome.storage.local.set({ held: true })`);
     await sleep(900);
-    check((await text('state')).startsWith('ON, NOT connected: another browser, profile or extension copy') && (await text('retry')) === 'Try here again' && (await places()) === fresh, 'a bridge held elsewhere is said, not called connected', await seen(popup));
+    check((await text('state')).startsWith('ON Not connected') && (await told()).includes('Another browser, profile or extension copy has the bridge. Switch it off first.') && (await text('retry')) === 'Try here again' && (await places()) === fresh, 'a bridge held elsewhere is said, not called connected', await seen(popup));
     await shot(popup, 'held-elsewhere');
     await press('retry', 0);
-    check(await comes('ON. Connected to bwork.'), 'and can be tried again from here', await seen(popup));
+    check(await comes('ON Connected'), 'and can be tried again from here', await seen(popup));
 
     await popup.run(`(() => { const send = chrome.runtime.sendMessage.bind(chrome.runtime); self.quick = send; chrome.runtime.sendMessage = async (m) => { const said = await send(m); if (m === 'status') await new Promise((ok) => setTimeout(ok, 1000)); return said; }; })()`);
-    await press('power', 0);
-    check(await comes('OFF.', 6000), 'when every status answer takes a second, the open popup still comes to show off', await seen(popup));
+    await flip();
+    check(await comes('OFF', 6000), 'when every status answer takes a second, the open popup still comes to show off', await seen(popup));
     await popup.run('chrome.runtime.sendMessage = self.quick');
     await sleep(1200);
-    await press('power', 0);
-    check(await comes('ON. Connected to bwork.'), 'and on again', await seen(popup));
+    await flip();
+    check(await comes('ON Connected'), 'and on again', await seen(popup));
 
     const slowed = await worker();
     await slowed(`(() => { const get = chrome.storage.local.get.bind(chrome.storage.local); self.slow = true; chrome.storage.local.get = async (keys) => { const late = keys === 'held' && self.slow; if (late) await new Promise((ok) => setTimeout(ok, 800)); return get(keys); }; })()`);
@@ -298,13 +304,186 @@ try {
     await slowed('self.slow = false');
     await admin.run('chrome.storage.local.set({ enabled: true })');
     await sleep(1500);
-    check(await comes('ON. Connected to bwork.'), 'switched on while switching off is still under way, it ends up connected', await seen(popup));
+    check(await comes('ON Connected'), 'switched on while switching off is still under way, it ends up connected', await seen(popup));
+
+    await put({ enabled: true, agreed: 1, sites: ['tallyfern.example', 'quillbox.example', 'fernpost.example'], useMyTabs: false });
+    await comes('ON Connected');
+    const run = (expression) => popup.run(expression);
+    const mouse = async (selector, clicks, gap) => {
+      const at = JSON.parse(await run(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); e.scrollIntoView({ block: 'nearest' }); const r = e.getBoundingClientRect(); return JSON.stringify([r.x + r.width / 2, r.y + r.height / 2]); })()`));
+      for (let n = 1; n <= clicks; n++) {
+        for (const type of ['mousePressed', 'mouseReleased']) await cdp('Input.dispatchMouseEvent', { type, x: at[0], y: at[1], button: 'left', clickCount: n }, popup.sessionId);
+        if (n < clicks) await sleep(gap);
+      }
+    };
+    const dimmed = () => run(`document.getElementById('power').getAttribute('aria-disabled') === 'true' && Number(getComputedStyle(document.getElementById('power')).opacity) < 0.5`);
+    await mouse('#power', 1);
+    await sleep(100);
+    check(await dimmed(), 'just after switching off, the switch is visibly asleep', await seen(popup));
+    await mouse('#power', 2, 100);
+    await sleep(100);
+    await run(`document.getElementById('power').click()`);
+    await sleep(300);
+    check((await stored()).enabled === false, 'so a second press 0.1 s after the first does nothing that was not shown', JSON.stringify(await stored()));
+    await ready();
+    await sleep(300);
+    check(!(await dimmed()), 'and it wakes again');
+    await mouse('#power', 2, 100);
+    await comes('ON Connected');
+    check((await stored()).enabled === true, 'two presses from off switch on once and stay on', JSON.stringify(await stored()));
+
+    await ready();
+    await mouse('#sites button', 2, 100);
+    await sleep(900);
+    check((await stored()).sites.length === 2, 'a double click on Remove removes one site, not the one that moved up', JSON.stringify(await stored()));
+    await type('github.io');
+    await press('add');
+    await mouse('#add-no', 2, 100);
+    await sleep(900);
+    check((await stored()).sites.length === 2, 'a double click on Do not add removes nothing', JSON.stringify(await stored()));
+    await type('');
+
+    const buttons = () => run(`JSON.stringify([...document.querySelectorAll('button')].filter((b) => b.checkVisibility({ visibilityProperty: true })).map((b) => { const r = b.getBoundingClientRect(); return { id: b.id || b.getAttribute('aria-label'), allows: ['agree', 'tabs-yes', 'files-yes', 'add-yes'].includes(b.id), left: r.left, right: r.right, top: r.top + scrollY, bottom: r.bottom + scrollY }; }))`).then(JSON.parse);
+    const taken = [];
+    const adds = new Set();
+    const columns = { allow: 0, other: 999 };
+    let before = [];
+    const step = async (name) => {
+      const after = await buttons();
+      for (const b of after) {
+        if (b.id === 'add' && name !== 'fresh') adds.add(Math.round(b.top));
+        if (b.allows) columns.allow = Math.max(columns.allow, b.right);
+        else columns.other = Math.min(columns.other, b.left);
+        if (b.allows) for (const was of before) if (was.id !== b.id && was.left < b.right && b.left < was.right && was.top < b.bottom && b.top < was.bottom) taken.push(`${name}: ${b.id} where ${was.id} was`);
+      }
+      before = after;
+    };
+    const folder = path.join(home, 'Uploads');
+    mkdirSync(folder, { recursive: true });
+    await admin.run('chrome.storage.local.clear()');
+    await sleep(900);
+    await step('fresh');
+    await press('agree');
+    await comes('ON Connected');
+    await step('agreed');
+    await put({ sites: ['tallyfern.example', 'quillbox.example'] });
+    await step('two sites');
+    await press('tabs', 300);
+    await step('asking about tabs');
+    const crossed = await run(`(() => { const a = document.getElementById('h-tabs').getBoundingClientRect(); const b = document.getElementById('tabs-confirm').getBoundingClientRect(); return a.bottom > b.top + 1; })()`);
+    check(!crossed, 'the question about tabs sits under its heading, not over it');
+    check((await run('document.activeElement.id')) === 'tabs-no', 'the question about tabs opens on the refusal');
+    await press('tabs-no', 300);
+    await step('tabs refused');
+    await press('files', 300);
+    await step('picking a folder');
+    await run(`document.getElementById('folder').value = ${JSON.stringify(folder)}`);
+    await press('files-check', 1500);
+    await step('asking about files');
+    check((await run('document.activeElement.id')) === 'files-no', 'the question about files opens on the refusal', await seen(popup));
+    await press('files-no', 300);
+    await step('files refused');
+    await type('github.io');
+    await step('typing a broad site');
+    await press('add');
+    await step('asking about a broad site');
+    check((await run('document.activeElement.id')) === 'add-no', 'the question about a broad site opens on the refusal');
+    const asked = await buttons();
+    check(!asked.some((b) => b.id === 'add'), 'Add is gone while it asks');
+    await press('add-no', 300);
+    await type('');
+    check(taken.length === 0, 'a button that allows something is never where another button was one press before', taken.join('; '));
+    check(columns.allow < columns.other, 'those that allow are all left of those that do not', JSON.stringify(columns));
+    check(adds.size === 1, 'Add stays at one height', [...adds].join());
+
+    const key = async (name, code, shift) => { for (const t of ['keyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type: t, key: name, code: name, windowsVirtualKeyCode: code, modifiers: shift ? 8 : 0 }, popup.sessionId); };
+    await put({ useMyTabs: true });
+    await run(`(() => { scrollTo(0, 0); const top = document.getElementById('state'); top.tabIndex = -1; top.focus(); top.removeAttribute('tabindex'); })()`);
+    const walked = [];
+    for (let i = 0; i < 7; i++) {
+      await key('Tab', 9);
+      walked.push(JSON.parse(await run(`(() => { const e = document.activeElement; const r = e.getBoundingClientRect(); return JSON.stringify([e.id || e.getAttribute('aria-label') || e.tagName, Math.round(r.top + scrollY + r.height / 2), Math.round(r.left)]); })()`)));
+    }
+    check(walked.every((w, i) => !i || w[1] > walked[i - 1][1] + 6 || (Math.abs(w[1] - walked[i - 1][1]) <= 6 && w[2] > walked[i - 1][2])), 'Tab goes in the order on screen', JSON.stringify(walked));
+    check(walked[0][0] === 'open-chip' && walked[1][0] === 'power', 'the note that your tabs are open comes before the switch', JSON.stringify(walked));
+
+    const agent = `${HOME}/long?${'q'.repeat(300)}`;
+    await put({ sites: [LOCAL, `${'a'.repeat(60)}.${'b'.repeat(60)}.example`, 'github.io', 'intranet'], useMyTabs: false });
+    const long = await call('tab_open', { url: agent });
+    await run('tabs()');
+    await sleep(900);
+    const held = JSON.parse(await run(`JSON.stringify({ images: document.querySelectorAll('#now img').length, take: document.querySelector('#agent button').getBoundingClientRect().toJSON(), box: document.getElementById('now').getBoundingClientRect().toJSON(), wide: document.documentElement.scrollWidth, title: document.querySelector('#agent b').textContent, at: document.querySelector('#agent small').textContent })`));
+    check(held.images === 0 && held.title.includes('<img src=x'), 'a page title is shown as text', JSON.stringify(held) + long.text);
+    check(held.take.right <= 366 && held.take.top >= held.box.top && held.take.bottom <= held.box.bottom && held.wide <= 380, 'and a long title and address cannot push Take over out of place', JSON.stringify(held));
+    check(held.at.startsWith(`http://${LOCAL}/long?`) && held.at.endsWith('…'), 'the address is cut after the site, never inside it', held.at);
+    await shot(popup, 'long-title');
+    const far = await run(`address('https://tallyfern.example.' + 'a'.repeat(90) + '.other.example/x')`);
+    check(far.startsWith('…') && far.endsWith('.other.example/x'), 'a name too long to show keeps its end, which says whose it is', far);
+    const entries = JSON.parse(await run(`JSON.stringify([...document.querySelectorAll('#sites li')].map((li) => ({ name: li.querySelector('b').textContent, cut: li.querySelector('b').scrollWidth > li.querySelector('b').clientWidth, note: li.querySelector('small')?.textContent ?? '', right: li.querySelector('button').getBoundingClientRect().right })))`));
+    check(entries.every((s) => !s.cut && s.right <= 366) && entries.some((s) => s.name === `${'a'.repeat(60)}.${'b'.repeat(60)}.example`), 'a long entry is shown whole, with its Remove in place', JSON.stringify(entries));
+    check(entries.slice(0, 2).map((s) => s.name).sort().join() === 'github.io,intranet', 'what allows nothing, or more than one website, comes first', entries.map((s) => s.name).join());
+    check(entries.find((s) => s.name.startsWith('aaa')).note === '' && entries.find((s) => s.name === LOCAL).note.includes('nothing else') && (await text('preview')).startsWith('Unless noted'), 'the common rule stands once, and an entry that differs keeps its own line', JSON.stringify(entries));
+    await run(`document.querySelector('#agent button').click()`);
+    await sleep(900);
+
+    {
+      const sw = await worker();
+      const grouped = async (id) => sw(`chrome.tabs.get(${id}).then((t) => t.groupId)`);
+      const opened = async (name) => Number((await call('tab_open', { url: `${HOME}/${name}` })).text.match(/tab (\d+)/)?.[1]);
+      const take = async (name, wait = 900) => {
+        await run('tabs()');
+        await sleep(300);
+        await run(`[...document.querySelectorAll('#agent li')].find((li) => li.innerText.includes('/${name}')).querySelector('button').click()`);
+        await sleep(wait);
+      };
+
+      await put({ sites: [LOCAL] });
+      const alone = await opened('alone');
+      await sw(`chrome.tabs.get(${alone}).then((t) => chrome.tabs.query({ windowId: t.windowId })).then((all) => chrome.tabs.remove(all.filter((t) => t.id !== ${alone}).map((t) => t.id)))`);
+      const before = await grouped(alone);
+      await take('alone');
+      check(before > -1 && (await grouped(alone)) === -1, 'a tab taken over leaves the group, though it is the only tab there', `${before} ${await grouped(alone)}`);
+
+      const left = await opened('left');
+      const stays = await opened('stays');
+      await take('left');
+      check((await grouped(left)) === -1 && (await grouped(stays)) > -1, 'it leaves alone, and the agent\'s other tabs stay grouped', `${await grouped(left)} ${await grouped(stays)}`);
+
+      const busy = await opened('busy');
+      await sw(`(() => { const real = chrome.tabs.ungroup.bind(chrome.tabs); let refusals = 3; chrome.tabs.ungroup = (ids) => (refusals-- > 0 ? Promise.reject(new Error('Tabs cannot be edited right now (user may be dragging a tab).')) : real(ids)); })()`);
+      await take('busy', 1500);
+      check((await grouped(busy)) === -1, 'and leaves it when Chrome refuses for a moment', await grouped(busy));
+
+      const own = await opened('own');
+      const theirs = await sw(`chrome.tabs.group({ tabIds: ${own} })`);
+      await sleep(900);
+      check(theirs > -1 && (await grouped(own)) === theirs && !(await call('tab_read', { tab: own })).ok, 'a tab its person puts in their own group stays there', `${theirs} ${await grouped(own)}`);
+    }
+
+    await put({ sites: ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'].map((n) => `${n}.example`).concat('github.io') });
+    const ten = JSON.parse(await run(`JSON.stringify({ label: document.querySelector('label[for=new]').textContent, first: document.querySelector('#sites b').textContent, scrolls: document.getElementById('sites').scrollHeight > document.getElementById('sites').clientHeight, height: document.body.getBoundingClientRect().height })`));
+    check(ten.label === 'Sites it may open (10)' && ten.first === 'github.io' && ten.scrolls && ten.height <= 600, 'ten sites are counted, scroll in place and fit', JSON.stringify(ten));
+    await shot(popup, 'ten-sites');
+
+    const small = (height) => cdp('Emulation.setDeviceMetricsOverride', { width: 380, height, deviceScaleFactor: 4, mobile: false }, popup.sessionId);
+    await small(300);
+    await sleep(300);
+    const scrolled = JSON.parse(await run(`(() => { scrollTo(0, 10000); return JSON.stringify({ header: document.querySelector('header').getBoundingClientRect().top, wide: document.documentElement.scrollWidth, down: scrollY }); })()`));
+    check(scrolled.header === 0 && scrolled.wide <= 380 && scrolled.down > 0, 'at 200% the popup scrolls under its header and nothing goes sideways', JSON.stringify(scrolled));
+    await admin.run('chrome.storage.local.clear()');
+    await sleep(900);
+    const fits = await run(`(() => { scrollTo(0, 0); return document.getElementById('agree').getBoundingClientRect().bottom; })()`);
+    check(fits <= 300, 'and the agreement with its button fits without scrolling', fits);
+    await small(600);
+    await put({ enabled: true, agreed: 1, sites: [LOCAL], useMyTabs: false });
+    await comes('ON Connected');
 
     execFileSync(bwork, ['bridge', 'uninstall', '--profile', profile], { env });
-    await press('power', 0);
-    await comes('OFF.');
-    await press('power', 0);
-    check((await comes('ON, but bwork is not reachable')) && (await places()) === fresh && (await popup.run(`!document.getElementById('retry').classList.contains('off')`)), 'an unreachable bwork is said, with a way to retry', await seen(popup));
+    await flip();
+    await comes('OFF');
+    await flip();
+    const unreached = async () => { for (let i = 0; i < 100 && !(await text('notice-title')).startsWith('bwork is not reachable'); i++) await sleep(100); return (await text('notice-words')).length > 0 && (await text('notice-title')) === 'bwork is not reachable'; };
+    check((await unreached()) && (await places()) === fresh && (await popup.run(`!document.getElementById('retry').hidden`)), 'an unreachable bwork is said, with its reason and a way to retry', await seen(popup));
     await shot(popup, 'unreachable');
   }
 } finally {

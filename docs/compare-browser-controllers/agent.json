@@ -1,0 +1,1470 @@
+{
+ "model": "claude-sonnet-5-6",
+ "system": "You operate a web browser with the tools given. Do exactly what the task asks and no more.",
+ "prompt": "Open <site>/order and place an order for the name \"Ada Lovelace\", the email ada@example.com and the plan Pro. Then reply with only the order code shown on the result page.",
+ "runs": [
+  {
+   "tool": "bwork",
+   "run": 0,
+   "load": 3.02,
+   "passed": true,
+   "seconds": 4.609,
+   "api_seconds": 3.846,
+   "claude_code": "2.1.358",
+   "tools_offered": 15,
+   "turns": 5,
+   "calls": [
+    {
+     "name": "tab_open",
+     "input": {
+      "url": "<site>/order"
+     }
+    },
+    {
+     "name": "tab_snapshot",
+     "input": {
+      "tab": "1586703054"
+     }
+    },
+    {
+     "name": "tab_steps",
+     "input": {
+      "tab": "1586703054",
+      "steps": [
+       {
+        "do": "type",
+        "target": "ref=3",
+        "text": "Ada Lovelace"
+       },
+       {
+        "do": "type",
+        "target": "ref=4",
+        "text": "ada@example.com"
+       },
+       {
+        "do": "select",
+        "target": "ref=5",
+        "value": "Pro"
+       },
+       {
+        "do": "click",
+        "target": "ref=10"
+       }
+      ]
+     }
+    },
+    {
+     "name": "tab_read",
+     "input": {
+      "tab": "1586703054"
+     }
+    }
+   ],
+   "input_tokens": 11408,
+   "output_tokens": 373,
+   "uncached_input_tokens": 8,
+   "cache_write_tokens": 3364,
+   "cache_read_tokens": 8036,
+   "cost_usd_list_price": 0.0180056,
+   "answer": "ORD-20EFE9",
+   "error": ""
+  },
+  {
+   "tool": "playwright",
+   "run": 0,
+   "load": 2.78,
+   "passed": true,
+   "seconds": 5.287,
+   "api_seconds": 4.107,
+   "claude_code": "2.1.358",
+   "tools_offered": 25,
+   "turns": 6,
+   "calls": [
+    {
+     "name": "browser_navigate",
+     "input": {
+      "url": "<site>/order"
+     }
+    },
+    {
+     "name": "browser_snapshot",
+     "input": {}
+    },
+    {
+     "name": "browser_fill_form",
+     "input": {
+      "fields": [
+       {
+        "target": "e5",
+        "name": "Name",
+        "type": "textbox",
+        "value": "Ada Lovelace"
+       },
+       {
+        "target": "e7",
+        "name": "Email",
+        "type": "textbox",
+        "value": "ada@example.com"
+       },
+       {
+        "target": "e9",
+        "name": "Plan",
+        "type": "combobox",
+        "value": "Pro"
+       }
+      ]
+     }
+    },
+    {
+     "name": "browser_click",
+     "input": {
+      "target": "e10"
+     }
+    },
+    {
+     "name": "browser_snapshot",
+     "input": {}
+    }
+   ],
+   "input_tokens": 44357,
+   "output_tokens": 364,
+   "uncached_input_tokens": 10,
+   "cache_write_tokens": 9525,
+   "cache_read_tokens": 34822,
+   "cost_usd_list_price": 0.045242199999999996,
+   "answer": "ORD-20EFE9",
+   "error": ""
+  },
+  {
+   "tool": "playwright-ext",
+   "run": 0,
+   "load": 2.8,
+   "passed": true,
+   "seconds": 5.815,
+   "api_seconds": 4.555,
+   "claude_code": "2.1.358",
+   "tools_offered": 25,
+   "turns": 6,
+   "calls": [
+    {
+     "name": "browser_navigate",
+     "input": {
+      "url": "<site>/order"
+     }
+    },
+    {
+     "name": "browser_snapshot",
+     "input": {}
+    },
+    {
+     "name": "browser_fill_form",
+     "input": {
+      "fields": [
+       {
+        "target": "e5",
+        "name": "Name",
+        "type": "textbox",
+        "value": "Ada Lovelace"
+       },
+       {
+        "target": "e7",
+        "name": "Email",
+        "type": "textbox",
+        "value": "ada@example.com"
+       },
+       {
+        "target": "e9",
+        "name": "Plan",
+        "type": "combobox",
+        "value": "Pro"
+       }
+      ]
+     }
+    },
+    {
+     "name": "browser_click",
+     "input": {
+      "target": "e10"
+     }
+    },
+    {
+     "name": "browser_snapshot",
+     "input": {}
+    }
+   ],
+   "input_tokens": 44357,
+   "output_tokens": 364,
+   "uncached_input_tokens": 10,
+   "cache_write_tokens": 1642,
+   "cache_read_tokens": 42705,
+   "cost_usd_list_price": 0.014498500000000001,
+   "answer": "ORD-20EFE9",
+   "error": ""
+  },
+  {
+   "tool": "devtools",
+   "run": 0,
+   "load": 2.52,
+   "passed": true,
+   "seconds": 5.884,
+   "api_seconds": 4.681,
+   "claude_code": "2.1.358",
+   "tools_offered": 38,
+   "turns": 5,
+   "calls": [
+    {
+     "name": "new_page",
+     "input": {
+      "url": "<site>/order"
+     }
+    },
+    {
+     "name": "take_snapshot",
+     "input": {
+      "pageId": 2
+     }
+    },
+    {
+     "name": "fill_form",
+     "input": {
+      "pageId": 2,
+      "elements": [
+       {
+        "uid": "1_4",
+        "value": "Ada Lovelace"
+       },
+       {
+        "uid": "1_6",
+        "value": "ada@example.com"
+       },
+       {
+        "uid": "1_8",
+        "value": "Pro"
+       }
+      ],
+      "includeSnapshot": true
+     }
+    },
+    {
+     "name": "click",
+     "input": {
+      "pageId": 2,
+      "uid": "1_12",
+      "includeSnapshot": true
+     }
+    }
+   ],
+   "input_tokens": 77696,
+   "output_tokens": 411,
+   "uncached_input_tokens": 10,
+   "cache_write_tokens": 16176,
+   "cache_read_tokens": 61510,
+   "cost_usd_list_price": 0.07498500000000001,
+   "answer": "ORD-20EFE9",
+   "error": ""
+  },
+  {
+   "tool": "browser-use",
+   "run": 0,
+   "load": 2.4,
+   "passed": true,
+   "seconds": 4.932,
+   "api_seconds": 2.889,
+   "claude_code": "2.1.358",
+   "tools_offered": 4,
+   "turns": 3,
+   "calls": [
+    {
+     "name": "browser_exec",
+     "input": {
+      "code": "new_tab(\"<site>/order\"); wait_for_load(); print(page_info()); print(js(\"document.body.outerHTML\"))"
+     }
+    },
+    {
+     "name": "browser_exec",
+     "input": {
+      "code": "js(\"document.querySelector('#name').value='Ada Lovelace';document.querySelector('#email').value='ada@example.com';document.querySelector('#plan').value='Pro';document.querySelector('#send').click()\")\nimport time; time.sleep(1); wait_for_load(); print(page_info()); print(js(\"document.body.outerHTML\"))"
+     }
+    }
+   ],
+   "input_tokens": 12370,
+   "output_tokens": 286,
+   "uncached_input_tokens": 6,
+   "cache_write_tokens": 4461,
+   "cache_read_tokens": 7903,
+   "cost_usd_list_price": 0.0215063,
+   "answer": "ORD-20EFE9",
+   "error": ""
+  },
+  {
+   "tool": "playwright",
+   "run": 1,
+   "load": 2.02,
+   "passed": true,
+   "seconds": 6.389,
+   "api_seconds": 5.304,
+   "claude_code": "2.1.358",
+   "tools_offered": 25,
+   "turns": 6,
+   "calls": [
+    {
+     "name": "browser_navigate",
+     "input": {
+      "url": "<site>/order"
+     }
+    },
+    {
+     "name": "browser_snapshot",
+     "input": {}
+    },
+    {
+     "name": "browser_fill_form",
+     "input": {
+      "fields": [
+       {
+        "target": "e5",
+        "name": "Name",
+        "type": "textbox",
+        "value": "Ada Lovelace"
+       },
+       {
+        "target": "e7",
+        "name": "Email",
+        "type": "textbox",
+        "value": "ada@example.com"
+       },
+       {
+        "target": "e9",
+        "name": "Plan",
+        "type": "combobox",
+        "value": "Pro"
+       }
+      ]
+     }
+    },
+    {
+     "name": "browser_click",
+     "input": {
+      "target": "e10"
+     }
+    },
+    {
+     "name": "browser_snapshot",
+     "input": {}
+    }
+   ],
+   "input_tokens": 44357,
+   "output_tokens": 364,
+   "uncached_input_tokens": 10,
+   "cache_write_tokens": 1642,
+   "cache_read_tokens": 42705,
+   "cost_usd_list_price": 0.014498500000000001,
+   "answer": "ORD-20EFE9",
+   "error": ""
+  },
+  {
+   "tool": "playwright-ext",
+   "run": 1,
+   "load": 1.86,
+   "passed": true,
+   "seconds": 5.477,
+   "api_seconds": 4.205,
+   "claude_code": "2.1.358",
+   "tools_offered": 25,
+   "turns": 6,
+   "calls": [
+    {
+     "name": "browser_navigate",
+     "input": {
+      "url": "<site>/order"
+     }
+    },
+    {
+     "name": "browser_snapshot",
+     "input": {}
+    },
+    {
+     "name": "browser_fill_form",
+     "input": {
+      "fields": [
+       {
+        "target": "e5",
+        "name": "Name",
+        "type": "textbox",
+        "value": "Ada Lovelace"
+       },
+       {
+        "target": "e7",
+        "name": "Email",
+        "type": "textbox",
+        "value": "ada@example.com"
+       },
+       {
+        "target": "e9",
+        "name": "Plan",
+        "type": "combobox",
+        "value": "Pro"
+       }
+      ]
+     }
+    },
+    {
+     "name": "browser_click",
+     "input": {
+      "target": "e10"
+     }
+    },
+    {
+     "name": "browser_snapshot",
+     "input": {}
+    }
+   ],
+   "input_tokens": 44357,
+   "output_tokens": 364,
+   "uncached_input_tokens": 10,
+   "cache_write_tokens": 1642,
+   "cache_read_tokens": 42705,
+   "cost_usd_list_price": 0.014498500000000001,
+   "answer": "ORD-20EFE9",
+   "error": ""
+  },
+  {
+   "tool": "devtools",
+   "run": 1,
+   "load": 1.95,
+   "passed": true,
+   "seconds": 4.93,
+   "api_seconds": 3.936,
+   "claude_code": "2.1.358",
+   "tools_offered": 38,
+   "turns": 5,
+   "calls": [
+    {
+     "name": "new_page",
+     "input": {
+      "url": "<site>/order"
+     }
+    },
+    {
+     "name": "take_snapshot",
+     "input": {
+      "pageId": 2
+     }
+    },
+    {
+     "name": "fill_form",
+     "input": {
+      "pageId": 2,
+      "elements": [
+       {
+        "uid": "1_4",
+        "value": "Ada Lovelace"
+       },
+       {
+        "uid": "1_6",
+        "value": "ada@example.com"
+       },
+       {
+        "uid": "1_8",
+        "value": "Pro"
+       }
+      ]
+     }
+    },
+    {
+     "name": "click",
+     "input": {
+      "pageId": 2,
+      "uid": "1_12",
+      "includeSnapshot": true
+     }
+    }
+   ],
+   "input_tokens": 61541,
+   "output_tokens": 381,
+   "uncached_input_tokens": 8,
+   "cache_write_tokens": 1282,
+   "cache_read_tokens": 60251,
+   "cost_usd_list_price": 0.0149791,
+   "answer": "ORD-20EFE9",
+   "error": ""
+  },
+  {
+   "tool": "browser-use",
+   "run": 1,
+   "load": 5.68,
+   "passed": true,
+   "seconds": 5.055,
+   "api_seconds": 2.803,
+   "claude_code": "2.1.358",
+   "tools_offered": 4,
+   "turns": 3,
+   "calls": [
+    {
+     "name": "browser_exec",
+     "input": {
+      "code": "new_tab(\"<site>/order\"); wait_for_load()\nprint(page_info())\nprint(js(\"document.body.outerHTML\"))"
+     }
+    },
+    {
+     "name": "browser_exec",
+     "input": {
+      "code": "js(\"document.querySelector('#name').value='Ada Lovelace';document.querySelector('#email').value='ada@example.com';document.querySelector('#plan').value='Pro';document.querySelector('#send').click()\")\nimport time; time.sleep(1); wait_for_load()\nprint(page_info()); print(js(\"document.body.innerText\"))"
+     }
+    }
+   ],
+   "input_tokens": 12354,
+   "output_tokens": 284,
+   "uncached_input_tokens": 6,
+   "cache_write_tokens": 2609,
+   "cache_read_tokens": 9739,
+   "cost_usd_list_price": 0.014261900000000001,
+   "answer": "ORD-20EFE9",
+   "error": ""
+  },
+  {
+   "tool": "bwork",
+   "run": 1,
+   "load": 5.04,
+   "passed": true,
+   "seconds": 4.406,
+   "api_seconds": 3.721,
+   "claude_code": "2.1.358",
+   "tools_offered": 15,
+   "turns": 5,
+   "calls": [
+    {
+     "name": "tab_open",
+     "input": {
+      "url": "<site>/order"
+     }
+    },
+    {
+     "name": "tab_snapshot",
+     "input": {
+      "tab": "1943998852"
+     }
+    },
+    {
+     "name": "tab_steps",
+     "input": {
+      "tab": "1943998852",
+      "steps": [
+       {
+        "do": "type",
+        "target": "ref=3",
+        "text": "Ada Lovelace"
+       },
+       {
+        "do": "type",
+        "target": "ref=4",
+        "text": "ada@example.com"
+       },
+       {
+        "do": "select",
+        "target": "ref=5",
+        "value": "Pro"
+       },
+       {
+        "do": "click",
+        "target": "ref=10"
+       }
+      ]
+     }
+    },
+    {
+     "name": "tab_read",
+     "input": {
+      "tab": "1943998852"
+     }
+    }
+   ],
+   "input_tokens": 11408,
+   "output_tokens": 373,
+   "uncached_input_tokens": 8,
+   "cache_write_tokens": 1200,
+   "cache_read_tokens": 10200,
+   "cost_usd_list_price": 0.009566,
+   "answer": "ORD-20EFE9",
+   "error": ""
+  },
+  {
+   "tool": "playwright-ext",
+   "run": 2,
+   "load": 4.35,
+   "passed": true,
+   "seconds": 5.424,
+   "api_seconds": 4.169,
+   "claude_code": "2.1.358",
+   "tools_offered": 25,
+   "turns": 6,
+   "calls": [
+    {
+     "name": "browser_navigate",
+     "input": {
+      "url": "<site>/order"
+     }
+    },
+    {
+     "name": "browser_snapshot",
+     "input": {}
+    },
+    {
+     "name": "browser_fill_form",
+     "input": {
+      "fields": [
+       {
+        "target": "e5",
+        "name": "Name",
+        "type": "textbox",
+        "value": "Ada Lovelace"
+       },
+       {
+        "target": "e7",
+        "name": "Email",
+        "type": "textbox",
+        "value": "ada@example.com"
+       },
+       {
+        "target": "e9",
+        "name": "Plan",
+        "type": "combobox",
+        "value": "Pro"
+       }
+      ]
+     }
+    },
+    {
+     "name": "browser_click",
+     "input": {
+      "target": "e10"
+     }
+    },
+    {
+     "name": "browser_snapshot",
+     "input": {}
+    }
+   ],
+   "input_tokens": 44357,
+   "output_tokens": 364,
+   "uncached_input_tokens": 10,
+   "cache_write_tokens": 1642,
+   "cache_read_tokens": 42705,
+   "cost_usd_list_price": 0.014498500000000001,
+   "answer": "ORD-20EFE9",
+   "error": ""
+  },
+  {
+   "tool": "devtools",
+   "run": 2,
+   "load": 4.48,
+   "passed": true,
+   "seconds": 5.831,
+   "api_seconds": 4.617,
+   "claude_code": "2.1.358",
+   "tools_offered": 38,
+   "turns": 5,
+   "calls": [
+    {
+     "name": "new_page",
+     "input": {
+      "url": "<site>/order"
+     }
+    },
+    {
+     "name": "take_snapshot",
+     "input": {
+      "pageId": 2
+     }
+    },
+    {
+     "name": "fill_form",
+     "input": {
+      "pageId": 2,
+      "elements": [
+       {
+        "uid": "1_4",
+        "value": "Ada Lovelace"
+       },
+       {
+        "uid": "1_6",
+        "value": "ada@example.com"
+       },
+       {
+        "uid": "1_8",
+        "value": "Pro"
+       }
+      ],
+      "includeSnapshot": true
+     }
+    },
+    {
+     "name": "click",
+     "input": {
+      "pageId": 2,
+      "uid": "1_12",
+      "includeSnapshot": true
+     }
+    }
+   ],
+   "input_tokens": 77696,
+   "output_tokens": 411,
+   "uncached_input_tokens": 10,
+   "cache_write_tokens": 1522,
+   "cache_read_tokens": 76164,
+   "cost_usd_list_price": 0.0178344,
+   "answer": "ORD-20EFE9",
+   "error": ""
+  },
+  {
+   "tool": "browser-use",
+   "run": 2,
+   "load": 4.2,
+   "passed": true,
+   "seconds": 5.311,
+   "api_seconds": 3.024,
+   "claude_code": "2.1.358",
+   "tools_offered": 4,
+   "turns": 3,
+   "calls": [
+    {
+     "name": "browser_exec",
+     "input": {
+      "code": "new_tab(\"<site>/order\"); wait_for_load(); print(page_info()); print(js(\"document.body.outerHTML\"))"
+     }
+    },
+    {
+     "name": "browser_exec",
+     "input": {
+      "code": "js(\"\"\"document.querySelector('#name').value='Ada Lovelace';document.querySelector('#email').value='ada@example.com';document.querySelector('#plan').value='Pro';document.querySelector('#send').click()\"\"\")\nimport time; time.sleep(1); wait_for_load(); print(page_info()); print(js(\"document.body.innerText\"))"
+     }
+    }
+   ],
+   "input_tokens": 12359,
+   "output_tokens": 286,
+   "uncached_input_tokens": 6,
+   "cache_write_tokens": 2612,
+   "cache_read_tokens": 9741,
+   "cost_usd_list_price": 0.0142941,
+   "answer": "ORD-20EFE9",
+   "error": ""
+  },
+  {
+   "tool": "bwork",
+   "run": 2,
+   "load": 3.63,
+   "passed": true,
+   "seconds": 4.391,
+   "api_seconds": 3.752,
+   "claude_code": "2.1.358",
+   "tools_offered": 15,
+   "turns": 5,
+   "calls": [
+    {
+     "name": "tab_open",
+     "input": {
+      "url": "<site>/order"
+     }
+    },
+    {
+     "name": "tab_snapshot",
+     "input": {
+      "tab": "1321281055"
+     }
+    },
+    {
+     "name": "tab_steps",
+     "input": {
+      "tab": "1321281055",
+      "steps": [
+       {
+        "do": "type",
+        "target": "ref=3",
+        "text": "Ada Lovelace"
+       },
+       {
+        "do": "type",
+        "target": "ref=4",
+        "text": "ada@example.com"
+       },
+       {
+        "do": "select",
+        "target": "ref=5",
+        "value": "Pro"
+       },
+       {
+        "do": "click",
+        "target": "ref=10"
+       }
+      ]
+     }
+    },
+    {
+     "name": "tab_read",
+     "input": {
+      "tab": "1321281055"
+     }
+    }
+   ],
+   "input_tokens": 11410,
+   "output_tokens": 373,
+   "uncached_input_tokens": 8,
+   "cache_write_tokens": 1199,
+   "cache_read_tokens": 10203,
+   "cost_usd_list_price": 0.0095623,
+   "answer": "ORD-20EFE9",
+   "error": ""
+  },
+  {
+   "tool": "playwright",
+   "run": 2,
+   "load": 3.5,
+   "passed": true,
+   "seconds": 5.412,
+   "api_seconds": 4.287,
+   "claude_code": "2.1.358",
+   "tools_offered": 25,
+   "turns": 6,
+   "calls": [
+    {
+     "name": "browser_navigate",
+     "input": {
+      "url": "<site>/order"
+     }
+    },
+    {
+     "name": "browser_snapshot",
+     "input": {}
+    },
+    {
+     "name": "browser_fill_form",
+     "input": {
+      "fields": [
+       {
+        "target": "e5",
+        "name": "Name",
+        "type": "textbox",
+        "value": "Ada Lovelace"
+       },
+       {
+        "target": "e7",
+        "name": "Email",
+        "type": "textbox",
+        "value": "ada@example.com"
+       },
+       {
+        "target": "e9",
+        "name": "Plan",
+        "type": "combobox",
+        "value": "Pro"
+       }
+      ]
+     }
+    },
+    {
+     "name": "browser_click",
+     "input": {
+      "target": "e10"
+     }
+    },
+    {
+     "name": "browser_snapshot",
+     "input": {}
+    }
+   ],
+   "input_tokens": 44367,
+   "output_tokens": 364,
+   "uncached_input_tokens": 10,
+   "cache_write_tokens": 1644,
+   "cache_read_tokens": 42713,
+   "cost_usd_list_price": 0.014507299999999999,
+   "answer": "ORD-20EFE9",
+   "error": ""
+  },
+  {
+   "tool": "devtools",
+   "run": 3,
+   "load": 3.86,
+   "passed": true,
+   "seconds": 5.835,
+   "api_seconds": 4.64,
+   "claude_code": "2.1.358",
+   "tools_offered": 38,
+   "turns": 5,
+   "calls": [
+    {
+     "name": "new_page",
+     "input": {
+      "url": "<site>/order"
+     }
+    },
+    {
+     "name": "take_snapshot",
+     "input": {
+      "pageId": 2
+     }
+    },
+    {
+     "name": "fill_form",
+     "input": {
+      "pageId": 2,
+      "elements": [
+       {
+        "uid": "1_4",
+        "value": "Ada Lovelace"
+       },
+       {
+        "uid": "1_6",
+        "value": "ada@example.com"
+       },
+       {
+        "uid": "1_8",
+        "value": "Pro"
+       }
+      ],
+      "includeSnapshot": true
+     }
+    },
+    {
+     "name": "click",
+     "input": {
+      "pageId": 2,
+      "uid": "1_12",
+      "includeSnapshot": true
+     }
+    }
+   ],
+   "input_tokens": 77691,
+   "output_tokens": 411,
+   "uncached_input_tokens": 10,
+   "cache_write_tokens": 1521,
+   "cache_read_tokens": 76160,
+   "cost_usd_list_price": 0.017830000000000002,
+   "answer": "ORD-20EFE9",
+   "error": ""
+  },
+  {
+   "tool": "browser-use",
+   "run": 3,
+   "load": 5.07,
+   "passed": true,
+   "seconds": 5.514,
+   "api_seconds": 3.278,
+   "claude_code": "2.1.358",
+   "tools_offered": 4,
+   "turns": 3,
+   "calls": [
+    {
+     "name": "browser_exec",
+     "input": {
+      "code": "new_tab(\"<site>/order\"); wait_for_load()\nprint(page_info())\nprint(js(\"document.body.outerHTML\"))"
+     }
+    },
+    {
+     "name": "browser_exec",
+     "input": {
+      "code": "js(\"document.getElementById('name').value='Ada Lovelace';document.getElementById('email').value='ada@example.com';document.getElementById('plan').value='Pro';document.getElementById('send').click()\")\nimport time; time.sleep(1); wait_for_load()\nprint(page_info()); print(js(\"document.body.innerText\"))"
+     }
+    }
+   ],
+   "input_tokens": 12346,
+   "output_tokens": 280,
+   "uncached_input_tokens": 6,
+   "cache_write_tokens": 2603,
+   "cache_read_tokens": 9737,
+   "cost_usd_list_price": 0.0141977,
+   "answer": "ORD-20EFE9",
+   "error": ""
+  },
+  {
+   "tool": "bwork",
+   "run": 3,
+   "load": 4.52,
+   "passed": true,
+   "seconds": 4.746,
+   "api_seconds": 4.094,
+   "claude_code": "2.1.358",
+   "tools_offered": 15,
+   "turns": 5,
+   "calls": [
+    {
+     "name": "tab_open",
+     "input": {
+      "url": "<site>/order"
+     }
+    },
+    {
+     "name": "tab_snapshot",
+     "input": {
+      "tab": "330633467"
+     }
+    },
+    {
+     "name": "tab_steps",
+     "input": {
+      "tab": "330633467",
+      "steps": [
+       {
+        "do": "type",
+        "target": "ref=3",
+        "text": "Ada Lovelace"
+       },
+       {
+        "do": "type",
+        "target": "ref=4",
+        "text": "ada@example.com"
+       },
+       {
+        "do": "select",
+        "target": "ref=5",
+        "value": "Pro"
+       },
+       {
+        "do": "click",
+        "target": "ref=10"
+       }
+      ]
+     }
+    },
+    {
+     "name": "tab_read",
+     "input": {
+      "tab": "330633467"
+     }
+    }
+   ],
+   "input_tokens": 11402,
+   "output_tokens": 370,
+   "uncached_input_tokens": 8,
+   "cache_write_tokens": 1197,
+   "cache_read_tokens": 10197,
+   "cost_usd_list_price": 0.0095237,
+   "answer": "ORD-20EFE9",
+   "error": ""
+  },
+  {
+   "tool": "playwright",
+   "run": 3,
+   "load": 4.12,
+   "passed": true,
+   "seconds": 5.663,
+   "api_seconds": 4.439,
+   "claude_code": "2.1.358",
+   "tools_offered": 25,
+   "turns": 6,
+   "calls": [
+    {
+     "name": "browser_navigate",
+     "input": {
+      "url": "<site>/order"
+     }
+    },
+    {
+     "name": "browser_snapshot",
+     "input": {}
+    },
+    {
+     "name": "browser_fill_form",
+     "input": {
+      "fields": [
+       {
+        "target": "e5",
+        "name": "Name",
+        "type": "textbox",
+        "value": "Ada Lovelace"
+       },
+       {
+        "target": "e7",
+        "name": "Email",
+        "type": "textbox",
+        "value": "ada@example.com"
+       },
+       {
+        "target": "e9",
+        "name": "Plan",
+        "type": "combobox",
+        "value": "Pro"
+       }
+      ]
+     }
+    },
+    {
+     "name": "browser_click",
+     "input": {
+      "target": "e10"
+     }
+    },
+    {
+     "name": "browser_snapshot",
+     "input": {}
+    }
+   ],
+   "input_tokens": 44347,
+   "output_tokens": 364,
+   "uncached_input_tokens": 10,
+   "cache_write_tokens": 1640,
+   "cache_read_tokens": 42697,
+   "cost_usd_list_price": 0.014489700000000003,
+   "answer": "ORD-20EFE9",
+   "error": ""
+  },
+  {
+   "tool": "playwright-ext",
+   "run": 3,
+   "load": 3.95,
+   "passed": true,
+   "seconds": 5.686,
+   "api_seconds": 4.342,
+   "claude_code": "2.1.358",
+   "tools_offered": 25,
+   "turns": 6,
+   "calls": [
+    {
+     "name": "browser_navigate",
+     "input": {
+      "url": "<site>/order"
+     }
+    },
+    {
+     "name": "browser_snapshot",
+     "input": {}
+    },
+    {
+     "name": "browser_fill_form",
+     "input": {
+      "fields": [
+       {
+        "target": "e5",
+        "name": "Name",
+        "type": "textbox",
+        "value": "Ada Lovelace"
+       },
+       {
+        "target": "e7",
+        "name": "Email",
+        "type": "textbox",
+        "value": "ada@example.com"
+       },
+       {
+        "target": "e9",
+        "name": "Plan",
+        "type": "combobox",
+        "value": "Pro"
+       }
+      ]
+     }
+    },
+    {
+     "name": "browser_click",
+     "input": {
+      "target": "e10"
+     }
+    },
+    {
+     "name": "browser_snapshot",
+     "input": {}
+    }
+   ],
+   "input_tokens": 44357,
+   "output_tokens": 364,
+   "uncached_input_tokens": 10,
+   "cache_write_tokens": 1642,
+   "cache_read_tokens": 42705,
+   "cost_usd_list_price": 0.014498500000000001,
+   "answer": "ORD-20EFE9",
+   "error": ""
+  },
+  {
+   "tool": "browser-use",
+   "run": 4,
+   "load": 3.34,
+   "passed": true,
+   "seconds": 5.681,
+   "api_seconds": 3.459,
+   "claude_code": "2.1.358",
+   "tools_offered": 4,
+   "turns": 3,
+   "calls": [
+    {
+     "name": "browser_exec",
+     "input": {
+      "code": "new_tab(\"<site>/order\")\nwait_for_load()\nprint(page_info())\nprint(js(\"document.documentElement.outerHTML\"))"
+     }
+    },
+    {
+     "name": "browser_exec",
+     "input": {
+      "code": "for sel,v in ((\"#name\",\"Ada Lovelace\"),(\"#email\",\"ada@example.com\")):\n    js(f\"document.querySelector('{sel}').focus()\"); type_text(v)\njs(\"document.querySelector('#plan').value='Pro'\")\nprint(js(\"[name.value||document.querySelector('#name').value, email.value, plan.value]\"))\njs(\"document.querySelector('#send').click()\")\nwait_for_load()\nimport time; time.sleep(1)\nprint(page_info()); print(js(\"document.body.innerText\"))"
+     }
+    }
+   ],
+   "input_tokens": 12622,
+   "output_tokens": 348,
+   "uncached_input_tokens": 6,
+   "cache_write_tokens": 2787,
+   "cache_read_tokens": 9829,
+   "cost_usd_list_price": 0.015622899999999999,
+   "answer": "ORD-20EFE9",
+   "error": ""
+  },
+  {
+   "tool": "bwork",
+   "run": 4,
+   "load": 3.12,
+   "passed": true,
+   "seconds": 4.711,
+   "api_seconds": 4.157,
+   "claude_code": "2.1.358",
+   "tools_offered": 15,
+   "turns": 5,
+   "calls": [
+    {
+     "name": "tab_open",
+     "input": {
+      "url": "<site>/order"
+     }
+    },
+    {
+     "name": "tab_snapshot",
+     "input": {
+      "tab": "1620571745"
+     }
+    },
+    {
+     "name": "tab_steps",
+     "input": {
+      "tab": "1620571745",
+      "steps": [
+       {
+        "do": "type",
+        "target": "ref=3",
+        "text": "Ada Lovelace"
+       },
+       {
+        "do": "type",
+        "target": "ref=4",
+        "text": "ada@example.com"
+       },
+       {
+        "do": "select",
+        "target": "ref=5",
+        "value": "Pro"
+       },
+       {
+        "do": "click",
+        "target": "ref=10"
+       }
+      ]
+     }
+    },
+    {
+     "name": "tab_read",
+     "input": {
+      "tab": "1620571745"
+     }
+    }
+   ],
+   "input_tokens": 11404,
+   "output_tokens": 373,
+   "uncached_input_tokens": 8,
+   "cache_write_tokens": 1199,
+   "cache_read_tokens": 10197,
+   "cost_usd_list_price": 0.009561700000000001,
+   "answer": "ORD-20EFE9",
+   "error": ""
+  },
+  {
+   "tool": "playwright",
+   "run": 4,
+   "load": 3.02,
+   "passed": true,
+   "seconds": 5.769,
+   "api_seconds": 4.643,
+   "claude_code": "2.1.358",
+   "tools_offered": 25,
+   "turns": 6,
+   "calls": [
+    {
+     "name": "browser_navigate",
+     "input": {
+      "url": "<site>/order"
+     }
+    },
+    {
+     "name": "browser_snapshot",
+     "input": {}
+    },
+    {
+     "name": "browser_fill_form",
+     "input": {
+      "fields": [
+       {
+        "target": "e5",
+        "name": "Name",
+        "type": "textbox",
+        "value": "Ada Lovelace"
+       },
+       {
+        "target": "e7",
+        "name": "Email",
+        "type": "textbox",
+        "value": "ada@example.com"
+       },
+       {
+        "target": "e9",
+        "name": "Plan",
+        "type": "combobox",
+        "value": "Pro"
+       }
+      ]
+     }
+    },
+    {
+     "name": "browser_click",
+     "input": {
+      "target": "e10"
+     }
+    },
+    {
+     "name": "browser_snapshot",
+     "input": {}
+    }
+   ],
+   "input_tokens": 44357,
+   "output_tokens": 364,
+   "uncached_input_tokens": 10,
+   "cache_write_tokens": 1642,
+   "cache_read_tokens": 42705,
+   "cost_usd_list_price": 0.014498500000000001,
+   "answer": "ORD-20EFE9",
+   "error": ""
+  },
+  {
+   "tool": "playwright-ext",
+   "run": 4,
+   "load": 2.94,
+   "passed": true,
+   "seconds": 6.475,
+   "api_seconds": 5.224,
+   "claude_code": "2.1.358",
+   "tools_offered": 25,
+   "turns": 6,
+   "calls": [
+    {
+     "name": "browser_navigate",
+     "input": {
+      "url": "<site>/order"
+     }
+    },
+    {
+     "name": "browser_snapshot",
+     "input": {}
+    },
+    {
+     "name": "browser_fill_form",
+     "input": {
+      "fields": [
+       {
+        "target": "e5",
+        "name": "Name",
+        "type": "textbox",
+        "value": "Ada Lovelace"
+       },
+       {
+        "target": "e7",
+        "name": "Email",
+        "type": "textbox",
+        "value": "ada@example.com"
+       },
+       {
+        "target": "e9",
+        "name": "Plan",
+        "type": "combobox",
+        "value": "Pro"
+       }
+      ]
+     }
+    },
+    {
+     "name": "browser_click",
+     "input": {
+      "target": "e10"
+     }
+    },
+    {
+     "name": "browser_snapshot",
+     "input": {}
+    }
+   ],
+   "input_tokens": 44362,
+   "output_tokens": 364,
+   "uncached_input_tokens": 10,
+   "cache_write_tokens": 1643,
+   "cache_read_tokens": 42709,
+   "cost_usd_list_price": 0.014502899999999999,
+   "answer": "ORD-20EFE9",
+   "error": ""
+  },
+  {
+   "tool": "devtools",
+   "run": 4,
+   "load": 2.73,
+   "passed": true,
+   "seconds": 5.111,
+   "api_seconds": 4.081,
+   "claude_code": "2.1.358",
+   "tools_offered": 38,
+   "turns": 5,
+   "calls": [
+    {
+     "name": "new_page",
+     "input": {
+      "url": "<site>/order"
+     }
+    },
+    {
+     "name": "take_snapshot",
+     "input": {
+      "pageId": 2
+     }
+    },
+    {
+     "name": "fill_form",
+     "input": {
+      "pageId": 2,
+      "elements": [
+       {
+        "uid": "1_4",
+        "value": "Ada Lovelace"
+       },
+       {
+        "uid": "1_6",
+        "value": "ada@example.com"
+       },
+       {
+        "uid": "1_8",
+        "value": "Pro"
+       }
+      ]
+     }
+    },
+    {
+     "name": "click",
+     "input": {
+      "pageId": 2,
+      "uid": "1_12",
+      "includeSnapshot": true
+     }
+    }
+   ],
+   "input_tokens": 61541,
+   "output_tokens": 381,
+   "uncached_input_tokens": 8,
+   "cache_write_tokens": 1282,
+   "cache_read_tokens": 60251,
+   "cost_usd_list_price": 0.0149791,
+   "answer": "ORD-20EFE9",
+   "error": ""
+  }
+ ]
+}

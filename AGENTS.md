@@ -7,4 +7,4 @@ Write no new comments, `///` included. Put a reason in a name, a test name, an A
 
 Before planning or editing, run `bun scripts/adrs.ts <paths>` and read the records it lists; when you change a rule one records, update it in the same PR. `bun scripts/adrs.ts --check` runs in CI.
 
-After changing `extension/`, run `node bench/build-id.mjs`; `bench/popup-test.mjs` fails otherwise.
+After changing `extension/`, run `node bench/build-id.mjs` and rebuild `bwork`; `bench/popup-test.mjs` and `bench/arguments-test.mjs` fail otherwise.

@@ -3,84 +3,112 @@
 <meta charset="utf-8">
 <title>Bloodwork bridge</title>
 <style>
-body{width:340px;margin:0;padding:6px 14px;background:#111;color:#eee;font:13px/1.35 system-ui}
-h1{font-size:15px;margin:0;color:#ff6369;display:flex;justify-content:space-between;align-items:baseline}
-h2{font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:#aaa;margin:0 0 4px}
-section{border-top:1px solid #333;padding:3px 0}
+*{box-sizing:border-box}
+html{background:#111;scroll-padding-top:56px}
+body{width:380px;margin:0;background:#111;color:#eee;font:13px/1.4 system-ui}
 [hidden]{display:none!important}
-p{margin:0}
-small,#build{color:#999;font-size:11px;font-weight:400}
-button{font:inherit;color:#fff;background:#c8102e;border:1px solid #c8102e;border-radius:4px;padding:4px 10px;cursor:pointer;white-space:nowrap}
-button.quiet{background:transparent;border-color:#666}
+p,h1,h2{margin:0}
+header{position:sticky;top:0;z-index:2;display:flex;align-items:center;gap:8px;height:50px;padding:0 14px;background:#111;border-bottom:1px solid #333}
+h1{flex:1;min-width:0;font-size:16px;font-weight:650;white-space:nowrap}
+h1::before{content:"";display:inline-block;width:10px;height:10px;margin-right:8px;border-radius:50%;background:#777}
+header[data-dot=on] h1::before{background:#5fd07a}header[data-dot=trouble] h1::before{background:#ffd28a}
+#word{font-size:13px;font-weight:400;color:#bbb;margin-left:3px}
+#open-chip{color:#111;background:#ffd28a;border-radius:9px;padding:1px 8px;font-size:12px;font-weight:600;text-decoration:none;white-space:nowrap}
+section{padding:9px 14px;border-bottom:1px solid #2a2a2a}
+h2{font-size:13px;font-weight:650;display:flex;gap:8px;justify-content:space-between;align-items:baseline}
+button{flex:none;font:inherit;color:#fff;background:#c8102e;border:1px solid #c8102e;border-radius:5px;padding:4px 11px;cursor:pointer;white-space:nowrap}
+button.quiet{background:transparent;border-color:#777}
 button[aria-busy=true]{opacity:.55}
+button[aria-disabled=true]{opacity:.35;cursor:default}
 :focus-visible{outline:2px solid #fff;outline-offset:2px}
-.row{display:flex;gap:8px;align-items:center;justify-content:space-between}
-.stack{display:grid}.stack>*{grid-area:1/1;align-content:start}
-.off{visibility:hidden}
-#state{font-weight:600;min-height:4.05em;overflow-wrap:anywhere;flex:1}
-#retry{font-size:11px;padding:1px 8px}
-.side{display:grid;gap:4px;justify-items:end;align-self:start}
-#result{height:2.7em;color:#9be29b;white-space:pre-line;overflow-wrap:anywhere;overflow:auto}
-#result.bad{color:#ffb4b4}
+small{display:block;font-size:12px;line-height:1.35;color:#aaa;overflow-wrap:anywhere}
 .warn{color:#ffd28a}
-ul{list-style:none;margin:0;padding:0;overflow-y:auto}
-#sites{max-height:96px}
-summary{color:#999;font-size:11px;cursor:pointer}#files-state{overflow-wrap:anywhere;min-width:0}#agent{max-height:96px}
-li{display:flex;gap:8px;justify-content:space-between;align-items:center;padding:3px 0;overflow-wrap:anywhere}
-li span{min-width:0}li b{display:block}li small{display:block}li.dead small{color:#ffb4b4}
-input{flex:1;min-width:0;font:inherit;color:#eee;background:#1b1b1b;border:1px solid #666;border-radius:4px;padding:4px 6px}
-#preview{height:2.7em;overflow:auto;color:#bbb;font-size:12px;white-space:pre-line;overflow-wrap:anywhere;margin-top:2px}
-#draft{color:#ffd28a;font-weight:400;text-transform:none;letter-spacing:0}
-.confirm{display:flex;flex-direction:column;gap:6px}.confirm div{display:flex;gap:8px}
+b,small,#files-state,#files-ask,#add-ask{unicode-bidi:isolate}
+#agreement-part,#now{background:#181818}
+#agree{margin-top:9px}
+#now{display:flex;flex-direction:column;justify-content:safe center;gap:8px;height:72px;overflow:auto}
+#now.stop,#now li.stop{background:#33230c;box-shadow:inset 3px 0 #ffd28a}
+#now li.stop{margin:0 -14px;padding:3px 14px}
+#notice,#now li{display:flex;gap:12px;align-items:center}
+#now li{align-items:flex-start;padding:0}
+#notice>div,#now li>div{flex:1;min-width:0;overflow-wrap:anywhere}
+#now b{display:block}
+#now b.title{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#taken:empty{display:none}
+.row{display:flex;gap:8px;margin-top:6px}
+input{flex:1;min-width:0;font:inherit;color:#eee;background:#1b1b1b;border:1px solid #777;border-radius:5px;padding:4px 8px}
+#add.asked{visibility:hidden}
+#draft{color:#ffd28a;font-size:12px;line-height:1;font-weight:400;white-space:nowrap}
+#preview{margin-top:5px;font-size:12px;color:#aaa;white-space:pre-line;overflow-wrap:anywhere}
+ul{list-style:none;margin:0;padding:0}
+#sites{margin-top:5px}
+#sites li,#sent-list li{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:3px 0;overflow-wrap:anywhere}
+#sites li>span{min-width:0}#sites b{display:block;font-weight:600}li.dead small{color:#ffb4b4}li small.warn{color:#ffd28a}
+#sites button{padding:2px 9px;font-size:12px}
+@media (min-height:500px){#sites{max-height:180px;overflow-y:auto}}
+.line{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:10px;align-items:center}
+.line h2{grid-column:1;scroll-margin-top:56px}
+.line p{grid-column:1;font-size:12px;color:#aaa;overflow-wrap:anywhere}
+.line p.warn{color:#ffd28a}
+.line>button{grid-column:2;grid-row:1/span 2}
+.line>.ask{grid-column:1/-1}
+.ask{margin-top:4px}
+.ask p{color:#ffd28a;overflow-wrap:anywhere}
+.ask div{display:flex;justify-content:space-between;margin-top:8px}
+summary{cursor:pointer;color:#aaa;font-size:12px;margin-top:5px}
+footer{display:flex;justify-content:space-between;align-items:baseline;gap:10px;padding:6px 14px 8px;font-size:12px}
+#result{min-width:0;color:#9be29b;white-space:pre-line;overflow-wrap:anywhere}
+#result.bad{color:#ffb4b4}
+#mark{flex:none;color:#999;font-size:11px}
 @media (prefers-reduced-motion:no-preference){button,#result{transition:opacity .12s,color .12s}}
 </style>
-<h1>Bloodwork bridge <span id="build"></span></h1>
-<section aria-labelledby="h-now">
-  <h2 id="h-now">In effect now</h2>
-  <div class="row"><p id="state" role="status">Reading…</p><div class="side"><button id="power" aria-busy="true">…</button><button id="retry" class="quiet off">Retry bwork</button></div></div>
-  <p id="agreement" hidden>While this is on, programs you run on this computer, such as your agent, can get the text, field contents, screenshots, addresses and titles of pages on the sites you list through bwork, and an agent may send what it gets to the company that runs its AI model.</p>
-  <p id="result" role="status" aria-live="polite"></p>
+<header>
+  <h1 id="state" role="status"><span id="power-state">…</span> <span id="word"></span></h1>
+  <a id="open-chip" href="#h-tabs" hidden>Your tabs: open</a>
+  <button id="power" aria-busy="true">…</button>
+</header>
+<section id="agreement-part" aria-label="Before you switch on" hidden>
+  <p id="agreement">While this is on, programs you run on this computer, such as your agent, can get the text, field contents, screenshots, addresses and titles of pages on the sites you list through bwork, and an agent may send what it gets to the company that runs its AI model.</p>
+  <button id="agree">Agree and switch on</button>
 </section>
-<section aria-labelledby="h-tabs">
+<section id="now" aria-label="What it is doing">
+  <div id="notice" role="status"><div><b id="notice-title">Reading…</b><small id="notice-words"></small></div><button id="retry" class="quiet" hidden>Retry bwork</button></div>
+  <ul id="agent" aria-label="Tabs it is driving"></ul>
+  <small id="taken" role="status"></small>
+</section>
+<section aria-labelledby="h-sites">
+  <h2 id="h-sites"><label for="new">Sites it may open</label><span id="draft"></span></h2>
+  <form id="form" class="row"><input id="new" autocomplete="off" spellcheck="false" placeholder="example.com" aria-describedby="preview draft"><button id="add">Add</button></form>
+  <div id="add-confirm" class="ask" role="group" aria-labelledby="add-ask" hidden>
+    <p id="add-ask"></p>
+    <div><button id="add-yes">Add anyway</button><button id="add-no" class="quiet">Do not add</button></div>
+  </div>
+  <p id="preview" aria-live="polite"></p>
+  <ul id="sites"></ul>
+</section>
+<section class="line" aria-labelledby="h-tabs">
   <h2 id="h-tabs">Your own tabs</h2>
-  <div class="stack">
-    <div id="tabs-rest" class="row"><p id="tabs-state"></p><button id="tabs" class="quiet">…</button></div>
-    <div id="tabs-confirm" class="confirm off" role="group" aria-labelledby="tabs-ask">
-      <p id="tabs-ask" class="warn">It will read, click and type in your tabs on the sites below, signed in as you. They are less protected than its own.</p>
-      <div><button id="tabs-no" class="quiet">Keep them closed</button><button id="tabs-yes">Open them</button></div>
-    </div>
+  <p id="tabs-state"></p>
+  <button id="tabs" class="quiet">…</button>
+  <div id="tabs-confirm" class="ask" role="group" aria-labelledby="tabs-ask" hidden>
+    <p id="tabs-ask">It will read, click and type in your tabs on the sites above, signed in as you. They are less protected than its own.</p>
+    <div><button id="tabs-yes">Open them</button><button id="tabs-no" class="quiet">Keep them closed</button></div>
   </div>
 </section>
 <section aria-labelledby="h-files">
-  <h2 id="h-files">Files it may send</h2>
-  <div class="row" id="files-now"><p id="files-state">…</p><button id="files" class="quiet" aria-expanded="false">…</button></div>
+  <div class="line">
+    <h2 id="h-files">Files it may send</h2>
+    <p id="files-state">…</p>
+    <button id="files" class="quiet" aria-expanded="false">…</button>
+  </div>
   <div id="files-pick" hidden>
-    <form id="files-form" class="row"><input id="folder" autocomplete="off" spellcheck="false" placeholder="~/Uploads" aria-label="Upload folder path"><button id="files-check">Check</button></form>
-    <div id="files-confirm" class="confirm" role="group" aria-labelledby="files-ask" hidden>
-      <p id="files-ask" class="warn"></p>
-      <div><button id="files-no" class="quiet">Keep it off</button><button id="files-yes">Let it send these</button></div>
+    <form id="files-form" class="row"><input id="folder" autocomplete="off" spellcheck="false" placeholder="~/Uploads" aria-label="Upload folder path"><button id="files-check" class="quiet">Check</button></form>
+    <div id="files-confirm" class="ask" role="group" aria-labelledby="files-ask" hidden>
+      <p id="files-ask"></p>
+      <div><button id="files-yes">Let it send these</button><button id="files-no" class="quiet">Keep it off</button></div>
     </div>
   </div>
+  <details id="sent" hidden><summary>Last files sent</summary><ul id="sent-list"></ul></details>
 </section>
-<section aria-labelledby="h-add">
-  <h2 id="h-add" class="row"><label for="new">Add a site</label><span id="draft"></span></h2>
-  <div class="stack">
-    <form id="form" class="row"><input id="new" autocomplete="off" spellcheck="false" placeholder="example.com" aria-describedby="preview draft"><button id="add">Add</button></form>
-    <div id="add-confirm" class="confirm off" role="group" aria-labelledby="add-ask">
-      <p id="add-ask" class="warn"></p>
-      <div><button id="add-no" class="quiet">Do not add</button><button id="add-yes">Add anyway</button></div>
-    </div>
-  </div>
-  <p id="preview" aria-live="polite"></p>
-</section>
-<section aria-labelledby="h-sites">
-  <h2 id="h-sites">Sites in effect</h2>
-  <ul id="sites"></ul>
-</section>
-<section aria-labelledby="h-agent" hidden>
-  <h2 id="h-agent">Tabs it is driving</h2>
-  <ul id="agent"></ul>
-  <p id="taken" role="status"></p>
-</section>
-<details id="sent" hidden><summary>Last files sent</summary><ul id="sent-list"></ul></details>
+<footer><span id="result" role="status" aria-live="polite"></span><span id="mark"><span id="brand" hidden>Bloodwork bridge · </span><span id="build"></span></span></footer>
 <script src="popup.js"></script>
