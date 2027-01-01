@@ -50,7 +50,7 @@ Run on 1 January 2027 on commit `2e058195c3a5accc2bb0fc68dbbbeafb83f5fc51`, exte
 
 The differences, 0.2 s or less in the mean and 0.1 s in the median, are within what one run per task can tell apart: nothing here shows a change in speed either way.
 
-Each new round ran with nothing else queued on the machine, between 17:35 and 17:40, with the 1-minute load sampled every 5 seconds and never above 4.7. Both were clean on the first attempt. The earlier rounds had the load read only at their start and end (under 3), Sonnet on 31 December and Haiku on 1 January; an earlier Haiku attempt on a loaded machine is not used. The raw logs of the new rounds are kept outside the repository, so `eval/report.mjs` does not recompute this table.
+Both new rounds ran as a job holding the machine alone (short light work by others is still allowed then), between 17:35 and 17:40, with the 1-minute load sampled every 5 seconds and never above 4.7. Both were clean on the first attempt. The earlier rounds had the load read only at their start and end (under 3), Sonnet on 31 December and Haiku on 1 January; an earlier Haiku attempt on a loaded machine is not used. The raw logs of the new rounds are kept outside the repository, so `eval/report.mjs` does not recompute this table.
 
 **What this does not show.**
 
