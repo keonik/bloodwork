@@ -1,5 +1,5 @@
 const HOST = 'dev.bwork.bridge';
-const BUILD = '459f63e1';
+const BUILD = 'a4fb222b';
 const KEPT = ['enabled', 'agreed', 'sites', 'useMyTabs'];
 const AGREEMENT = 1;
 let port = null;
