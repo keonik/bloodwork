@@ -279,6 +279,7 @@ Unreleased
 
 - Changed: an argument a tool does not take is refused by name, with the names it takes, on the command line and over MCP. So is a call that leaves out a required one, and `bwork do` with more words than the tool takes.
 - Added: `--help` and `-h` after any command, and the extension build id on the second line of `bwork --version`.
+- Changed: the popup is laid out in one column: the switch and state stay at the top, then what it is driving, the sites, your own tabs and files. Buttons that allow something are on the left and the others on the right, a second press just after switching off does nothing, and Remove ignores a double click. Reload the extension.
 - Changed: a call refused because the page changed says which check refused it: the document, the address, the history, the layout width, or no answer in time.
 - Fixed: switching the bridge off and on again at once could leave it on without a connection, and the popup could keep showing an old state while `bwork` was slow to answer.
 - Changed: the toolbar icon keeps its face. A dot on it shows the state instead of a badge: a green ring for on, a green dot while a tab is driven, orange while your own tabs are open to the agent. `!` stays for trouble, and the popup says when a tab is driven.

@@ -55,15 +55,15 @@ const start = async (name) => {
     on: async () => { await one.set(true); await one.comes((text) => connected(text) || refused(text)); },
     off: async () => { await one.set(false); await one.comes((text) => text.startsWith('OFF.')); await sleep(1200); },
     comes: async (right, ms = 25000) => { for (const end = Date.now() + ms; Date.now() < end; await sleep(100)) if (right((await one.says()) ?? '')) return; },
-    says: () => run(`document.getElementById('state').textContent`),
+    says: () => run(`['state', 'notice-title', 'notice-words'].map((id) => document.getElementById(id).textContent).join(' | ')`),
     host: () => Number(execFileSync('/bin/ps', ['-ax', '-o', 'pid=,ppid=,comm='], { encoding: 'utf8' }).split('\n').map((l) => l.trim().split(/\s+/)).find(([, ppid, ...comm]) => Number(ppid) === browser.pid && comm.join(' ').endsWith('bwork'))?.[0]),
     stop: async (signal) => { running.delete(one); browser.kill(signal); await gone(); await sleep(1200); },
   };
   running.add(one);
   return one;
 };
-const connected = (text) => /^ON\. Connected/.test(text);
-const refused = (text) => /another browser, profile or extension copy has the bridge/.test(text);
+const connected = (text) => /^ON (Connected|Driving)/.test(text);
+const refused = (text) => /another browser, profile or extension copy has the bridge/i.test(text);
 const stopAll = async () => { for (const b of [...running]) await b.stop(); };
 
 try {
