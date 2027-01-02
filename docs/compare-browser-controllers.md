@@ -2,13 +2,13 @@
 
 Updated 1 January 2027 for `c32254a`. The question is about Bloodwork's own-browser mode, `bwork mcp --browser real`.
 
-**Bloodwork is described as of `c32254a`.** Numbers marked **older (before c32254a)** were measured on earlier code. Token counts and the same-task comparison were run on 31 December and 1 January. There is no public release, so anything about installing or version numbers will need checking when there is one.
+**Bloodwork is described as of `c32254a`.** Numbers marked **older (before c32254a)** were measured on earlier code. Token counts and the same-task comparison were run on 31 December and 1 January. Installing is described as of release 0.1.0, which has the same tools and the same definitions, a new popup, and refuses arguments a tool does not take. Nothing was measured again on it.
 
 ## Verdict
 
-**For most people there is no strong reason to switch.** Playwright MCP, Chrome DevTools MCP and Claude in Chrome are released, widely used, and do far more.
+**For most people there is no strong reason to switch.** Playwright MCP, Chrome DevTools MCP and Claude in Chrome are widely used, and do far more.
 
-There is one narrow reason: you want a local agent to use **your signed-in browser on a few sites you name, with no way for it to run script or read cookies**, and you get that without configuring anything. Of the tools here, only Bloodwork gives that combination by default. It suits someone willing to build from source and run new software that nobody else has audited, and whose tasks are reading, simple forms and sending a file. DevTools MCP started with `--allowedUrlPattern` and `--no-javascript-evaluation` may come close; that combination was not probed.
+There is one narrow reason: you want a local agent to use **your signed-in browser on a few sites you name, with no way for it to run script or read cookies**, and you get that without configuring anything. Of the tools here, only Bloodwork gives that combination by default. It suits someone willing to run new software that is not notarized and that nobody else has audited, and whose tasks are reading, simple forms and sending a file. DevTools MCP started with `--allowedUrlPattern` and `--no-javascript-evaluation` may come close; that combination was not probed.
 
 It is not the only one with a site list, and not the strictest one: with `--allowedUrlPattern`, Chrome DevTools MCP also blocks images from unlisted sites, which Bloodwork lets a listed page load.
 
@@ -32,7 +32,7 @@ On one small form task Bloodwork was also the quickest and cheapest of the tools
 
 | point | now | words for the screen |
 |---|---|---|
-| Install | **Unchanged.** No release. Build from source; a no-build installer is in the repository and needs a release to work | "Not released yet: you build it yourself." *(release)* |
+| Install | **Changed.** One command, no build, on an Apple silicon Mac. The binary is not notarized, and the extension is still loaded by hand | "One command, then load the extension yourself." |
 | Speed | **Partly changed.** A click in a background tab is fixed, and on one form task it was quicker than the other tools run (section 2) | "Background clicks: about 0.3 seconds." |
 | File upload | **Changed.** It exists, from one folder you pick, off until you pick it | "Sends files only from a folder you choose." |
 | Site list | **Changed.** An unlisted redirect or link is now stopped before the request is sent. A name now covers its subdomains | "A tab the agent opens can't move off your list." |
@@ -45,7 +45,7 @@ On one small form task Bloodwork was also the quickest and cheapest of the tools
 | The same click on a real Chrome on a MacBook, 0.26 to 0.29 s (10 clicks) | holds as a second check, unverified: no raw file in the repo; no earlier figure there, so never pair it with 6,842 | "On a MacBook with Google Chrome: 0.28 seconds." |
 | Click in a tab in view, headless, 130 → 130 ms (30 each) | holds | "Ordinary clicks did not change." |
 | Click in the front tab of a window out of view, about 0.3 s (297 ms, 32 clicks) | holds; **no earlier figure**, so say neither faster nor slower | none |
-| Binary, 3.4 MB | holds *(release)*; the exact size depends on the build (3,387,394 in the README, 3,420,450 here) | "One 3.4 MB program." |
+| Binary, 3.4 MB | holds; the exact size depends on the build (3,420,450 bytes at `c32254a`) | "One 3.4 MB program." |
 | Loading a post, 117.8 s against Claude in Chrome's 88.9 s | **older (before c32254a)**; unverified: no raw file in the repo | "In an earlier trial, loading a post took longer: 118 seconds against 89." |
 | Comments task, 36.7 s against 40.7 s | **older (before c32254a)**; unverified: no raw file in the repo | "In an earlier trial, reading comments took 37 seconds against 41." |
 | Empty first turn, 3,887 against 14,116 tokens | **older (before c32254a)**; unverified: no raw file in the repo | "In an earlier trial, it started with far less in the agent's context." |
@@ -77,7 +77,7 @@ Probed with [`bench/compare/probe.mjs`](../bench/compare/probe.mjs): a "listed" 
 
 | | Bloodwork (`real`) | Playwright MCP, extension | Chrome DevTools MCP | Browser Use | Claude in Chrome (docs) |
 |---|---|---|---|---|---|
-| Off by default | **yes**: a box in the popup [1] | yes: install, then approve each connection; a token skips the approval [2] | your own Chrome: yes, a toggle in `chrome://inspect` plus a dialog [3] | your own Chrome: yes, the same toggle and Allow prompt [4] | yes: install, sign in, `--chrome` [5] |
+| Off by default | **yes**: a switch in the popup [1] | yes: install, then approve each connection; a token skips the approval [2] | your own Chrome: yes, a toggle in `chrome://inspect` plus a dialog [3] | your own Chrome: yes, the same toggle and Allow prompt [4] | yes: install, sign in, `--chrome` [5] |
 | Site allow-list | **yes, on by default** (empty list = nothing) | only `--allowed-origins`, off by default [6] | only `--allowedUrlPattern`, off by default [7] | **none** when driving your Chrome; only on its own Chromium [8] | per-site permission; admin allow-list on Team and Enterprise [9] |
 | Who enforces it | the extension [1] | the MCP server, by intercepting requests [6] | the browser [7] | a guard in the tool [8] | the extension and, in auto mode, a model classifier [9][10] |
 | Maker calls it a security boundary | no such phrase; [real-browser.md](real-browser.md) says "enforced in the extension" and lists exceptions | **no**: "does *not* serve as a security boundary and does *not* affect redirects" [6] | a "guardrail", "not a complete network sandbox" [11] | **no**: "A guard for an aligned model, not a sandbox" [8] | not claimed; "The risk is not zero" [12] |
@@ -87,7 +87,7 @@ Probed with [`bench/compare/probe.mjs`](../bench/compare/probe.mjs): a "listed" 
 | Probe: image on a listed page from unlisted | **loads** | loads | **blocked** | no list to test | not run |
 | Run arbitrary JavaScript | **no such tool** | **yes, by default**: `browser_evaluate`, and `browser_run_code_unsafe`, "RCE-equivalent" [13] | **yes, by default**: `evaluate_script`; `--no-javascript-evaluation` removes it [14] | **yes**: `js()`, and arbitrary **Python on your computer** [15] | yes: `javascript_tool` [16] |
 | Read cookies, storage | **no** | yes (probed) [17] | yes (probed, through script) | yes (probed, script and raw CDP) | script tool, so yes for what a page's script can read [16] |
-| Your other tabs | hidden unless you tick a box, then listed sites only (probed hidden) | hidden unless you pick them (probed hidden) | **all of them** (probed) [3] | **all of them** (probed) | works in its own tab group; you can hand it a tab [18] |
+| Your other tabs | hidden unless you open them in the popup, then listed sites only (probed hidden) | hidden unless you pick them (probed hidden) | **all of them** (probed) [3] | **all of them** (probed) | works in its own tab group; you can hand it a tab [18] |
 | Telemetry | none found in the source | none found in the package | **on by default** (Google), plus CrUX lookups [19] | **on by default** (PostHog): model, steps, timing, visited URLs without query strings, errors, results; never task text or code [20] | Claude Code's metrics, on by default [21] |
 
 With `--extension` and no flag, Playwright's agent opened the unlisted site, ran script, and read the dummy cookie. With `--allowed-origins` it could not open it, but `browser_run_code_unsafe` is still there, and by its maker's description that can do anything the server can.
@@ -197,18 +197,18 @@ Screen: **"Its tools take about 1,800 tokens. Playwright's take 7,500."** This i
 | | Bloodwork (`real`) | Playwright MCP | Chrome DevTools MCP | Browser Use | Claude in Chrome |
 |---|---|---|---|---|---|
 | Agents and models | any MCP client; any model. Real mode not tried with a local model | any MCP client; any model | any MCP client; any model | any MCP client or a shell; any model | Claude only, on a paid plan; not API keys, Bedrock or Vertex [5] |
-| To install | **build from source** with Blood 0.0.27 and the Xcode tools, load the extension unpacked in developer mode, `bwork bridge install` | Node 20+; `npx`; Web Store extension for your own browser | Node 20.19+ or 22.12+; `npx` | Python 3.11+ | Web Store extension, sign in |
+| To install | [one command](install.md), then load the extension unpacked in developer mode; the binary is not notarized | Node 20+; `npx`; Web Store extension for your own browser | Node 20.19+ or 22.12+; `npx` | Python 3.11+ | Web Store extension, sign in |
 | Size on disk | **3.4 MB** binary + extension | about 19 MB of packages + Node | about 11 MB + Node | about 124 MB + Python | not measured |
 | Price, licence | free, MIT | free, Apache-2.0 | free, BSD-3-Clause (GitHub's reading) | free, MIT; paid cloud optional | part of a paid Claude plan; proprietary |
 | Systems | macOS 15+ on Apple silicon; Linux path written, **never run**; no Windows | macOS, Linux, Windows | macOS, Linux, Windows | macOS, Linux, Windows | macOS, Linux, Windows; no WSL [5] |
 | Your browser and sign-ins | yes. Branded Google Chrome tried by hand on macOS only ([real-browser.md](real-browser.md#tested-and-not)) | yes, extension mode; Chrome and Edge | yes, `--autoConnect`, Chrome 144+ | yes | yes; the help page says Chrome only, the Claude Code page also lists other Chromium browsers |
 
-Screen: **not supported** as a reason to switch. Every alternative is easier to get.
+Screen: **not supported** as a reason to switch. Every alternative has its extension in a store or needs none.
 
 ## 5. Where Bloodwork is worse
 
-- **Not released.** No download, no Web Store listing. You build it with a young toolchain. *(release)*
-- **Young and unproven.** Days old, no outside users, no audit.
+- **No Web Store listing.** You load the extension unpacked, in developer mode, and reload it by hand after an update. The binary is not notarized.
+- **Young and unproven.** A first release, days old, no outside users, no audit.
 - **Missing:** no JavaScript tool, no console or network tools, no download handling the agent can see, no hover or drag, no frames, no way to answer a dialog, no coordinate clicks. Some of these are the point of its security model, and they are still missing.
 - **Popups:** pages in the agent's tabs cannot open new windows, so a sign-in that uses a popup does not work there.
 - **Limits:** at most 8 agent tabs; the bridge serves one call at a time, and one browser profile at a time.
@@ -216,7 +216,7 @@ Screen: **not supported** as a reason to switch. Every alternative is easier to 
 - **Other sites:** DevTools MCP with `--allowedUrlPattern` blocks every request to them; Bloodwork blocks only the page moving there.
 - **Setup:** the most steps of any tool here. An entry means `https` and the default port unless written otherwise.
 
-Screen: **"Not released, and it does less: no scripts, no console or network tools, no frames."**
+Screen: **"Brand new, and it does less: no scripts, no console or network tools, no frames."**
 
 ## Reproducing
 

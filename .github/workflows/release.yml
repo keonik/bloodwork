@@ -31,11 +31,12 @@ jobs:
         run: |
           blood pkg fetch
           blood build bloodwork.main -o build/bwork
-      - name: Check that the tag, the binary and the extension agree
+      - name: Check that the tag, the binary, the package and the extension agree
         run: |
           version=$(build/bwork --version | sed -n 1p)
           version=${version#bwork }
           grep -qF "\"version\": \"$version\"" extension/manifest.json
+          grep -qF "version: \"$version\"" package.blood
           if [ "$GITHUB_REF_TYPE" = tag ]; then test "$GITHUB_REF_NAME" = "v$version"; fi
       - name: Package
         run: sh scripts/package.sh build/bwork extension dist

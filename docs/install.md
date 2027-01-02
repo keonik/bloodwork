@@ -1,8 +1,6 @@
 # Install without building
 
-**No release has been published yet**, so these commands do not work today. Until then, use the [setup commands](../README.md#set-up).
-
-For an Apple silicon Mac with Google Chrome. Nothing else is needed: no Blood, no Node, no Command Line Tools.
+For an Apple silicon Mac with macOS 15 or later and Google Chrome. Nothing else is needed: no Blood, no Node, no Command Line Tools.
 
 **The binary is not notarized.** Apple has not checked it, and macOS will not check it when it arrives this way: `curl` does not mark its downloads for Gatekeeper. It is not signed with an Apple developer account either. **A copy downloaded with a browser is marked, and macOS blocks it** until you allow it: try to open it once, then press **Open Anyway** in **System Settings > Privacy & Security**. The commands below avoid that.
 

@@ -1,5 +1,5 @@
 const HOST = 'dev.bwork.bridge';
-const BUILD = 'b5b3ab5e';
+const BUILD = '24158a25';
 const KEPT = ['enabled', 'agreed', 'sites', 'useMyTabs'];
 const AGREEMENT = 1;
 let port = null;
@@ -234,7 +234,7 @@ async function settle() {
   if (enabled && !held && !port) {
     port = chrome.runtime.connectNative(HOST);
     ours = false;
-    lastError = 'waiting for bwork; if this stays, rebuild it';
+    lastError = 'waiting for bwork; if this stays, update it: run the install command again, or rebuild it';
     port.onMessage.addListener((m) => (m.file ? answered(m) : m.bridge ? holder(m) : serve(m)));
     port.onDisconnect.addListener(() => {
       lastError = unreachable(chrome.runtime.lastError?.message ?? 'disconnected');

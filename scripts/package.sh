@@ -11,6 +11,6 @@ codesign --force --options runtime --sign "${BWORK_SIGN_IDENTITY:--}" "$stage/bw
 mkdir "$stage/extension"
 cp "$extension"/* "$stage/extension/"
 mkdir -p "$out"
-COPYFILE_DISABLE=1 tar --no-xattrs --no-mac-metadata -czf "$out/bwork-macos-arm64.tar.gz" -C "$stage" bwork extension
+COPYFILE_DISABLE=1 tar --no-xattrs --no-mac-metadata --uid 0 --gid 0 --numeric-owner -czf "$out/bwork-macos-arm64.tar.gz" -C "$stage" bwork extension
 cp "$repo/scripts/install.sh" "$out/install.sh"
 (cd "$out" && shasum -a 256 bwork-macos-arm64.tar.gz install.sh > SHA256SUMS)
