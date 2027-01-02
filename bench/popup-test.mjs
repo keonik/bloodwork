@@ -553,7 +553,7 @@ try {
           if (found) cut.push(`${name}: ${found}`);
           await shot(popup, `note-${name}-${size}`);
         }
-        check(!cut.length, `every note in the strip is shown whole, with ${size} text`, cut.join(' | '));
+        check(!cut.length, `every note in the strip is shown whole, with ${size} text`, `${cut.map((c) => c.split(':')[0]).join(', ')} | ${cut.join(' | ')}`);
       }
       await run(`document.head.lastElementChild.remove()`);
 
