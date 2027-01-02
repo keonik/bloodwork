@@ -29,11 +29,24 @@ Claude Code 2.1.358, headless shell, Apple M4 Max, one run per task. Tokens are 
 | `Qwen4-35B-A3B-oQ4e-mtp`, compact, local | 25/25 | 5.1 (4) | 10,157 (7,976) | 194 | 4.7 (3.7) |
 | `local/chat`, compact, local | 25/25 | 5.4 (5) | 11,441 (9,640) | 200 | 4.1 (3.8) |
 
-The compact Claude rows are from 30 December 2026, the ordinary-tools row from 25 December and the local ones from 27 December. Only the 30 December rows include the page marker (below). The same day without it, Haiku averaged 12,345 input tokens and Sonnet 10,212, all 25 passing, so it costs about 500 a task. The times for the 30 December rows will be measured again on a quiet machine. The local models ran through Blood Lite on the same Mac, one task at a time. `local/chat` is a gateway alias; which model stood behind it was not recorded.
+The compact Claude rows are from 30 December 2026, the ordinary-tools row from 25 December and the local ones from 27 December. Only the 30 December rows include the page marker (below). The same day without it, Haiku averaged 12,345 input tokens and Sonnet 10,212, all 25 passing, so it costs about 500 a task. The 30 December rows have no times; the next section has later ones. The local models ran through Blood Lite on the same Mac, one task at a time. `local/chat` is a gateway alias; which model stood behind it was not recorded.
 
 One scoring bug was found and fixed during the Haiku compact run: a correct answer that also named the runner-up was marked wrong. That task was run again; the table counts the rerun.
 
 The local runs shared the machine with other work. A task was stopped and started over when another request reached the model server: once for Qwen, five times for `local/chat`. Stopped attempts are not in the table or the traces, and none was dropped for its result.
+
+### Times on `main` at `2e05819`
+
+Run on 1 January 2027 on commit `2e058195c3a5accc2bb0fc68dbbbeafb83f5fc51` (its extension build is `1d9b5398`; the eval does not load the extension), compact tools, Claude Code 2.1.358, headless shell 159.0.8154.112, Apple M4 Max, one run per task.
+
+| model | passed | tool calls, mean (median) | seconds, mean (median) | seconds, range |
+|---|---|---|---|---|
+| `claude-haiku-5-5` | 25/25 | 5.1 (4) | 4.3 (3.9) | 2.2 to 8.4 |
+| `claude-sonnet-5-6` | 25/25 | 5.0 (4) | 5.5 (4.7) | 3.0 to 11.2 |
+
+Haiku ran first and Sonnet straight after, once each. The times include the model service's response time that evening, so they describe this session and are not a measure of either model's speed.
+
+Both rounds ran as one job holding the machine's job queue alone (short light work by others is still allowed then, and services on the Mac keep running), between 17:35 and 17:40, with the 1-minute load sampled every 5 seconds and never above 4.7. Both were clean on the first attempt. The raw logs are kept outside the repository, so `eval/report.mjs` does not recompute this table.
 
 **What this does not show.**
 
