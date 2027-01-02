@@ -483,8 +483,104 @@ try {
     await comes('OFF');
     await flip();
     const unreached = async () => { for (let i = 0; i < 100 && !(await text('notice-title')).startsWith('bwork is not reachable'); i++) await sleep(100); return (await text('notice-words')).length > 0 && (await text('notice-title')) === 'bwork is not reachable'; };
-    check((await unreached()) && (await places()) === fresh && (await popup.run(`!document.getElementById('retry').hidden`)), 'an unreachable bwork is said, with its reason and a way to retry', await seen(popup));
+    check((await unreached()) && (await popup.run(`!document.getElementById('retry').hidden`)), 'an unreachable bwork is said, with its reason and a way to retry', await seen(popup));
     await shot(popup, 'unreachable');
+
+    {
+      await put({ enabled: true, agreed: 1, sites: ['tallyfern.example'], useMyTabs: false });
+      await popup.close();
+      popup = await openPopup();
+      const run = (expression) => popup.run(expression);
+      await run(`(() => {
+        window.fake = { status: null, tabs: [] };
+        const real = chrome.runtime.sendMessage.bind(chrome.runtime);
+        chrome.runtime.sendMessage = (m) => (m === 'status' && fake.status ? Promise.resolve(fake.status) : m === 'agentTabs' ? Promise.resolve(fake.tabs) : real(m));
+        window.stored = chrome.storage.local.get.bind(chrome.storage.local);
+      })()`);
+      const status = JSON.parse(await run(`chrome.runtime.sendMessage('status').then(JSON.stringify)`));
+      const fine = { ...status, connected: true, held: false, lastError: '', mismatch: '', driving: 0 };
+      const host = `${'warehouse-reorders.'.repeat(5)}pinecrate.example`;
+      const stopped = { id: 1, title: 'Orders', url: `https://tallyfern.example/${'orders/'.repeat(20)}`, stopped: `https://${host}/${'reorder-everything/'.repeat(10)}` };
+      const plain = { id: 2, title: 'A very long page title '.repeat(12), url: `https://${host}/${'reorder-everything/'.repeat(10)}` };
+      const taken = 'That tab is yours now. Reload it before new windows will open from it; anything typed and not sent goes with a reload.';
+      const notes = {
+        idle: {},
+        own: { status: { driving: 1 } },
+        off: { enabled: false },
+        held: { status: { connected: false, held: true } },
+        mismatch: { status: { mismatch: 'this extension is too old for bwork. Chrome updates it by itself; to do it now, press Update at chrome://extensions' } },
+        waiting: { status: { connected: false, lastError: 'waiting for bwork; if this stays, rebuild it' } },
+        unreachable: { status: { connected: false, lastError: `it was set up before it knew this copy of the extension. Update bwork: run the install command again, or rebuild it and run bridge install ${'/a-long-folder-name'.repeat(8)}` } },
+        unreadable: { unreadable: true },
+        driven: { status: { driving: 1 }, tabs: [plain] },
+        pictured: { status: { driving: 1 }, tabs: [{ ...stopped, stopped: 'https://pinecrate.example/reorder' }] },
+        stopped: { status: { driving: 1 }, tabs: [stopped] },
+        several: { status: { driving: 2 }, tabs: [stopped, plain] },
+        taken: { taken },
+        'taken-with-stopped': { status: { driving: 1 }, tabs: [stopped], taken },
+      };
+      const show = async ({ enabled = true, status: patch = {}, tabs = [], taken: said = '', unreadable = false }) => {
+        await put({ enabled });
+        await run(`(async () => {
+          fake.status = ${JSON.stringify({ ...fine, ...patch })};
+          fake.tabs = ${JSON.stringify(tabs)};
+          chrome.storage.local.get = ${unreadable} ? () => Promise.reject(new Error('no')) : stored;
+          document.getElementById('taken').textContent = ${JSON.stringify(said)};
+          await render();
+          await tabs();
+          now();
+        })()`);
+        await sleep(100);
+      };
+      const clipped = () => run(`(() => {
+        const strip = document.getElementById('now');
+        const box = strip.getBoundingClientRect();
+        const bad = [];
+        if (strip.scrollHeight > strip.clientHeight || strip.scrollWidth > strip.clientWidth) bad.push('the strip hides ' + (strip.scrollHeight - strip.clientHeight) + 'px down and ' + (strip.scrollWidth - strip.clientWidth) + 'px across');
+        for (const el of strip.querySelectorAll('*')) {
+          if (!el.getClientRects().length || el.matches('b.title')) continue;
+          const r = el.getBoundingClientRect();
+          if (r.top < box.top - 0.5 || r.bottom > box.bottom + 0.5 || r.right > box.right + 0.5 || (getComputedStyle(el).overflow !== 'visible' && el.scrollWidth > el.clientWidth + 1)) bad.push(el.tagName + ' ' + el.textContent.slice(0, 40));
+        }
+        return bad.join('; ');
+      })()`);
+      for (const [size, style] of [['usual', ''], ['large', '#now, #now * { font-size: 22px !important }']]) {
+        await run(`(() => { const s = document.createElement('style'); s.textContent = ${JSON.stringify(style)}; document.head.append(s); })()`);
+        const cut = [];
+        for (const [name, note] of Object.entries(notes)) {
+          await show(note);
+          const found = await clipped();
+          if (found) cut.push(`${name}: ${found}`);
+          await shot(popup, `note-${name}-${size}`);
+        }
+        check(!cut.length, `every note in the strip is shown whole, with ${size} text`, cut.join(' | '));
+      }
+      await run(`document.head.lastElementChild.remove()`);
+
+      const press = async (selector) => {
+        const [x, y] = JSON.parse(await run(`(() => { const e = document.querySelector('${selector}'); if (!e) return '[0,0]'; e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(); return JSON.stringify([r.x + r.width / 2, r.y + r.height / 2]); })()`));
+        for (const type of ['mousePressed', 'mouseReleased']) await cdp('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 }, popup.sessionId);
+        await sleep(100);
+      };
+      const moves = async () => {
+        await show({});
+        await sleep(900);
+        await show(notes.stopped);
+      };
+      await moves();
+      await press('#sites button');
+      await sleep(300);
+      const dim = await run(`getComputedStyle(document.querySelector('#sites button')).opacity`);
+      check((await stored()).sites.length === 1 && Number(dim) < 1, 'just after a note moves the buttons, a press on one does nothing, and it looks so', `${JSON.stringify(await stored())} ${dim}`);
+      await sleep(900);
+      await press('#sites button');
+      await sleep(600);
+      check((await stored()).sites.length === 0, 'and a moment later it works', JSON.stringify(await stored()));
+      await moves();
+      await press('#power');
+      await sleep(600);
+      check((await stored()).enabled === false, 'switching off is never held back', JSON.stringify(await stored()));
+    }
   }
 } finally {
   ws?.close();

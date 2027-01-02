@@ -43,6 +43,24 @@ function now() {
   $('now').classList.toggle('stop', !!trouble);
 }
 
+let tall = 0;
+let waking;
+new ResizeObserver(() => {
+  const height = $('now').offsetHeight;
+  if (!height) return;
+  if (tall && height !== tall) {
+    document.body.classList.add('resting');
+    clearTimeout(waking);
+    waking = setTimeout(() => document.body.classList.remove('resting'), REST);
+  }
+  tall = height;
+}).observe($('now'));
+document.addEventListener('click', (e) => {
+  if (!e.detail || !document.body.classList.contains('resting') || e.target.closest('header')) return;
+  e.preventDefault();
+  e.stopPropagation();
+}, true);
+
 function say(text, bad = false) {
   $('result').textContent = text;
   $('result').className = bad ? 'bad' : '';
